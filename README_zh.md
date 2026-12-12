@@ -150,6 +150,7 @@ Options:
   -l, --lang <语言>      输出语言：zh/en/jp/kr/de（默认：zh）
   -s, --source <source> 指定数据源：auto/javbus/njav/javlibrary/javdb（默认：auto）
   -r, --raw             以原始 JSON 格式输出结果
+  -j, --json            以 JSON 输出结果到 stdout（退出码：0 成功，1 未找到，2 查询失败）
   --setup               配置 JAVDB Cookie（可选，提高覆盖率）
   --clear-cache         清空本地缓存
   -h, --help            显示帮助信息
@@ -241,7 +242,7 @@ curl -sL --connect-timeout 5 "https://www.google.com" -o /dev/null -w "Google: %
 | JAVBUS | [javbus.com](https://www.javbus.com) | 速度快，数据丰富 |
 | NJAV | [njav.com](https://www.njav.com) | 覆盖率高，无需 Cookie |
 | JavLibrary | [javlibrary.com](https://www.javlibrary.com) | 数据完整，评分信息 |
-| JAVDB | [javdb.com](https://javdb.com) | 数据最全，需要 Cookie |
+| JAVDB | [javdb.com](https://javdb.com) | 数据最全，建议配置 Cookie（未登录查询受限） |
 
 ---
 

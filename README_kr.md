@@ -150,6 +150,7 @@ Options:
   -l, --lang <언어>     출력 언어: zh/en/jp/kr/de (기본값: zh)
   -s, --source <source> 데이터 소스 지정: auto/javbus/njav/javlibrary/javdb (기본값: auto)
   -r, --raw             원시 JSON 형식으로 출력
+  -j, --json            결과를 JSON으로 stdout에 출력 (종료 코드: 0 성공, 1 미검색, 2 조회 실패)
   --setup               JAVDB Cookie 설정（선택, 커버리지 향상）
   --clear-cache         로컬 캐시 삭제
   -h, --help            도움말 표시
@@ -241,7 +242,7 @@ curl -sL --connect-timeout 5 "https://www.google.com" -o /dev/null -w "Google: %
 | JAVBUS | [javbus.com](https://www.javbus.com) | 빠른 속도, 풍부한 데이터 |
 | NJAV | [njav.com](https://www.njav.com) | 높은 커버리지, Cookie 불필요 |
 | JavLibrary | [javlibrary.com](https://www.javlibrary.com) | 상세한 메타데이터, 평점 정보 |
-| JAVDB | [javdb.com](https://javdb.com) | 가장 포괄적, Cookie 필요 |
+| JAVDB | [javdb.com](https://javdb.com) | 가장 포괄적, Cookie 권장 (비로그인 조회 제한 있음) |
 
 ---
 

@@ -27,12 +27,11 @@ beforeAll(() => {
 
 // =====================================================
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock child_process
 vi.mock('child_process', () => ({
-    execSync: vi.fn(),
-    spawnSync: vi.fn(),
+    execFileSync: vi.fn(),
 }));
 
 // Mock cache
@@ -42,9 +41,12 @@ vi.mock('../lib/cache.js', () => ({
     getConfig: vi.fn().mockReturnValue({ session: 'mock_session' }),
 }));
 
-import { execSync } from 'child_process';
-import { getCache, setCache } from '../lib/cache.js';
+import { execFileSync } from 'child_process';
+import { getCache, setCache, getConfig } from '../lib/cache.js';
 import { search } from '../lib/fetcher.js';
+
+// 模拟 curl 输出：正文 + 换行 + HTTP 状态码
+const response = (html, status = 200) => Buffer.from(`${html}\n${status}`);
 
 // 模拟 HTML 数据
 const MOCK_JAVBUS_HTML = `
@@ -110,7 +112,7 @@ describe('fetcher.js', () => {
     });
 
     it('search：正常番号能返回结构完整的对象', async () => {
-        execSync.mockReturnValue(Buffer.from(MOCK_JAVBUS_HTML));
+        execFileSync.mockReturnValue(response(MOCK_JAVBUS_HTML));
 
         const result = await search('SSIS-001');
 
@@ -125,13 +127,14 @@ describe('fetcher.js', () => {
     });
 
     it('search：默认模式会按顺序自动兜底到下一个数据源', async () => {
-        execSync.mockImplementation((command) => {
+        execFileSync.mockImplementation((_file, args) => {
+            const command = args.at(-1);
             if (command.includes('https://www.javbus.com/SSIS-001')) {
-                return Buffer.from(MOCK_404_HTML);
+                return response(MOCK_404_HTML);
             }
 
             if (command.includes('https://www.njav.com/zh/xvideos/ssis-001')) {
-                return Buffer.from(MOCK_NJAV_HTML);
+                return response(MOCK_NJAV_HTML);
             }
 
             throw new Error(`Unexpected command: ${command}`);
@@ -143,14 +146,15 @@ describe('fetcher.js', () => {
         expect(result.source).toBe('NJAV');
         expect(result.title).toBe('SSIS-001 NJAV 标题');
         expect(result.studio).toBe('Studio B');
-        expect(execSync).toHaveBeenCalledTimes(2);
+        expect(execFileSync).toHaveBeenCalledTimes(2);
         expect(setCache).toHaveBeenCalledWith('SSIS-001', expect.objectContaining({ source: 'NJAV' }), 'auto');
     });
 
     it('search：手动指定数据源时只查询该数据源', async () => {
-        execSync.mockImplementation((command) => {
+        execFileSync.mockImplementation((_file, args) => {
+            const command = args.at(-1);
             if (command.includes('https://www.javbus.com/SSIS-001')) {
-                return Buffer.from(MOCK_JAVBUS_HTML);
+                return response(MOCK_JAVBUS_HTML);
             }
 
             throw new Error(`Unexpected command: ${command}`);
@@ -160,15 +164,16 @@ describe('fetcher.js', () => {
 
         expect(result).not.toBeNull();
         expect(result.source).toBe('JAVBUS');
-        expect(execSync).toHaveBeenCalledTimes(1);
+        expect(execFileSync).toHaveBeenCalledTimes(1);
         expect(getCache).toHaveBeenCalledWith('SSIS-001', 'javbus');
         expect(setCache).toHaveBeenCalledWith('SSIS-001', expect.objectContaining({ source: 'JAVBUS' }), 'javbus');
     });
 
     it('search：手动指定数据源未命中时不会回退到其他数据源', async () => {
-        execSync.mockImplementation((command) => {
+        execFileSync.mockImplementation((_file, args) => {
+            const command = args.at(-1);
             if (command.includes('https://www.javlibrary.com/cn/vl_searchbyid.php?keyword=SSIS-001')) {
-                return Buffer.from('<html><body>empty</body></html>');
+                return response('<html><body>empty</body></html>');
             }
 
             throw new Error(`Unexpected command: ${command}`);
@@ -177,11 +182,11 @@ describe('fetcher.js', () => {
         const result = await search('SSIS-001', 'zh', 'javlibrary');
 
         expect(result).toBeNull();
-        expect(execSync).toHaveBeenCalledTimes(1);
+        expect(execFileSync).toHaveBeenCalledTimes(1);
     });
 
     it('search：返回对象包含所有预期字段', async () => {
-        execSync.mockReturnValue(Buffer.from(MOCK_JAVBUS_HTML));
+        execFileSync.mockReturnValue(response(MOCK_JAVBUS_HTML));
 
         const result = await search('SSIS-001');
         const expectedFields = [
@@ -192,6 +197,123 @@ describe('fetcher.js', () => {
 
         expectedFields.forEach(field => {
             expect(result).toHaveProperty(field);
+        });
+    });
+
+    it('search：番号不经过 shell，且在 URL 中被编码', async () => {
+        execFileSync.mockReturnValue(response(MOCK_404_HTML, 404));
+
+        await search('X$(ECHO A>B)/..', 'zh', 'javbus');
+
+        const [file, args] = execFileSync.mock.calls[0];
+        expect(file).toBe('curl');
+        expect(args.at(-1)).toBe('https://www.javbus.com/X%24(ECHO%20A%3EB)%2F..');
+    });
+
+    it('search：FC2 提示不写入 stdout', async () => {
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        execFileSync.mockReturnValue(response(MOCK_404_HTML, 404));
+
+        await search('031926-100', 'zh', 'javbus');
+
+        expect(log).not.toHaveBeenCalled();
+        expect(error).toHaveBeenCalledTimes(1);
+        vi.restoreAllMocks();
+    });
+
+    it('search：数据源无法访问时抛出异常，且不泄露命令行', async () => {
+        execFileSync.mockImplementation(() => {
+            throw Object.assign(new Error('Command failed: curl secret'), {
+                stderr: Buffer.from('curl: (35) Connection reset by peer\n'),
+            });
+        });
+        const err = await search('SSIS-001', 'en', 'javbus').catch(e => e);
+        expect(err.message).toBe('Unreachable sources: javbus (curl: (35) Connection reset by peer)');
+
+        execFileSync.mockReset().mockReturnValue(response('blocked', 403));
+        await expect(search('SSIS-001', 'en', 'javlibrary')).rejects.toThrow('HTTP 403');
+        expect(setCache).not.toHaveBeenCalled();
+    });
+
+    it('search：部分数据源失败、其余未收录时返回 null', async () => {
+        vi.useFakeTimers();
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        execFileSync.mockImplementation((_file, args) =>
+            args.at(-1).includes('javlibrary') ? response('', 403) : response(MOCK_404_HTML, 404));
+
+        const pending = search('ZZZZ-99999', 'en');
+        await vi.runAllTimersAsync();
+
+        expect(await pending).toBeNull();
+        expect(error.mock.calls[0][0]).toContain('javlibrary (HTTP 403)');
+        vi.useRealTimers();
+        error.mockRestore();
+    });
+
+    it('JAVBUS：补全封面地址，类别中排除女优名', async () => {
+        execFileSync.mockReturnValue(response(MOCK_JAVBUS_HTML
+            .replace('https://example.com/cover.jpg', '/pics/cover/a_b.jpg')
+            .replace('<div class="star-name">', '<span class="genre"><a>天使もえ</a></span><div class="star-name">')));
+
+        const result = await search('SSIS-001', 'zh', 'javbus');
+
+        expect(result.coverUrl).toBe('https://www.javbus.com/pics/cover/a_b.jpg');
+        expect(result.tags).toEqual(['独占', '美少女']);
+    });
+
+    describe('JAVDB', () => {
+        const searchPage = (id) => `<div class="movie-list"><div class="item">
+            <a class="box" href="/v/abc"><div class="video-title"><strong>${id}</strong></div></a></div></div>`;
+        const detailPage = `<strong class="current-title">错误译名</strong>
+            <span class="origin-title">原題</span>
+            <img class="video-cover" src="https://example.com/c.jpg" />
+            <nav class="movie-panel-info">
+              <div class="panel-block"><strong>評分:</strong><span class="value">4.43分, 由2294人評價</span></div>
+              <div class="panel-block"><strong>演員:</strong><span class="value">
+                <a class="actor-female">女優A</a>, <a>男優B</a></span></div>
+            </nav>${' '.repeat(1000)}`;
+
+        beforeEach(() => {
+            vi.useFakeTimers();
+            getConfig.mockReturnValue({});
+        });
+        afterEach(() => vi.useRealTimers());
+
+        async function query(html) {
+            execFileSync.mockReset().mockImplementation((_file, args) =>
+                response(args.at(-1).includes('/search?') ? html : detailPage));
+            const pending = search('SSIS-001', 'zh', 'javdb').catch(e => e);
+            await vi.runAllTimersAsync();
+            return pending;
+        }
+
+        it.skipIf(process.platform === 'win32')('无 Cookie 也能查询，并正确解析字段', async () => {
+            const result = await query(searchPage('SSIS-001'));
+
+            expect(result).toMatchObject({
+                title: '原題',
+                actresses: ['女優A'],
+                actors: ['男優B'],
+                score: '4.43',
+                scoreCount: '2294',
+                coverUrl: 'https://example.com/c.jpg',
+            });
+            expect(execFileSync.mock.calls[0][1]).toContain('Cookie: locale=zh; over18=1');
+        });
+
+        it.skipIf(process.platform === 'win32')('番号不一致时不返回其他作品', async () => {
+            expect(await query(searchPage('SSIS-101'))).toBeNull();
+        });
+
+        it.skipIf(process.platform === 'win32')('地区限制页面视为访问失败', async () => {
+            const err = await query('access to this site is prohibited in the country where');
+            expect(err.message).toContain('blocked in this region');
+        });
+
+        it.skipIf(process.platform === 'win32')('跳转到登录页时视为访问失败', async () => {
+            const err = await query('<title> 登入 | JavDB 成人影片數據庫 </title>');
+            expect(err.message).toContain('login required');
         });
     });
 });

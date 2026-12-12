@@ -150,6 +150,7 @@ Options:
   -l, --lang <Sprache>  Ausgabesprache: zh/en/jp/kr/de (Standard: zh)
   -s, --source <source> Datenquelle wählen: auto/javbus/njav/javlibrary/javdb (Standard: auto)
   -r, --raw             Ausgabe als rohes JSON
+  -j, --json            Ergebnis als JSON auf stdout (Exit-Code: 0 gefunden, 1 nicht gefunden, 2 fehlgeschlagen)
   --setup               JAVDB Cookie konfigurieren（optional, verbessert Abdeckung）
   --clear-cache         Lokalen Cache leeren
   -h, --help            Hilfe anzeigen
@@ -241,7 +242,7 @@ curl -sL --connect-timeout 5 "https://www.google.com" -o /dev/null -w "Google: %
 | JAVBUS | [javbus.com](https://www.javbus.com) | Schnell, breite Abdeckung |
 | NJAV | [njav.com](https://www.njav.com) | Hohe Abdeckung, kein Cookie erforderlich |
 | JavLibrary | [javlibrary.com](https://www.javlibrary.com) | Detaillierte Metadaten, enthält Bewertungen |
-| JAVDB | [javdb.com](https://javdb.com) | Umfangreichste Datenbank, Cookie erforderlich |
+| JAVDB | [javdb.com](https://javdb.com) | Umfangreichste Datenbank, Cookie empfohlen (anonymer Zugriff ist eingeschränkt) |
 
 ---
 

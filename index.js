@@ -23,6 +23,7 @@ program
     .option('--setup', '配置JAVDB Cookie（可选，提高查询覆盖率）')
     .option('-l, --lang <lang>', '显示语言 zh/en/jp/kr/de', 'zh')
     .option('-s, --source <source>', '指定数据源 auto/javbus/njav/javlibrary/javdb', 'auto')
+    .option('-j, --json', '以 JSON 输出结果（供程序调用）')
     .action(async (id, options) => {
 
         const lang = options.lang || 'zh';
@@ -82,6 +83,11 @@ program
             const result = await search(id.toUpperCase(), lang, source);
             spinner.stop();
 
+            if (options.json) {
+                process.stdout.write(JSON.stringify(result) + '\n');
+                process.exit(result ? 0 : 1);
+            }
+
             if (!result) {
                 console.log(chalk.red(`\n${t.notFound}: ${id.toUpperCase()}`));
                 // Windows 用户提示
@@ -95,7 +101,7 @@ program
         } catch (err) {
             spinner.stop();
             console.error(`\n${t.queryFailed}:`, err.message);
-            process.exit(1);
+            process.exit(2);   // 1 = 未找到，2 = 查询失败
         }
     });
 

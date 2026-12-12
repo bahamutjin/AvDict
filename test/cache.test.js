@@ -1,9 +1,15 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { existsSync, rmSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
 
-// 每次测试前后清理真实缓存文件，避免污染
+// 使用临时主目录，避免删除用户的真实缓存
+vi.mock('os', async (importOriginal) => {
+    const actual = await importOriginal();
+    const home = `${actual.tmpdir()}/avdict-test-${process.pid}`;
+    return { ...actual, homedir: () => home };
+});
+
 const CACHE_FILE = join(homedir(), '.config', 'javinfo', 'cache.json');
 
 // 动态 import 保证每次拿到最新模块
