@@ -75,7 +75,8 @@ export function createFolderRenamer(dir) {
 
     // 저장된 번역. 없으면 undefined
     const translated = (title) => JSON.parse(read('translation_cache.json') || '{}')[title];
-    const translate = async (title) => (await runPython('제목 번역', [TITLE_SCRIPT, dir], { title })).ko;
+    // ko를 주면 저장만 하고, 없으면 Gemini로 번역해 저장한다.
+    const translate = (title, ko) => runPython('제목 번역', [TITLE_SCRIPT, dir], { title, ko });
 
     // 사이트를 모두 읽어 기록하고, 등록한다. { differs: 사이트마다 값이 다른지, failed: 읽지 못한 사이트 }
     async function findSizes(ja, ko, fetchPage) {

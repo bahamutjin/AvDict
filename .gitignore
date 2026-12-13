@@ -5,4 +5,5 @@ coverage/
 .idea/
 *.iml
 /history.csv
+/.env
 /actress_names.json

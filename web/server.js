@@ -10,6 +10,7 @@ import { waitForLogin } from './login.js';
 import { addHistory, readHistory } from './history.js';
 import { createActresses } from './actresses.js';
 import { createFolderRenamer } from './folder-renamer.js';
+import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { chromeArgs, WAIT_LIMIT } from '../lib/chrome.js';
 
@@ -21,6 +22,7 @@ const actresses = createActresses(
     process.env.AVDICT_ACTRESSES || fileURLToPath(new URL('../actress_names.json', import.meta.url)),
     folderRenamer,
 );
+const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
 const PAGE = new URL('./index.html', import.meta.url);
 const NAMING = new URL('./naming.js', import.meta.url);
 
@@ -115,8 +117,15 @@ function titleOf(data) {
 async function translateTitle(code) {
     const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
-    if (titleOf(result.data).needsTitle) await folderRenamer.translate(titleBody(result.data));
-    return titleOf(result.data);
+    // 로그인한 Grok CLI → xAI API 키 → folder-renamer의 Gemini 순으로 쓴다.
+    const cli = grokCli();
+    const key = grokKey(ENV_FILE);
+    if (titleOf(result.data).needsTitle) {
+        const body = titleBody(result.data);
+        const ko = cli ? await translateWithCli(body, cli) : key ? await translateWithGrok(body, key) : undefined;
+        await folderRenamer.translate(body, ko);
+    }
+    return { ...titleOf(result.data), translator: cli || key ? 'Grok' : 'Gemini' };
 }
 
 async function findActresses(code) {
