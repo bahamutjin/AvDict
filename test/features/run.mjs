@@ -1,0 +1,451 @@
+// docs/feature-spec.md의 번호대로 실제 화면을 눌러 시험한다.
+import { execFileSync, spawn } from 'child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { get } from 'http';
+import { networkInterfaces, tmpdir } from 'os';
+import { join } from 'path';
+import { fileURLToPath } from 'url';
+import { chrome, sleep } from './chrome.mjs';
+import { dialogs } from './dialog.mjs';
+
+const REPO = fileURLToPath(new URL('../../', import.meta.url));
+const OFFLINE = process.argv.includes('--offline');
+const PAGE = 'http://localhost:4310/';
+
+if (await fetch(PAGE).then(() => true, () => false)) {
+    console.error('4310번 포트를 쓰는 중입니다. AvDict를 끄고 다시 실행하세요.');
+    process.exit(1);
+}
+
+const TEMP = mkdtempSync(join(tmpdir(), 'avdict-features-'));
+const DATA = join(TEMP, 'data');
+const env = { ...process.env, AVDICT_DATA: DATA, AVDICT_ENV: join(TEMP, '.env'), AVDICT_NO_BROWSER: '1' };
+
+const results = [];
+function check(ok, text) { if (!ok) throw new Error(text); }
+const same = (a, b, text = '') => check(JSON.stringify(a) === JSON.stringify(b), `${text} 기대 ${JSON.stringify(b)}, 실제 ${JSON.stringify(a)}`);
+async function test(id, name, work) {
+    const start = Date.now();
+    let error = '', note = '';
+    try { note = await work() ?? ''; } catch (err) { error = err.message; }
+    results.push({ id, error });
+    console.log(`${error ? '실패' : '통과'}  ${id.padEnd(5)}${name} (${((Date.now() - start) / 1000).toFixed(1)}초)${error || note ? `\n        ${error || note}` : ''}`);
+}
+async function site(id, name, work) {
+    if (!OFFLINE) return test(id, name, work);
+    results.push({ id, skipped: true });
+    console.log(`생략  ${id.padEnd(5)}${name}`);
+}
+
+// ---- 시험용 자료와 폴더 ----
+const PEOPLE = '﻿ja,ko,sizes,used,source,original,updated,main\r\n新川空,아라카와 소라,B87(F컵)-W57-H86,,,,,\r\n葵つかさ,아오이 츠카사,B88(E컵)-W58-H86,,,,,\r\n';
+const make = (...path) => { mkdirSync(join(TEMP, ...path), { recursive: true }); return join(TEMP, ...path); };
+make('data');
+writeFileSync(join(DATA, 'actress_sizes.csv'), PEOPLE);
+const NEW = make('새 폴더 🎬');
+writeFileSync(join(make('새 폴더 🎬', 'START-389'), 'video.mp4'), '내용');
+writeFileSync(join(make('새 폴더 🎬', '안쪽', 'ssis001 1080p'), 'sub.srt'), '1');
+make('새 폴더 🎬', 'ZZZZ-9999');
+make('새 폴더 🎬', 'FC2-PPV-1234567 한글 제목');
+make('새 폴더 🎬', '.숨김', 'ABP-123');
+const CHECK = make('정리한 폴더');
+const UNFILLED = 'START-389 여행 이야기 아라카와 소라#新川空';
+const FILLED = `${UNFILLED}(B87(F컵)-W57-H86)`;
+make('정리한 폴더', UNFILLED);
+make('정리한 폴더', 'SSIS-002 [삭제] 지난 이야기 아오이 츠카사#葵つかさ');
+writeFileSync(join(make('정리한 폴더', 'SSIS-003 완성된 이야기 아오이 츠카사#葵つかさ(B88(E컵)-W58-H86)'), 'a.jpg'), '1');
+make('정리한 폴더', 'SSIS-004');
+
+// ---- 서버 ----
+let server;
+async function up() {
+    let log = '';
+    server = spawn('cmd.exe', ['/d', '/c', '.\\start-web.cmd'], { cwd: REPO, env, windowsHide: true });
+    for (const stream of [server.stdout, server.stderr]) stream.setEncoding('utf8').on('data', (text) => { log += text; });
+    for (let i = 0; i < 80 && !log.includes('이 창을 닫으면'); i++) await sleep(250);
+    check(log.includes('이 창을 닫으면'), `켜지지 않음: ${log}`);
+}
+// 선택 창이 스스로 닫히는지 보려고 하위 프로세스는 남기고 서버만 끈다.
+const down = () => execFileSync('powershell', ['-NoProfile', '-Command',
+    'Get-NetTCPConnection -LocalPort 4310 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }; exit 0']);
+
+// ---- 화면 조작 ----
+const c = await chrome(9339);
+const dialog = await dialogs();
+const message = () => c.js(`document.getElementById('message').textContent`);
+const says = (part, ms) => c.until(`document.getElementById('message').textContent.includes(${JSON.stringify(part)})`, ms);
+const setPath = (path) => c.js(`document.getElementById('path').value=${JSON.stringify(path)}`);
+const read = async (path, part = '찾았습니다') => { await c.js(`document.getElementById('message').textContent=''`); await setPath(path); await c.click('#scan'); await says(part, 20000); };
+async function opens() {
+    const start = Date.now();
+    while (Date.now() - start < 10000) {
+        if (await dialog.count()) return (Date.now() - start) / 1000;
+        await sleep(50);
+    }
+    throw new Error('선택 창이 뜨지 않음');
+}
+// 다음 선택 창이 준비될 시간을 준 뒤 누른다.
+const choose = async () => { await sleep(3000); await c.click('#choose'); return opens(); };
+// 작업이 이어질 수 있으므로 잠깐 뒤에도 멈춰 있어야 끝난 것으로 본다.
+async function finish() {
+    do {
+        await sleep(700);
+        await c.until(`!document.getElementById('scan').disabled`, 1800000);
+        await sleep(700);
+    } while (await c.js(`document.getElementById('scan').disabled`));
+}
+const rows = () => c.js(`[...document.querySelectorAll('#rows tr')].map(r=>[...r.cells].map(x=>x.innerText.trim()))`);
+const row = async (code) => (await rows()).find(r => r[3].startsWith(code));
+const pick = (...codes) => c.js(`document.querySelectorAll('#rows tr').forEach(r=>{const b=r.cells[0].firstChild;if(b.checked!==${JSON.stringify(codes)}.some(x=>r.cells[3].innerText.startsWith(x)))b.click()})`);
+const api = (name, body = {}) => c.js(`fetch('/api/${name}',{method:'POST',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify(body))}}).then(r=>r.json())`);
+
+try {
+    // ---- 1. 실행 ----
+    await test('1.1', '실행하면 서버와 화면이 열린다', async () => {
+        await up();
+        await c.go(PAGE);
+        same(await c.js('document.title'), 'AvDict 폴더 조회');
+    });
+    await test('1.2', '이미 켜져 있으면 화면만 연다', () => {
+        const text = execFileSync('cmd.exe', ['/d', '/c', '.\\start-web.cmd'], { cwd: REPO, env, encoding: 'utf8', windowsHide: true });
+        check(text.includes('이미 켜져 있어'), text);
+    });
+    await test('1.3', '꺼지면 한국어로 알리고, 다시 켜면 이어서 쓴다', async () => {
+        down();
+        await sleep(800);
+        await c.click('#choose');
+        await says('AvDict가 꺼져 있습니다');
+        await up();
+        await read(NEW);
+    });
+
+    // ---- 2. 폴더 선택 ----
+    await test('2.1', '선택 창이 3초 안에 맨 위에 뜬다', async () => {
+        await setPath(NEW);
+        const time = await choose();
+        check(time < 3, `${time}초`);
+        check(await dialog.top(), '맨 위가 아님');
+        return `${time.toFixed(1)}초`;
+    });
+    await test('2.2', '고른 폴더를 바로 읽는다', async () => {
+        await sleep(800);
+        await dialog.ok();
+        await says('찾았습니다');
+        same(await c.js(`document.getElementById('path').value`), NEW);
+    });
+    await test('2.3', '취소하면 목록을 그대로 둔다', async () => {
+        const before = (await rows()).length;
+        await choose();
+        await sleep(800);
+        await dialog.cancel();
+        await says('취소');
+        same((await rows()).length, before, '줄 수');
+    });
+    await test('2.4', '다시 눌러도 창은 하나다', async () => {
+        await choose();
+        await choose();
+        await sleep(2000);
+        same(await dialog.count(), 1, '창 수');
+    });
+    await test('2.5', '창이 떠 있을 때 경로를 입력해 읽는다', async () => {
+        await read(join(NEW, '안쪽'));
+        await sleep(500);
+        same(await dialog.count(), 0, '창 수');
+        same((await rows()).length, 1, '줄 수');
+    });
+    await test('2.6', '새로고침하거나 끄면 창도 닫힌다', async () => {
+        await choose();
+        await c.go(PAGE);
+        await sleep(700);
+        same(await dialog.count(), 0, '새로고침 뒤 창 수');
+        await choose();
+        down();
+        await sleep(1500);
+        same(await dialog.count(), 0, '끈 뒤 창 수');
+        await up();
+        await c.go(PAGE);
+    });
+
+    // ---- 3. 품번 읽기 ----
+    await test('3.1', '하위 폴더까지 품번을 찾는다', async () => {
+        await read(NEW);
+        same((await rows()).map(r => r[3]).sort(), ['FC2-PPV-1234567', 'SSIS-001', 'START-389', 'ZZZZ-9999']);
+    });
+    await test('3.2', '제외한 폴더를 따로 보여준다', async () => {
+        same(await c.js(`[...document.querySelectorAll('#skipped li')].map(x=>x.textContent)`), ['안쪽']);
+    });
+    await test('3.3', '품번 폴더 하나만 골라도 된다', async () => {
+        await read(join(NEW, 'START-389'));
+        same((await rows()).map(r => r[3]), ['START-389']);
+    });
+    await test('3.4', '따옴표로 감싼 경로를 읽는다', async () => {
+        await read(`"${NEW}"`);
+        same((await rows()).length, 4, '줄 수');
+    });
+    await test('3.5', '잘못된 경로는 이유를 알린다', async () => {
+        await read('', '전체 경로를 입력하세요');
+        await read(join(TEMP, '없음'), '폴더를 찾을 수 없습니다');
+        await read(join(NEW, 'START-389', 'video.mp4'), '폴더가 아닙니다');
+    });
+
+    await test('8.1', '폴더의 자막 파일을 센다', async () => {
+        await read(NEW);
+        await pick('SSIS-001');
+        await c.click('#subtitles');
+        await finish();
+        check((await row('SSIS-001'))[3].includes('폴더에 자막 1개'), (await row('SSIS-001'))[3]);
+        check(!existsSync(join(DATA, 'subtitles.json')), '사이트를 검색함');
+    });
+
+    // ---- 4. 조회 ----
+    await read(NEW);
+    if (!OFFLINE) await sleep(35000);   // 확장 프로그램은 30초마다 서버를 찾는다.
+    let guide = '';
+    await site('4.1', '제목, 배우, 발매일, 커버를 채운다', async () => {
+        await pick('START-389');
+        await c.click('#start');
+        await sleep(200);
+        guide = await message();
+        await finish();
+        const r = await row('START-389');
+        same(r[4], '완료', `${r[5]} / ${await message()}`);
+        check(r[5] && r[6] && /\d{4}-\d{2}-\d{2}/.test(r[7]), JSON.stringify(r));
+        await c.js(`document.querySelector('#rows img')?.scrollIntoView()`);
+        await c.until(`[...document.querySelectorAll('#rows img')].some(i=>i.naturalWidth>0)`);
+        return `출처 ${r[8]}, 발매일 ${r[7]}`;
+    });
+    await site('4.7', '사람 확인을 안내한다', () => check(guide.includes('사람 확인이 뜨면 눌러'), guide));
+    await site('4.5', '선택한 항목만 조회한다', async () => {
+        same([(await row('SSIS-001'))[4], (await row('ZZZZ'))[4]], ['대기', '대기']);
+    });
+    await site('4.3', '제목을 한국어로 번역한다', async () => {
+        const [title] = (await row('START-389'))[5].split('\n');
+        check(/[가-힣]/.test(title), `${title} / ${await message()}`);
+        return title;
+    });
+    await site('4.4', '배우와 쓰리사이즈를 채운다', async () => {
+        const cast = (await row('START-389'))[6].replace(/\s+/g, ' ');
+        check(/[가-힣]/.test(cast) && /\d{2}\S*-W?\d{2}/.test(cast), `${cast} / ${await message()}`);
+        return cast;
+    });
+    await site('4.6', '중지하면 지금 품번까지만 처리한다', async () => {
+        await read(NEW);
+        await pick('SSIS-001', 'START-389', 'ZZZZ-9999');
+        await c.click('#start');
+        await sleep(200);
+        await c.click('#stop');
+        await finish();
+        check((await message()).includes('중지했습니다'), await message());
+        const waiting = (await rows()).filter(r => r[4] === '대기').length;
+        same(waiting, 3, '대기로 남은 수');
+    });
+
+    // ---- 5. 폴더명 변경 ----
+    const field = `document.querySelector('#preview tbody textarea')`;
+    const type = (text) => c.js(`(()=>{const f=${field};f.value=${JSON.stringify(text)};f.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    const choice = () => c.js(`(()=>{const b=document.querySelector('#preview tbody input');return {off:b.disabled,note:b.closest('tr').cells[4].innerText}})()`);
+    const RENAMED = 'START-389 시험 제목 아라카와 소라#新川空';
+    await site('5.1', '새 이름을 미리 보여준다', async () => {
+        await read(NEW);
+        await pick('START-389');
+        await c.click('#start');
+        await finish();
+        await c.click('#previewNames');
+        await finish();
+        const name = await c.js(`${field}.value`);
+        check(/^START-389 .*[가-힣].* [가-힣 ]+#\S+\(.*\d{2}\S*-W?\d{2}.*\)$/.test(name), name);
+        check(existsSync(join(NEW, 'START-389')), '폴더가 바뀜');
+        return name;
+    });
+    await site('5.2', '쓸 수 없는 이름은 선택할 수 없다', async () => {
+        await type('START-389 제목?');
+        let state = await choice();
+        check(state.off && state.note.includes('쓸 수 없는 문자'), JSON.stringify(state));
+        await type('다른 제목');
+        state = await choice();
+        check(state.off && state.note.includes('시작해야'), JSON.stringify(state));
+    });
+    await site('5.4', '같은 이름이 있으면 바꾸지 않는다', async () => {
+        make('새 폴더 🎬', 'START-389 겹치는 이름');
+        await type('START-389 겹치는 이름');
+        await c.click('#rename');
+        await finish();
+        check((await message()).includes('같은 이름의 폴더가 이미 있습니다'), await message());
+        check(existsSync(join(NEW, 'START-389', 'video.mp4')), '원래 폴더가 없음');
+        rmSync(join(NEW, 'START-389 겹치는 이름'), { recursive: true });
+    });
+    await site('5.3', '보이는 이름으로 바꾸고 파일은 그대로 둔다', async () => {
+        await type(RENAMED);
+        await c.click('#rename');
+        await finish();
+        same(readdirSync(join(NEW, RENAMED)), ['video.mp4']);
+        check(!existsSync(join(NEW, 'START-389')), '이전 이름이 남음');
+        check((await row('START-389'))[2].startsWith(RENAMED), '목록이 그대로임');
+    });
+    await test('5.5', '한글 제목이 있는 폴더는 뺀다', async () => {
+        const { items } = await api('scan', { path: NEW });
+        same(items.find(i => i.code.startsWith('FC2')).skip, '한글 제목 있음');
+    });
+
+    await site('8.2', '사이트에서 자막을 찾는다', async () => {
+        await read(NEW);
+        await pick('START-389');
+        await c.click('#subtitles');
+        await finish();
+        const text = (await row('START-389'))[3].replace(/\s+/g, ' ');
+        check(/사이트에 자막 (\d+개|없음)/.test(text), text);
+        return text;
+    });
+
+    // ---- 9. 점검 ----
+    const checks = () => c.js(`[...document.querySelectorAll('#checkRows tr')].filter(r=>!r.hidden).map(r=>[r.cells[1].firstChild.textContent.trim(),r.cells[2].innerText.trim()])`);
+    const filter = (value) => c.js(`(()=>{const s=document.getElementById('checkFilter');s.value='${value}';s.onchange()})()`);
+    await test('9.1', '빠진 정보를 찾는다', async () => {
+        await c.click('#tabCheck');
+        await read(CHECK, '정리한 폴더 3개');
+        check((await message()).includes('아직 정리하지 않은 폴더 1개'), await message());
+        await finish();
+        same(await checks(), [[UNFILLED, '쓰리사이즈, 사진']]);
+    });
+    await test('9.2', '[삭제] 폴더와 보기 조건', async () => {
+        await c.click('#checkNoDeleted');
+        same((await checks()).length, 2, '[삭제] 포함');
+        await c.click('#checkNoDeleted');
+        await filter('actress');
+        same(await checks(), [], '배우명 없음');
+        await filter('all');
+    });
+    await test('9.3', '저장된 쓰리사이즈를 채운다', async () => {
+        await c.click('#checkFind');
+        await finish();
+        same(await c.js(`document.querySelector('#checkRows tr:not([hidden]) textarea').value`), FILLED);
+    });
+    await test('9.4', '확인한 이름으로 바꾼다', async () => {
+        await c.click('#checkRename');
+        await finish();
+        check(existsSync(join(CHECK, FILLED)), await message());
+        same((await checks())[0], [FILLED, '사진']);
+    });
+
+    // ---- 6. 되돌리기와 이력 ----
+    await test('6.1', '이전 이름으로 되돌린다', async () => {
+        await c.click('#openUndo');
+        await c.until(`document.querySelectorAll('#undoList li').length>0`);
+        await c.js(`[...document.querySelectorAll('#undoList li')].find(l=>l.innerText.includes('여행 이야기')).querySelector('input').click()`);
+        await c.click('#undoRun');
+        await finish();
+        check(existsSync(join(CHECK, UNFILLED)), await message());
+        same((await checks())[0][0], UNFILLED, '목록');
+    });
+    await test('6.2', '작업 이력을 남긴다', async () => {
+        const text = readFileSync(join(DATA, 'history.csv'), 'utf8');
+        check(text.startsWith('﻿'), '엑셀용 표시(BOM) 없음');
+        for (const work of ['폴더명 변경', '폴더명 되돌리기', ...(OFFLINE ? [] : ['조회'])]) check(text.includes(`,${work},`), `${work} 없음`);
+        await c.until(`document.querySelectorAll('#history tbody tr').length>0`);
+    });
+    await test('6.3', '작품 목록을 만든다', async () => {
+        const file = join(DATA, 'works.csv');
+        for (let i = 0; i < 24 && !existsSync(file); i++) await sleep(500);
+        check(readFileSync(file, 'utf8').includes('START-389'), 'START-389 없음');
+    });
+
+    // ---- 10. 같은 배우 ----
+    async function link(main, name) {
+        await c.js(`document.getElementById('aliasMain').value=${JSON.stringify(main)};document.getElementById('aliasName').value=${JSON.stringify(name)}`);
+        await c.click('#aliasForm button');
+        await sleep(700);
+        return c.js(`document.getElementById('aliasMessage').textContent`);
+    }
+    const mainOf = async (ja) => (await api('people')).find(p => p.ja === ja)?.main;
+    await test('10.1', '다른 이름을 묶는다', async () => {
+        await c.click('#openAlias');
+        await sleep(700);
+        const text = await link('아라카와 소라', '別名テスト');
+        check(text.includes('묶었습니다'), text);
+        same(await mainOf('別名テスト'), '新川空');
+    });
+    await test('10.2', '묶은 이름을 푼다', async () => {
+        await c.js(`[...document.querySelectorAll('#aliasList button')].find(b=>b.textContent==='풀기').click()`);
+        await sleep(700);
+        check(!await mainOf('別名テスト'), '아직 묶여 있음');
+    });
+    await test('10.3', '등록되지 않은 한국어 이름은 거부한다', async () => {
+        const text = await link('아라카와 소라', '없는 배우');
+        check(text.includes('등록되지 않은 이름'), text);
+        await c.click('#closeAlias');
+    });
+    await test('10.4', '고치기 전 배우 자료를 남긴다', () => {
+        const files = readdirSync(join(DATA, 'backup'));
+        same(files.length, 1, '백업 수');
+        same(readFileSync(join(DATA, 'backup', files[0]), 'utf8'), PEOPLE);
+    });
+
+    // ---- 11. 구글 시트 ----
+    await test('11.1', '연결하지 않았으면 방법을 보여준다', async () => {
+        await c.click('#openSheets');
+        await c.until(`document.getElementById('sheetsMessage').textContent.includes('아직 연결하지')`);
+        same(await c.js(`[document.getElementById('sheetsSetup').open,document.getElementById('sheetsRun').disabled]`), [true, true]);
+        await c.click('#closeSheets');
+    });
+
+    // ---- 12. 안전 ----
+    const status = (options) => new Promise((resolve) => {
+        const req = get({ port: 4310, timeout: 3000, ...options }, (res) => { res.resume(); resolve(res.statusCode); });
+        req.on('error', err => resolve(err.code)).on('timeout', () => req.destroy());
+    });
+    const post = (path, headers) => fetch(PAGE + path, { method: 'POST', headers, body: '{}' }).then(res => res.status);
+    await test('12.1', '이 컴퓨터에서만 접속된다', async () => {
+        const address = Object.values(networkInterfaces()).flat().find(a => a.family === 'IPv4' && !a.internal)?.address;
+        check(address, '확인할 네트워크 주소가 없음');
+        const result = await status({ host: address });
+        check(typeof result === 'string', `외부 주소에서 응답함: ${result}`);
+    });
+    await test('12.2', '다른 웹사이트의 요청을 거부한다', async () => {
+        same(await status({ host: '127.0.0.1', headers: { host: 'evil.example' } }), 403);
+        same(await post('api/people', { 'Content-Type': 'text/plain' }), 415);
+        same(await post('ext/read', { 'Content-Type': 'application/json', Origin: 'https://evil.example' }), 404);
+    });
+    // ---- 사람 확인이 뜰 수 있는 항목 ----
+    await c.click('#tabWork');
+    await read(NEW);
+    if (!OFFLINE) console.log('        평소 쓰는 Chrome에 사람 확인이 뜨면 눌러 주세요. 누를 때까지 기다립니다.');
+    await site('4.2', '없는 품번은 번호 없음으로 표시한다', async () => {
+        await pick('ZZZZ-9999');
+        await c.click('#start');
+        await finish();
+        same((await row('ZZZZ'))[4], '번호 없음', `${(await row('ZZZZ'))[5]} / ${await message()}`);
+    });
+    // ---- 7. 이미지 저장 ----
+    const images = () => readdirSync(join(NEW, RENAMED)).filter(name => /\.(jpe?g|png|webp)$/i.test(name));
+    await site('7.1', '커버와 스크린샷을 저장한다', async () => {
+        await read(NEW);
+        await pick('START-389');
+        await c.click('#start');
+        await finish();
+        await c.click('#shots');
+        await finish();
+        check(images().some(name => name.includes('_cover')) && images().length > 1, `${images().length}장 / ${await message()} / ${(await row('START-389'))[9]}`);
+        check(readFileSync(join(DATA, 'history.csv'), 'utf8').includes(',이미지 저장,'), '이력 없음');
+        return `${images().length}장`;
+    });
+    await site('7.2', '이미 있는 파일은 덮어쓰지 않는다', async () => {
+        const file = join(NEW, RENAMED, images()[0]);
+        writeFileSync(file, '그대로');
+        await c.click('#shots');
+        await finish();
+        same(readFileSync(file, 'utf8'), '그대로');
+        check((await message()).includes('이미지 0장 저장'), await message());
+    });
+    await test('12.3', '처리하지 못한 화면 오류가 없다', () => same(c.logs, []));
+} finally {
+    down();
+    dialog.close();
+    await c.close();
+    await sleep(500);
+    rmSync(TEMP, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+}
+
+const failed = results.filter(r => r.error);
+const skipped = results.filter(r => r.skipped);
+console.log(`\n${results.length}개 중 통과 ${results.length - failed.length - skipped.length}, 실패 ${failed.length}, 생략 ${skipped.length}${failed.length ? ` (실패: ${failed.map(r => r.id).join(', ')})` : ''}`);
+process.exit(failed.length ? 1 : 0);

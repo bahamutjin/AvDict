@@ -227,7 +227,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
         let done = 0;
         await job(async (each) => {
             await each(list, async (item, label, index) => {
-                say(`${item.code} 사진 저장 중 (${label})`);
+                say(`${item.code} 사진 저장 중 (${label}). Chrome에 사람 확인이 뜨면 눌러 주세요.`);
                 const stopWatching = watchProgress(index, list.length);
                 try {
                     const { cover, screenshots, error } = await apiWithLogin('images', { scanId, index: item.index });

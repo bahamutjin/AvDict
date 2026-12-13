@@ -23,7 +23,7 @@ import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js
 import { isKorean, titleBody } from './titles.js';
 import { updateWorks, worksIn } from './works.js';
 import { createBridge } from './bridge.js';
-import { chooseFolder } from './windows.js';
+import { chooseFolder, prepareChooser } from './windows.js';
 import { WAIT_LIMIT } from '../lib/chrome.js';
 
 const PORT = Number(process.env.PORT) || 4310;
@@ -460,7 +460,7 @@ async function fetchJavbusCover(path) {
 }
 
 const API = {
-    '/api/choose': (body) => chooseFolder(body.path),
+    '/api/choose': (body, signal) => chooseFolder(body.path, signal),
     '/api/scan': (body) => scan(body.path),
     '/api/check': (body) => check(body.path),
     '/api/lookup': (body) => lookupAndRecord(body),
@@ -552,6 +552,7 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
     console.log(`AvDict 페이지: http://localhost:${PORT}`);
+    prepareChooser();
     refreshWorks();
     for (const file of [HISTORY, ...['translation_cache.json', 'actress_sizes.csv'].map(name => join(DATA, name))]) watchFile(file, { interval: 5000 }, refreshWorks);
     sheets.start();

@@ -222,10 +222,13 @@ let items = [];
 let scanId = 0;
 let running = false;
 let stopping = false;
+let choosing = null;   // 폴더 선택 창이 떠 있는 동안의 AbortController
 
-async function api(name, body = {}) {
+async function api(name, body = {}, signal) {
     const res = await fetch(`/api/${name}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+    }).catch((err) => {
+        throw signal?.aborted ? err : new Error('AvDict가 꺼져 있습니다. 바탕화면의 AvDict나 start-web.cmd를 다시 실행한 뒤 해 보세요.');
     });
     const data = await res.json();
     if (!res.ok) throw Object.assign(new Error(data.error), { login: data.login });
@@ -266,6 +269,7 @@ const BUTTONS = {   // [선택 없음, 선택 있음]
 };
 
 function setBusy(busy) {
+    if (busy) choosing?.abort();   // 다른 작업을 시작하면 떠 있던 폴더 선택 창을 닫는다.
     const chosen = picked();
     const none = (test, again) => busy || !(chosen.length ? chosen.some(again) : items.some(test));
     for (const [id, labels] of Object.entries(BUTTONS)) $(id).textContent = labels[chosen.length ? 1 : 0];
@@ -670,7 +674,7 @@ async function lookupAll(codes, again = false) {
     for (const [index, code] of codes.entries()) {
         if (stopping) break;
         update(code, { status: 'loading' });
-        say(`${code} 조회 중 (${index + 1}/${codes.length})`);
+        say(`${code} 조회 중 (${index + 1}/${codes.length}). Chrome에 사람 확인이 뜨면 눌러 주세요.`);
         showProgress(index / codes.length, `${index}/${codes.length}건 완료`);
         try {
             update(code, await api('lookup', { code, again }));
@@ -842,7 +846,7 @@ async function saveAll(targets, skipped = 0) {
     const total = { saved: 0, existing: 0, failed: 0, errors: 0 };
     for (const [index, item] of targets.entries()) {
         if (stopping) break;
-        say(`${item.code} 이미지 저장 중 (${index + 1}/${targets.length})`);
+        say(`${item.code} 이미지 저장 중 (${index + 1}/${targets.length}). Chrome에 사람 확인이 뜨면 눌러 주세요.`);
         draw(Object.assign(item, { shots: '저장 중', shotsFailed: false }));
         const stopWatching = watchProgress(index, targets.length);
         try {
@@ -945,18 +949,24 @@ $('aliasForm').onsubmit = async (event) => {
     }
 };
 
-$('form').onsubmit = (event) => { event.preventDefault(); scanTab($('path').value.trim()); };
+// 탐색기의 '경로로 복사'는 경로를 따옴표로 감싼다.
+const typedPath = () => $('path').value.trim().replace(/^"(.*)"$/, '$1');
+$('form').onsubmit = (event) => { event.preventDefault(); scanTab(typedPath()); };
 $('choose').onclick = async () => {
-    setBusy(true);
-    say('폴더 선택 창이 열렸습니다. 안 보이면 다른 창 뒤를 확인하세요.');
+    choosing?.abort();
+    const mine = choosing = new AbortController();
+    say('폴더 선택 창을 엽니다. 안 보이면 폴더 선택을 다시 누르거나 경로를 직접 입력하세요.');
     try {
-        const { path } = await api('choose', { path: $('path').value.trim() });
+        const { path } = await api('choose', { path: typedPath() }, mine.signal);
+        if (choosing !== mine) return;
+        choosing = null;
         if (path) return scanTab(path);
         say('폴더 선택을 취소했습니다.');
     } catch (err) {
+        if (mine.signal.aborted) return;
+        choosing = null;
         say(err.message, true);
     }
-    setBusy(false);
 };
 $('pickAll').onchange = ({ target }) => pick(items, target.checked);
 $('start').onclick = () => {
