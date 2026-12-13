@@ -31,10 +31,14 @@ export function parseCsv(text) {
     return rows;
 }
 
-function toRows(text) {
+export function toRows(text) {
     const [header = [], ...rows] = parseCsv(text.replace(/^\uFEFF/, ''));
     return rows.map(row => Object.fromEntries(header.map((name, i) => [name, row[i] ?? ''])));
 }
+
+// BOM이 있어야 엑셀에서 한글이 깨지지 않는다.
+export const toCsv = (header, rows) =>
+    `\uFEFF${[header, ...rows.map(row => header.map(name => row[name]))].map(row => row.map(encode).join(',')).join('\r\n')}\r\n`;
 
 // 매번 파일을 읽으므로 서버를 다시 켜거나 파일을 직접 고쳐도 그대로 반영된다. 오래된 순서.
 export const readHistory = async (file) => toRows(await readText(file));
@@ -50,7 +54,7 @@ export async function addHistory(file, entries) {
 }
 
 // 폴더명을 바꾸거나 되돌린 기록이면 이전 경로
-const renamedFrom = (row) => (['폴더명 변경', '폴더명 되돌리기'].includes(row.작업) && row.결과 === '완료'
+export const renamedFrom = (row) => (['폴더명 변경', '폴더명 되돌리기'].includes(row.작업) && row.결과 === '완료'
     && row.메모.match(/^이전 경로: ([^\r\n]*)/)?.[1]);
 
 // 폴더별로 마지막으로 이미지를 저장한 기록. 나중에 바뀐 폴더명(상위 폴더 포함)을 따라간다.
@@ -120,9 +124,7 @@ export function replacePaths(file, moves) {
     }
     const stamp = new Date().toLocaleString('sv-SE').replace(/\D/g, '');
     copyFileSync(file, file.replace(/(\.\w+)?$/, `.backup-${stamp}$1`));
-    const header = Object.keys(rows[0]);
-    const lines = [header, ...rows.map(row => header.map(name => row[name]))].map(row => row.map(encode).join(','));
-    writeFileSync(`${file}.tmp`, `\uFEFF${lines.join('\r\n')}\r\n`, 'utf-8');
+    writeFileSync(`${file}.tmp`, toCsv(Object.keys(rows[0]), rows), 'utf-8');
     renameSync(`${file}.tmp`, file);
 }
 

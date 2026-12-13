@@ -1,11 +1,13 @@
 import { createServer } from 'http';
 import { execFile } from 'child_process';
+import { watchFile } from 'fs';
 import { readFile, readdir, stat } from 'fs/promises';
-import { basename, isAbsolute, relative } from 'path';
+import { basename, isAbsolute, join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { hasImages, scanFolders, subtitleFiles } from './scan.js';
 import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
+import { createSheetSync } from './gsheet.js';
 import { createSubtitleStore, searchUrl } from './subtitlecat.js';
 import { waitForLogin } from './login.js';
 import { addHistory, movedOutside, movePath, readHistory, replacePaths, savedImages, undoableRenames } from './history.js';
@@ -16,21 +18,25 @@ import { createFolderRenamer } from './folder-renamer.js';
 import { agyCli, koreanNameWithAgy, shortenWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
+import { updateWorks, worksIn } from './works.js';
 import { chromeArgs, WAIT_LIMIT } from '../lib/chrome.js';
 
 const PORT = Number(process.env.PORT) || 4310;
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url));
 const HISTORY = process.env.AVDICT_HISTORY || fileURLToPath(new URL('../history.csv', import.meta.url));
-const folderRenamer = createFolderRenamer(process.env.FOLDER_RENAMER || fileURLToPath(new URL('../../folder-renamer', import.meta.url)));
+const WORKS = process.env.AVDICT_WORKS || fileURLToPath(new URL('../works.csv', import.meta.url));
+const FOLDER_RENAMER = process.env.FOLDER_RENAMER || fileURLToPath(new URL('../../folder-renamer', import.meta.url));
+const folderRenamer = createFolderRenamer(FOLDER_RENAMER);
 const actresses = createActresses(
     process.env.AVDICT_ACTRESSES || fileURLToPath(new URL('../actress_names.json', import.meta.url)),
     folderRenamer,
 );
 const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
 const subtitleStore = createSubtitleStore(process.env.AVDICT_SUBTITLES || fileURLToPath(new URL('../subtitles.json', import.meta.url)));
+const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS, '배우 정보': join(FOLDER_RENAMER, 'actress_sizes.csv') });
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
-const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url) };
+const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
 
 function run(file, args) {
     return new Promise((resolve) => {
@@ -123,6 +129,16 @@ async function syncHistory(items) {
     } catch (err) {
         console.error(`이력의 폴더명 수정 실패: ${err.message}`);
         return ` 작업 이력의 폴더명을 고치지 못했습니다(${err.message}).`;
+    }
+}
+
+// 작업 이력의 작품을 품번별 파일(works.csv)에 채운다. 어느 탭에서 작업했든 이력이나 번역이 바뀌면 실행한다.
+async function refreshWorks() {
+    try {
+        const rows = await readHistory(HISTORY);
+        if (rows.length) updateWorks(WORKS, worksIn(rows, folderRenamer.people(), folderRenamer.translated));
+    } catch (err) {
+        console.error(`작품 목록 저장 실패: ${err.message}`);
     }
 }
 
@@ -466,6 +482,8 @@ const API = {
     '/api/size': (body) => chooseSize(body),
     '/api/people': () => actresses.list(),
     '/api/link': ({ ja, main }) => linkNames(ja, main),
+    '/api/sheets': () => sheets.report(),
+    '/api/sheets-sync': () => sheets.sync(true),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
     '/api/login': (body) => waitForLogin(body.site, run),
 };
@@ -514,4 +532,9 @@ const server = createServer(async (req, res) => {
     }
 });
 
-server.listen(PORT, '127.0.0.1', () => console.log(`AvDict 페이지: http://localhost:${PORT}`));
+server.listen(PORT, '127.0.0.1', () => {
+    console.log(`AvDict 페이지: http://localhost:${PORT}`);
+    refreshWorks();
+    for (const file of [HISTORY, join(FOLDER_RENAMER, 'translation_cache.json')]) watchFile(file, { interval: 5000 }, refreshWorks);
+    sheets.start();
+});
