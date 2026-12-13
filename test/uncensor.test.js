@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { isCensored, parseWords, restore, toTranslate } from '../web/uncensor.js';
+import { isCensored, parseWords, restore, toTranslate, translateInOrder } from '../web/uncensor.js';
 
 const words = parseWords(readFileSync(new URL('../web/censored_words.txt', import.meta.url), 'utf-8'));
 
@@ -31,5 +31,25 @@ describe('가린 단어', () => {
     it('직접 추가한 단어를 긴 것부터 쓰고, 설명과 잘못된 줄은 무시한다', () => {
         const custom = parseWords('﻿# 설명 ● = x\r\nA●B = 짧음\r\nA●BC = 긺\r\n가림없음 = x\r\n●만\r\n');
         expect(restore('A●BC A*B 가림없음', custom)).toBe('긺 짧음 가림없음');
+    });
+});
+
+describe('번역을 부탁하는 순서', () => {
+    const good = (ko) => !ko.includes('●');
+    const way = (name, answers) => [name, async (text) => {
+        if (!answers[text]) throw new Error(`${name} 거절`);
+        return answers[text];
+    }];
+
+    it('거절하거나 가린 글자를 남기면 가린 제목으로 낮추기 전에 다음 번역기에 부탁한다', async () => {
+        const refuses = way('Gemini', { 가림: '감●' });
+        expect(await translateInOrder([refuses, way('Grok', { 원래: '감금' })], ['원래', '가림'], good)).toEqual({ name: 'Grok', ko: '감금' });
+        expect(await translateInOrder([way('Gemini', { 원래: '감●' }), way('Grok', { 원래: '감금' })], ['원래', '가림'], good)).toEqual({ name: 'Grok', ko: '감금' });
+    });
+
+    it('모두 거절하면 가린 제목으로 부탁하고, 그래도 안 되면 이유를 모두 알린다', async () => {
+        const ways = [way('Gemini', { 가림: '감●' }), way('Grok', {})];
+        expect(await translateInOrder(ways, ['원래', '가림'], good)).toEqual({ name: 'Gemini', ko: '감●' });
+        await expect(translateInOrder(ways, ['원래'], good)).rejects.toThrow('Gemini 거절 / Grok 거절');
     });
 });

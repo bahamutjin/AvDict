@@ -4,6 +4,7 @@ import { parseCsv, toCsv, toRows } from './history.js';
 import { replaceFile } from './save.js';
 import { extractCode } from './scan.js';
 import { agreedSize, pickSize, readSizes } from './sizes.js';
+import { isRefusal } from './titles.js';
 
 // main: 같은 배우의 다른 이름이면 대표 일본어명, 대표이면 빈칸
 const FIELDS = ['ja', 'ko', 'sizes', 'used', 'source', 'original', 'updated', 'main'];
@@ -171,12 +172,15 @@ export function createPeople(dir) {
         update(ja, ja, ko, sizes, { site });
     }
 
-    // 저장된 번역. 없으면 undefined
-    const translated = (title) => readJson(TRANSLATIONS)[title];
+    // 저장된 번역. 없거나 예전에 잘못 저장된 거절 문구이면 undefined
+    function translated(title) {
+        const ko = readJson(TRANSLATIONS)[title];
+        return ko && !isRefusal(ko) ? ko : undefined;
+    }
 
     // 실패하거나 거절한 답은 저장하지 않는다.
     function saveTranslation(title, ko) {
-        if (!/[가-힣]/.test(ko) || /^["']?(번역 ?불가|죄송)/.test(ko)) throw new Error('번역 결과를 받지 못했습니다.');
+        if (!/[가-힣]/.test(ko) || isRefusal(ko)) throw new Error('번역 결과를 받지 못했습니다.');
         writeJson(TRANSLATIONS, { ...readJson(TRANSLATIONS), [title]: ko });
     }
 

@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 import { createInterface } from 'readline';
 import { parseEnv } from 'util';
+import { isRefusal } from './titles.js';
 
 const MODEL = 'grok-4.7';
 export const PROMPT = '다음 일본 AV 작품 제목을 자연스러운 한국어로 번역해줘.\n'
@@ -33,14 +34,14 @@ export async function translateWithGrok(title, key) {
 export function checked(text, name = 'Grok') {
     const ko = (text || '').trim().split('\n')[0].trim();
     // 거절 문구가 제목으로 저장되지 않게 한다.
-    if (!/[가-힣]/.test(ko) || /^["']?(번역 ?불가|죄송)/.test(ko)) throw new Error(`${name} 번역 실패: 이 제목을 번역하지 않았습니다.`);
+    if (!/[가-힣]/.test(ko) || isRefusal(ko)) throw new Error(`${name} 번역 실패: 이 제목을 번역하지 않았습니다.`);
     return ko;
 }
 
 // 공식 Grok CLI의 실행 파일. 설치와 로그인이 모두 되어 있지 않으면 빈 문자열.
 export function grokCli(home = homedir()) {
-    const cli = join(home, '.grok/bin/grok');
-    return existsSync(cli) && existsSync(join(home, '.grok/auth.json')) ? cli : '';
+    const cli = ['grok.exe', 'grok'].map(name => join(home, '.grok/bin', name)).find(file => existsSync(file));
+    return cli && existsSync(join(home, '.grok/auth.json')) ? cli : '';
 }
 
 // 제목은 외부 사이트에서 온 글이므로 도구 없이 실행한다. 기본값으로는 파일·셸과
@@ -48,18 +49,19 @@ export function grokCli(home = homedir()) {
 const CLI_ARGS = [
     '--output-format', 'streaming-messages-json', '--max-turns', '1', '--effort', 'low',
     '--tools', 'todo_write',
-    '--disallowed-tools', 'todo_write,CallMcpTool,GetMcpTools,FetchMcpResource,ListMcpResources',
-    '--deny', 'MCPTool', '--permission-mode', 'dontAsk',
+    '--disallowed-tools', 'todo_write,search_tool,use_tool,CallMcpTool,GetMcpTools,FetchMcpResource,ListMcpResources',
+    '--deny', 'MCPTool', '--deny', 'mcp__*', '--permission-mode', 'dontAsk',
     '--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update',
 ];
 // Claude Code의 지침·훅·MCP 설정을 불러오지 않는다.
 const CLI_ENV = Object.fromEntries(['AGENTS', 'HOOKS', 'MCPS', 'RULES', 'SKILLS'].map(name => [`GROK_CLAUDE_${name}_ENABLED`, '0']));
 
 // 로그인한 계정의 사용량을 쓴다.
-export async function translateWithCli(title, cli) {
-    const child = spawn(cli, ['-p', PROMPT + title, ...CLI_ARGS], {
-        cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], timeout: 90000, env: { ...process.env, ...CLI_ENV },
-    });
+export const translateWithCli = (title, cli) => readAnswer(spawn(cli, ['-p', PROMPT + title, ...CLI_ARGS], {
+    cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], timeout: 90000, env: { ...process.env, ...CLI_ENV }, windowsHide: true,
+}));
+
+export async function readAnswer(child) {
     child.on('error', () => {});   // 실행하지 못하면 아래에서 응답 없음으로 알린다.
     try {
         let toolsChecked = false;

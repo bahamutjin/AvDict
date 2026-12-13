@@ -21,7 +21,7 @@ import { geminiKey, translateWithGemini } from './gemini.js';
 import { agyCli, koreanNameWithAgy, shortenWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
-import { isCensored, parseWords, toTranslate } from './uncensor.js';
+import { isCensored, parseWords, toTranslate, translateInOrder } from './uncensor.js';
 import { watchVersion } from './version.js';
 import { updateWorks, worksIn } from './works.js';
 import { createBridge } from './bridge.js';
@@ -238,7 +238,8 @@ function titleOf(data) {
 const canTranslate = () => Boolean(agyCli() || geminiKey(ENV_FILE) || grokCli() || grokKey(ENV_FILE));
 
 // Gemini AI Pro(agy) → Gemini API → Grok 순서로 번역한다. 번역한 곳의 이름을 돌려준다.
-// 사이트가 ●로 가린 단어는 원래 단어로 바꿔 보낸다. AI가 거절하면 가린 제목 그대로 다시 부탁한다.
+// 사이트가 ●로 가린 단어는 원래 단어로 바꿔 보내며, 이때는 거절이 적은 Grok에 먼저 부탁한다.
+// 모두 거절하거나 가린 글자를 남기면 그 번역을 쓰거나 가린 제목 그대로 다시 부탁한다.
 async function translateAndSave(title) {
     const restored = toTranslate(title, parseWords(await readFile(CENSORED_WORDS, 'utf-8')));
     const agy = agyCli();
@@ -252,22 +253,11 @@ async function translateAndSave(title) {
         (grok || key) && ['Grok', (text) => (grok ? translateWithCli(text, grok) : translateWithGrok(text, key))],
     ].filter(Boolean);
     if (!ways.length) throw new Error('번역할 프로그램이 없습니다. agy나 Grok에 로그인하거나 .env에 GEMINI_API_KEY를 넣으세요.');
-    const errors = [];
-    for (const [name, translate] of ways) {
-        try {
-            let ko = await translate(restored).catch((err) => {
-                if (restored === title) throw err;
-                return translate(title);
-            });
-            // 번역에 가린 글자가 남으면 한 번 더 부탁한다.
-            if (restored !== title && isCensored(ko)) ko = await translate(restored).catch(() => ko);
-            store.saveTranslation(title, ko);
-            return name;
-        } catch (err) {
-            errors.push(err.message);
-        }
-    }
-    throw new Error(errors.join(' / '));
+    const censored = restored !== title;
+    if (censored) ways.sort(([a], [b]) => (b === 'Grok') - (a === 'Grok'));
+    const { name, ko } = await translateInOrder(ways, censored ? [restored, title] : [title], (text) => !censored || !isCensored(text));
+    store.saveTranslation(title, ko);
+    return name;
 }
 
 // again: 저장된 번역이 있어도 다시 번역한다. 실패하면 저장된 번역을 유지한다.

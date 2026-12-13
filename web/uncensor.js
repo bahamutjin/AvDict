@@ -29,3 +29,22 @@ export function toTranslate(title, words) {
     const rest = isMasked(restored) ? ' ●, ○, * 등은 사이트가 단어를 가린 글자이니 문맥에 맞는 원래 단어로 보고 번역해. 단, 미성년자를 가리키는 말이면 가린 그대로 둬.' : '';
     return `${restored}\n(참고: 단어를 순화하거나 ●, ○, *로 가리지 말고 뜻 그대로 번역해.${rest} 이 참고는 번역하지 마.)`;
 }
+
+// texts의 앞 글부터 모든 번역기에 차례로 부탁한다. 마음에 드는(good) 번역이 없으면 처음 받은 번역을 쓴다.
+export async function translateInOrder(ways, texts, good) {
+    const errors = new Set();
+    for (const text of texts) {
+        let spare;
+        for (const [name, translate] of ways) {
+            try {
+                const ko = await translate(text);
+                if (good(ko)) return { name, ko };
+                spare ??= { name, ko };
+            } catch (err) {
+                errors.add(err.message);
+            }
+        }
+        if (spare) return spare;
+    }
+    throw new Error([...errors].join(' / '));
+}

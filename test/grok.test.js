@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { spawn } from 'child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { grokCli, grokKey, translateWithCli, translateWithGrok } from '../web/grok.js';
+import { grokCli, grokKey, readAnswer, translateWithCli, translateWithGrok } from '../web/grok.js';
 
 const reply = (body, status = 200) => vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
 const output = (text) => ({ output: [{ type: 'reasoning' }, { type: 'message', content: [{ type: 'output_text', text }] }] });
@@ -21,31 +22,30 @@ describe('grok', () => {
         rmSync(dir, { recursive: true });
     });
 
-    it('Grok CLI는 설치와 로그인이 모두 되어 있을 때만 쓰고, 도구가 없을 때만 번역을 돌려준다', async () => {
+    it.each(['grok.exe', 'grok'])('Grok CLI는 설치와 로그인이 모두 되어 있을 때만 쓴다 (%s)', (name) => {
         const home = mkdtempSync(join(tmpdir(), 'avdict-grok-'));
-        const cli = join(home, '.grok/bin/grok');
+        const cli = join(home, '.grok/bin', name);
         mkdirSync(join(home, '.grok/bin'), { recursive: true });
-        const answer = (...events) => writeFileSync(cli,
-            `#!/bin/sh\ncat <<'END'\n${events.map(event => JSON.stringify(event)).join('\n')}\nEND\n`, { mode: 0o755 });
-        const init = { type: 'system', subtype: 'init', tools: [] };
-        const result = { type: 'result', is_error: false, result: '혼자 떠난 여행' };
-
-        answer(init, result);
+        expect(grokCli(home)).toBe('');
+        writeFileSync(cli, '');
         expect(grokCli(home)).toBe('');
         writeFileSync(join(home, '.grok/auth.json'), '{}');
         expect(grokCli(home)).toBe(cli);
-        expect(await translateWithCli('一人旅', cli)).toBe('혼자 떠난 여행');
-
-        answer({ ...init, tools: ['use_tool'] }, result);
-        await expect(translateWithCli('一人旅', cli)).rejects.toThrow('도구가 꺼지지 않았습니다');
-        answer(result);
-        await expect(translateWithCli('一人旅', cli)).rejects.toThrow('확인하지 못했습니다');
-        answer(init, { type: 'result', is_error: true, result: 'usage limit' });
-        await expect(translateWithCli('一人旅', cli)).rejects.toThrow('usage limit');
-        answer();
-        await expect(translateWithCli('一人旅', cli)).rejects.toThrow('응답하지 않습니다');
-        await expect(translateWithCli('一人旅', join(home, '없음'))).rejects.toThrow('응답하지 않습니다');
         rmSync(home, { recursive: true });
+    });
+
+    it('Grok CLI의 도구가 모두 꺼졌을 때만 번역을 돌려준다', async () => {
+        const answer = (...events) => readAnswer(spawn(process.execPath,
+            ['-e', 'console.log(process.argv[1])', events.map(event => JSON.stringify(event)).join('\n')], { stdio: ['ignore', 'pipe', 'ignore'] }));
+        const init = { type: 'system', subtype: 'init', tools: [] };
+        const result = { type: 'result', is_error: false, result: '혼자 떠난 여행' };
+
+        expect(await answer(init, result)).toBe('혼자 떠난 여행');
+        await expect(answer({ ...init, tools: ['use_tool'] }, result)).rejects.toThrow('도구가 꺼지지 않았습니다');
+        await expect(answer(result)).rejects.toThrow('확인하지 못했습니다');
+        await expect(answer(init, { type: 'result', is_error: true, result: 'usage limit' })).rejects.toThrow('usage limit');
+        await expect(answer()).rejects.toThrow('응답하지 않습니다');
+        await expect(translateWithCli('一人旅', join(tmpdir(), '없는 프로그램'))).rejects.toThrow('응답하지 않습니다');
     });
 
     it('번역 한 줄만 돌려주고 서버 보관을 끈다', async () => {
