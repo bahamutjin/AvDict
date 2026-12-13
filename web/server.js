@@ -1,13 +1,13 @@
 import { createServer } from 'http';
 import { execFile } from 'child_process';
-import { readFile } from 'fs/promises';
+import { readFile, stat } from 'fs/promises';
 import { basename, isAbsolute, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { hasImages, scanFolders } from './scan.js';
 import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
 import { waitForLogin } from './login.js';
-import { addHistory, movePath, readHistory, savedImages } from './history.js';
+import { addHistory, movePath, readHistory, savedImages, undoableRenames } from './history.js';
 import { fits, fullName, nameProblem, parsePhrases, peopleIn, skipReason, titleRoom } from './naming.js';
 import { renameFolder } from './rename.js';
 import { createActresses } from './actresses.js';
@@ -28,7 +28,7 @@ const actresses = createActresses(
 const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
-const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url) };
+const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url) };
 
 function run(file, args) {
     return new Promise((resolve) => {
@@ -217,12 +217,18 @@ async function renameItem({ scanId, index, name, keep = false }) {
         file: `${item.code}_title.txt`,
         text: `전체 폴더명: ${full}\n번역 제목: ${titleKo}\n원제: ${data?.title || ''}\n이전 폴더명: ${old}\n\n`,
     };
-    const before = item.path;
+    await moveFolder(item.path, name, '폴더명 변경', path => describe({ ...item, path }, data), backup);
+    const { root, items } = scanId === lastScan.id ? lastScan : checkScan;
+    return { root, folders: items.map(i => i.folder), missing: missingIn(name, actresses.knownSizes(), actresses.aliases()) };
+}
+
+// 폴더 이름을 바꾸고 두 탭의 목록과 이력에 반영한다. describeAt(경로)는 이력에 남길 작품 정보를 준다.
+async function moveFolder(before, name, work, describeAt, backup) {
     let after;
     try {
         after = await renameFolder(before, name, backup);
     } catch (err) {
-        await record([{ ...describe(item, data), 작업: '폴더명 변경', 결과: '실패', 메모: err.message }]);
+        await record([{ ...describeAt(before), 작업: work, 결과: '실패', 메모: err.message }]);
         throw err;
     }
     // 이름이 바뀐 폴더와 그 하위 폴더의 경로를 맞춘다.
@@ -233,9 +239,29 @@ async function renameItem({ scanId, index, name, keep = false }) {
             i.folder = (relative(scan.root, i.path) || basename(i.path)).normalize('NFC');
         }
     }
-    const { root, items } = scanId === lastScan.id ? lastScan : checkScan;
-    await record([{ ...describe(item, data), 작업: '폴더명 변경', 결과: '완료', 메모: `이전 경로: ${before.normalize('NFC')}` }]);
-    return { root, folders: items.map(i => i.folder), missing: missingIn(name, actresses.knownSizes(), actresses.aliases()) };
+    await record([{ ...describeAt(after), 작업: work, 결과: '완료', 메모: `이전 경로: ${before.normalize('NFC')}` }]);
+}
+
+// 이력에서 되돌릴 수 있는 이름 변경을 찾는다. 지금 그 경로에 없는 폴더는 개수만 센다.
+async function listRenames() {
+    const renames = undoableRenames(await readHistory(HISTORY));
+    const exists = await Promise.all(renames.map(({ path }) => stat(path).then(s => s.isDirectory(), () => false)));
+    return {
+        renames: renames.filter((_, i) => exists[i]).map(({ id, row, path, name }) => ({ id, time: row.일시, code: row.품번, path, name })),
+        missing: exists.filter(found => !found).length,
+    };
+}
+
+// 경로는 받지 않고 이력에 남은 변경만 되돌린다. 두 탭의 목록을 고칠 정보를 돌려준다.
+async function undoRename({ id, name }) {
+    const item = undoableRenames(await readHistory(HISTORY)).find(i => i.id === id && i.name === name);
+    if (!item) throw new Error('되돌릴 수 있는 변경이 아닙니다. 목록을 다시 여세요.');
+    const { 품번, 제목, 배우, 발매일, 출처 } = item.row;
+    await moveFolder(item.path, name, '폴더명 되돌리기', path => ({ 폴더: path.normalize('NFC'), 품번, 제목, 배우, 발매일, 출처 }));
+    const sizes = actresses.knownSizes();
+    const aliases = actresses.aliases();
+    const [work, check] = [lastScan, checkScan].map(scan => ({ id: scan.id, root: scan.root, folders: scan.items.map(i => i.folder) }));
+    return { work, check: { ...check, missing: checkScan.items.map(i => missingIn(basename(i.path), sizes, aliases)) } };
 }
 
 async function findActresses({ code, again }) {
@@ -380,6 +406,8 @@ const API = {
     '/api/translate': (body) => translateTitle(body),
     '/api/shorten': (body) => shortenTitle(body.code),
     '/api/rename': (body) => renameItem(body),
+    '/api/renames': () => listRenames(),
+    '/api/undo': (body) => undoRename(body),
     '/api/wiki': (body) => findOnWiki(body.code),
     '/api/more': (body) => findMore(body.code),
     '/api/sizes': (body) => findSizes(body.ja),

@@ -260,5 +260,17 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
         $('checkRows').replaceChildren();
         $('checkResult').hidden = true;
     };
-    return { scan, refresh, reset };
+    // 이름을 되돌린 폴더의 이름과 빠진 정보를 고친다.
+    const undone = ({ id, folders, missing }) => {
+        if (id !== scanId) return;
+        for (const item of items) {
+            if (item.folder === folders[item.index]) continue;
+            Object.assign(item, missing[item.index], { folder: folders[item.index], message: '이름을 되돌림', failed: false, done: true });
+            item.nameBox.hidden = true;
+            item.field.value = '';
+            draw(item);
+        }
+        applyFilter();
+    };
+    return { scan, refresh, reset, undone };
 }

@@ -63,6 +63,15 @@ td small{display:block;color:var(--soft);white-space:normal}
 #aliasList li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
 #aliasList span{flex:1 1 240px}
 #aliasList button{min-height:32px;padding:0 10px;font-size:14px}
+#undo{width:min(860px,92vw);padding:24px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px}
+#undo::backdrop{background:rgb(0 0 0/.45)}
+#undo h2{font-size:20px;margin:0 0 4px}
+#undo p{margin:0 0 12px;color:var(--soft)}
+#undo label:not([hidden]){display:flex;gap:10px;cursor:pointer}
+#undo input{flex:none;width:18px;min-height:18px;margin:3px 0 0;accent-color:var(--main)}
+#undo small{display:block;color:var(--soft)}
+#undoList{max-height:50vh;overflow:auto;margin:8px 0 16px;padding:0;list-style:none}
+#undoList li{padding:10px 0;border-top:1px solid var(--line)}
 #picked{margin:0 0 12px;color:var(--soft)}
 #preview{margin:0 0 20px;padding:16px;border:1px solid var(--line);border-radius:8px}
 #preview[hidden]{display:none}
@@ -89,6 +98,7 @@ li{overflow-wrap:anywhere}
   <button type="button" role="tab" id="tabWork" aria-controls="work" aria-selected="true">새 폴더 정리</button>
   <button type="button" role="tab" id="tabCheck" aria-controls="check" aria-selected="false">정리한 폴더 점검</button>
   <button type="button" id="openAlias">같은 배우 이름 관리</button>
+  <button type="button" id="openUndo">이름 변경 되돌리기</button>
 </div>
 <form id="form">
   <button type="button" id="choose" class="main">폴더 선택</button>
@@ -164,9 +174,17 @@ li{overflow-wrap:anywhere}
   <ul id="aliasList"></ul>
   <button type="button" id="closeAlias">닫기</button>
 </dialog>
+<dialog id="undo" aria-labelledby="undoTitle">
+  <h2 id="undoTitle">이름 변경 되돌리기</h2>
+  <p id="undoMessage" role="status"></p>
+  <label id="undoAllLabel"><input type="checkbox" id="undoAll">전체 선택</label>
+  <ul id="undoList"></ul>
+  <div class="bar"><button type="button" id="undoRun" class="main"></button><button type="button" id="closeUndo">닫기</button></div>
+</dialog>
 </main>
 <script type="module">
 import { createCheck } from '/check.js';
+import { createUndo } from '/undo.js';
 import { fits, fullName, nameProblem, newName, usage } from '/naming.js';
 
 const $ = (id) => document.getElementById(id);
@@ -828,7 +846,7 @@ async function saveAll(targets, skipped = 0) {
         + (skipped ? `, 이미 저장한 폴더 ${skipped}개 건너뜀` : ''), total.failed + total.errors > 0);
 }
 
-// 점검 탭의 작업을 한 번에 하나씩 실행한다. 오류와 중지는 첫 번째 탭과 같은 방식으로 처리한다.
+// 점검 탭과 공통 기능의 작업을 한 번에 하나씩 실행한다. 오류와 중지는 첫 번째 탭과 같은 방식으로 처리한다.
 async function job(work) {
     running = true;
     stopping = false;
@@ -852,6 +870,16 @@ async function job(work) {
 }
 
 const check = createCheck({ api, apiWithLogin, say, job, watchProgress });
+// 두 탭이 함께 쓴다. 되돌린 뒤 양쪽 목록의 폴더명을 맞춘다.
+createUndo({
+    api, say, job,
+    onUndone({ work, check: checked }) {
+        if (work.id === scanId) items.forEach(i => draw(Object.assign(i, { folder: work.folders[i.index], renameError: '' })));
+        check.undone(checked);
+        const { root } = onCheckTab() ? checked : work;
+        if (root) $('path').value = root;
+    },
+});
 const onCheckTab = () => !$('check').hidden;
 const scanTab = (path) => (onCheckTab() ? check.scan(path) : scan(path));
 
