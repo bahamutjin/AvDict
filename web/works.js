@@ -4,7 +4,7 @@ import { parseCsv, renamedFrom, toCsv, toRows } from './history.js';
 import { isKorean, titleBody } from './titles.js';
 
 const REQUIRED = ['품번', '한국어 제목', '일본어 제목'];
-const COLUMNS = [...REQUIRED, '배우', '발매일'];
+const COLUMNS = [...REQUIRED, '배우', '발매일', '쓰리사이즈'];
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // 정리한 폴더명에서 한국어 제목만 남긴다. 품번, 평가, 배우 정보를 떼고, 한글이 남지 않으면 빈 문자열.
@@ -52,10 +52,20 @@ export function worksIn(rows, people, translated) {
     }).filter(work => work['한국어 제목'] || work['일본어 제목']);
 }
 
+// 배우 칸(`한국어명(일본어명), …`)에 적힌 배우들의 쓰리사이즈. 배우가 여럿이면 이름을 함께 적는다.
+function sizesOf(cast, people) {
+    const parts = cast.split(', ');
+    return parts.map(part => {
+        const { ko, sizes } = people[part] ?? people[part.match(/\(([^()]*)\)$/)?.[1]] ?? {};
+        return sizes && (parts.length > 1 ? `${ko || part} ${sizes}` : sizes);
+    }).filter(Boolean).join(', ');
+}
+
 // 작품 파일에 새 품번과 빈칸만 채운다. 이미 적힌 값, 직접 추가한 줄과 열은 그대로 둔다.
 // 배우는 조회한 뒤에 한국어명이 붙거나 바로잡히므로, 이력에 있던 이전 값이면 새 값으로 바꾼다.
+// 쓰리사이즈는 배우 자료(people)가 원본이므로 항상 그 값에 맞춘다.
 // 읽고 쓰는 사이에 다른 저장이 끼어들지 않도록 동기 함수로 처리한다.
-export function updateWorks(file, works) {
+export function updateWorks(file, works, people) {
     // 엑셀이 다른 인코딩으로 저장했으면 덮어쓰지 않고 오류를 낸다.
     const text = existsSync(file) ? new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)) : '';
     const header = text ? parseCsv(text)[0] ?? [] : COLUMNS;
@@ -74,6 +84,11 @@ export function updateWorks(file, works) {
             changed = true;
         }
         changed ||= !row;
+    }
+    for (const row of rows) {
+        const sizes = sizesOf(row.배우 ?? '', people);
+        changed ||= (row.쓰리사이즈 ?? '') !== sizes;
+        row.쓰리사이즈 = sizes;
     }
     if (!changed) return false;
     writeFileSync(`${file}.tmp`, toCsv([...header, ...added], rows), 'utf-8');

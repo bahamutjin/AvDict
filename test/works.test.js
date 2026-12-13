@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { toRows } from '../web/history.js';
 import { titleInFolder, updateWorks, worksIn } from '../web/works.js';
 
 describe('titleInFolder', () => {
@@ -43,29 +44,43 @@ describe('updateWorks', () => {
     afterEach(() => rmSync(dir, { recursive: true }));
 
     it('새 품번과 빈 제목만 채우고 직접 고친 내용은 지킨다', () => {
-        expect(updateWorks(file, [work('AB-001', '', 'あ')])).toBe(true);
-        expect(readFileSync(file, 'utf-8')).toBe('﻿품번,한국어 제목,일본어 제목,배우,발매일\r\nAB-001,,あ,,\r\n');
-        expect(updateWorks(file, [work('AB-001', '', 'あ')])).toBe(false);
+        expect(updateWorks(file, [work('AB-001', '', 'あ')], {})).toBe(true);
+        expect(readFileSync(file, 'utf-8')).toBe('﻿품번,한국어 제목,일본어 제목,배우,발매일,쓰리사이즈\r\nAB-001,,あ,,,\r\n');
+        expect(updateWorks(file, [work('AB-001', '', 'あ')], {})).toBe(false);
 
         writeFileSync(file, '품번,한국어 제목,일본어 제목,메모\nAB-001,고친 제목,,"내 메모"\nZZ-009,직접 추가,,\n');
-        expect(updateWorks(file, [work('AB-001', '번역', 'あ'), work('AB-002', '둘', 'い')])).toBe(true);
-        expect(readFileSync(file, 'utf-8')).toBe('﻿품번,한국어 제목,일본어 제목,메모,배우,발매일\r\nAB-001,고친 제목,あ,내 메모,,\r\nZZ-009,직접 추가,,,,\r\nAB-002,둘,い,,,\r\n');
+        expect(updateWorks(file, [work('AB-001', '번역', 'あ'), work('AB-002', '둘', 'い')], {})).toBe(true);
+        expect(readFileSync(file, 'utf-8')).toBe('﻿품번,한국어 제목,일본어 제목,메모,배우,발매일,쓰리사이즈\r\nAB-001,고친 제목,あ,내 메모,,,\r\nZZ-009,직접 추가,,,,,\r\nAB-002,둘,い,,,,\r\n');
     });
 
     it('배우는 이력에 있던 이전 값만 새 값으로 바꾸고 직접 고친 값은 지킨다', () => {
-        const header = '품번,한국어 제목,일본어 제목,배우,발매일';
-        writeFileSync(file, `${header}\nAB-001,가,あ,葵,\nAB-002,나,い,직접 고침,2000-01-01\n`);
+        const header = '품번,한국어 제목,일본어 제목,배우,발매일,쓰리사이즈';
+        writeFileSync(file, `${header}\nAB-001,가,あ,葵,,\nAB-002,나,い,직접 고침,2000-01-01,\n`);
         const more = { 배우: '아오이(葵)', 발매일: '2020-01-02', oldCasts: ['葵'] };
         const works = [work('AB-001', '가', 'あ', more), work('AB-002', '나', 'い', more)];
-        expect(updateWorks(file, works)).toBe(true);
-        expect(readFileSync(file, 'utf-8')).toBe(`\uFEFF${header}\r\nAB-001,가,あ,아오이(葵),2020-01-02\r\nAB-002,나,い,직접 고침,2000-01-01\r\n`);
-        expect(updateWorks(file, works)).toBe(false);
+        expect(updateWorks(file, works, {})).toBe(true);
+        expect(readFileSync(file, 'utf-8')).toBe(`\uFEFF${header}\r\nAB-001,가,あ,아오이(葵),2020-01-02,\r\nAB-002,나,い,직접 고침,2000-01-01,\r\n`);
+        expect(updateWorks(file, works, {})).toBe(false);
+    });
+
+    it('쓰리사이즈는 배우 자료를 따라 바뀐다', () => {
+        const works = [['AB-001', '아오이 (옛 이름)(葵)'], ['AB-002', '아오이(葵), 本田岬, 모름'], ['AB-003', '本田岬'], ['AB-004', '']]
+            .map(([code, 배우]) => work(code, '가', 'あ', { 배우 }));
+        const sizes = () => toRows(readFileSync(file, 'utf-8')).map(row => row.쓰리사이즈);
+        const people = { 葵: { ko: '아오이', sizes: 'B88-W60-H84' }, 本田岬: { ko: '혼다 미사키', sizes: '' } };
+        updateWorks(file, works, people);
+        expect(sizes()).toEqual(['B88-W60-H84', '아오이 B88-W60-H84', '', '']);
+        expect(updateWorks(file, works, people)).toBe(false);
+
+        people.本田岬.sizes = 'B80-W55-H80';
+        expect(updateWorks(file, works, people)).toBe(true);
+        expect(sizes()).toEqual(['B88-W60-H84', '아오이 B88-W60-H84, 혼다 미사키 B80-W55-H80', 'B80-W55-H80', '']);
     });
 
     it('읽을 수 없는 파일은 덮어쓰지 않는다', () => {
         for (const content of [Buffer.from([0xc7, 0xb0, 0xb9, 0xf8]), '코드,제목\nAB-001,가\n']) {
             writeFileSync(file, content);
-            expect(() => updateWorks(file, [work('AB-001', '가', 'あ')])).toThrow();
+            expect(() => updateWorks(file, [work('AB-001', '가', 'あ')], {})).toThrow();
             expect(readFileSync(file)).toEqual(Buffer.from(content));
         }
     });

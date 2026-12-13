@@ -132,11 +132,14 @@ async function syncHistory(items) {
     }
 }
 
-// 작업 이력의 작품을 품번별 파일(works.csv)에 채운다. 어느 탭에서 작업했든 이력이나 번역이 바뀌면 실행한다.
+// 작업 이력의 작품을 품번별 파일(works.csv)에 채운다. 어느 탭에서 작업했든 이력, 번역, 배우 자료가 바뀌면 실행한다.
 async function refreshWorks() {
     try {
         const rows = await readHistory(HISTORY);
-        if (rows.length) updateWorks(WORKS, worksIn(rows, folderRenamer.people(), folderRenamer.translated));
+        if (rows.length) {
+            const people = folderRenamer.people();
+            updateWorks(WORKS, worksIn(rows, people, folderRenamer.translated), people);
+        }
     } catch (err) {
         console.error(`작품 목록 저장 실패: ${err.message}`);
     }
@@ -535,6 +538,6 @@ const server = createServer(async (req, res) => {
 server.listen(PORT, '127.0.0.1', () => {
     console.log(`AvDict 페이지: http://localhost:${PORT}`);
     refreshWorks();
-    for (const file of [HISTORY, join(FOLDER_RENAMER, 'translation_cache.json')]) watchFile(file, { interval: 5000 }, refreshWorks);
+    for (const file of [HISTORY, ...['translation_cache.json', 'actress_sizes.csv'].map(name => join(FOLDER_RENAMER, name))]) watchFile(file, { interval: 5000 }, refreshWorks);
     sheets.start();
 });
