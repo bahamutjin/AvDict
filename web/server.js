@@ -1,0 +1,169 @@
+import { createServer } from 'http';
+import { execFile } from 'child_process';
+import { readFile } from 'fs/promises';
+import { basename, isAbsolute } from 'path';
+import { fileURLToPath } from 'url';
+import { scanFolders } from './scan.js';
+import { coverImage, saveImages } from './screenshots.js';
+import { findJavdbScreenshots } from './javdb.js';
+import { waitForLogin } from './login.js';
+import { chromeArgs } from '../lib/chrome.js';
+
+const PORT = Number(process.env.PORT) || 4310;
+const CLI = fileURLToPath(new URL('../index.js', import.meta.url));
+const PAGE = new URL('./index.html', import.meta.url);
+
+function run(file, args) {
+    return new Promise((resolve) => {
+        execFile(file, args, { timeout: 300000, maxBuffer: 1024 * 1024 * 10 }, (err, stdout, stderr) => {
+            resolve({ code: err ? err.code : 0, stdout, stderr });
+        });
+    });
+}
+
+async function chooseFolder() {
+    if (process.platform !== 'darwin') throw new Error('폴더 선택 창은 macOS에서만 지원합니다. 경로를 직접 입력하세요.');
+    const { code, stdout, stderr } = await run('osascript', [
+        '-e', 'activate',
+        '-e', 'POSIX path of (choose folder with prompt "품번 폴더가 들어 있는 상위 폴더를 선택하세요")',
+    ]);
+    if (code === 0) return { path: stdout.trim() };
+    if (stderr.includes('-128')) return { path: null };   // 사용자가 취소함
+    throw new Error(stderr.trim() || '폴더 선택 창을 열지 못했습니다.');
+}
+
+// 저장 위치는 요청값이 아니라 마지막으로 읽은 목록에서만 고른다.
+let lastScan = { id: 0, items: [] };
+
+async function scan(path) {
+    if (!path || !isAbsolute(path)) throw new Error('폴더의 전체 경로를 입력하세요.');
+    try {
+        const { items, ...rest } = await scanFolders(path);
+        lastScan = { id: lastScan.id + 1, items };
+        return { ...rest, id: lastScan.id, items: items.map(({ folder, code }) => ({ folder, code })) };
+    } catch (err) {
+        const reasons = {
+            ENOENT: '폴더를 찾을 수 없습니다.',
+            ENOTDIR: '폴더가 아닙니다.',
+            EACCES: '폴더를 읽을 권한이 없습니다.',
+            EPERM: '폴더를 읽을 권한이 없습니다.',
+        };
+        throw new Error(reasons[err.code] || err.message);
+    }
+}
+
+// 조회는 동기 방식(curl)이라 서버가 멈추지 않도록 CLI를 별도 프로세스로 실행한다.
+async function lookup(code, source = 'auto') {
+    if (!/^[A-Z]{2,}-\d{2,}$/.test(code || '')) throw new Error('품번 형식이 아닙니다.');
+    const result = await run(process.execPath, [CLI, code, '--json', '--lang', 'kr', '--source', source]);
+    if (result.code === 0) return { status: 'found', data: JSON.parse(result.stdout) };
+
+    const message = result.stderr.split('\n').map(line => line.trim())
+        .filter(line => line && !line.startsWith('- ')).join(' ');
+    return { status: result.code === 1 ? 'not_found' : 'error', message };
+}
+
+async function fetchJavdbPage(url) {
+    if (process.platform !== 'darwin') throw new Error('JAVDB 스크린샷은 macOS에서만 지원합니다.');
+    const { code, stdout, stderr } = await run('osascript', chromeArgs(url, 'nav.navbar'));
+    if (code !== 0) throw new Error(`JAVDB 페이지를 읽지 못했습니다. ${stderr.trim()}`);
+    return stdout;
+}
+
+async function saveCover({ code, path }) {
+    const { data } = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
+    const cover = coverImage(code, data?.coverUrl);
+    return saveImages(path, cover ? [cover] : []);
+}
+
+async function saveScreenshots({ code, path }) {
+    const result = await lookup(code, 'javlibrary');
+    if (result.status === 'error') throw new Error(result.message);
+    if (result.data?.screenshots.length) {
+        const images = result.data.screenshots.map(url => ({ url, name: basename(url) }));
+        return { source: 'JavLibrary', ...await saveImages(path, images) };
+    }
+
+    // JavLibrary에 품번이나 스크린샷이 없으면 JAVDB에서 찾는다.
+    const images = await findJavdbScreenshots(code, fetchJavdbPage);
+    if (!images) throw new Error('JavLibrary와 JAVDB에 스크린샷이 없습니다.');
+    return { source: 'JAVDB', ...await saveImages(path, images) };
+}
+
+async function images({ scanId, index }) {
+    const item = scanId === lastScan.id && Number.isInteger(index) ? lastScan.items[index] : null;
+    if (!item) throw new Error('폴더 목록이 바뀌었습니다. 품번을 다시 읽어 주세요.');
+
+    const cover = await saveCover(item);
+    try {
+        return { cover, screenshots: await saveScreenshots(item) };
+    } catch (err) {
+        if (err.site) throw err;   // 로그인 후 다시 시도한다.
+        return { cover, error: err.message };
+    }
+}
+
+// JAVBUS 커버는 Referer가 없으면 403이라 서버가 대신 받아 전달한다.
+async function fetchJavbusCover(path) {
+    const res = await fetch(`https://www.javbus.com${path}`, {
+        headers: { Referer: 'https://www.javbus.com/', 'User-Agent': 'Mozilla/5.0' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+    });
+    const type = res.headers.get('content-type') || '';
+    if (!res.ok || !/^image\/(jpeg|png|webp|gif)$/.test(type)) throw new Error(`HTTP ${res.status} ${type}`);
+    return { type, body: Buffer.from(await res.arrayBuffer()) };
+}
+
+const API = {
+    '/api/choose': () => chooseFolder(),
+    '/api/scan': (body) => scan(body.path),
+    '/api/lookup': (body) => lookup(body.code),
+    '/api/images': (body) => images(body),
+    '/api/login': (body) => waitForLogin(body.site, run),
+};
+
+async function readJson(req) {
+    let text = '';
+    for await (const chunk of req) {
+        text += chunk;
+        if (text.length > 10000) throw new Error('요청이 너무 큽니다.');
+    }
+    return JSON.parse(text || '{}');
+}
+
+const server = createServer(async (req, res) => {
+    const send = (status, body, type = 'application/json') => {
+        res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store' });
+        res.end(type === 'application/json' ? JSON.stringify(body) : body);
+    };
+
+    // 다른 웹사이트가 이 서버를 호출하지 못하게 Host와 Content-Type을 확인한다.
+    if (![`localhost:${PORT}`, `127.0.0.1:${PORT}`].includes(req.headers.host)) {
+        return send(403, { error: '허용되지 않은 주소입니다.' });
+    }
+    if (req.method === 'GET' && req.url === '/') return send(200, await readFile(PAGE), 'text/html');
+
+    const cover = req.method === 'GET' && req.url.match(/^\/javbus(\/pics\/[\w/-]+\.\w+)$/);
+    if (cover) {
+        try {
+            const { type, body } = await fetchJavbusCover(cover[1]);
+            res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'private, max-age=86400' });
+            return res.end(body);
+        } catch (err) {
+            return send(502, { error: `커버를 받지 못했습니다. ${err.message}` });
+        }
+    }
+
+    const handler = req.method === 'POST' && Object.hasOwn(API, req.url) && API[req.url];
+    if (!handler) return send(404, { error: '없는 주소입니다.' });
+    if (req.headers['content-type'] !== 'application/json') return send(415, { error: 'JSON 요청만 받습니다.' });
+
+    try {
+        send(200, await handler(await readJson(req)));
+    } catch (err) {
+        send(400, { error: err.message, login: err.site });
+    }
+});
+
+server.listen(PORT, '127.0.0.1', () => console.log(`AvDict 페이지: http://localhost:${PORT}`));

@@ -314,6 +314,20 @@ describe('fetcher.js', () => {
             expect(execFileSync).not.toHaveBeenCalled();
         });
 
+        it('只提取含番号的大图截图', async () => {
+            const base = 'https://pics.dmm.co.jp/digital/video';
+            const link = (href) => `<a href="${href}"><img></a>`;
+            fetchHtmlWithChrome.mockReturnValueOnce(`${detail}<div class="previewthumbs">
+                ${link(`${base}/ssis00002/ssis00002jp-1.jpg`)}${link(`${base}/1ssis00002/1ssis00002jp-2.jpg`)}
+                ${link(`${base}/ssis00002/ssis00002jp-1.jpg`)}${link(`${base}/ssis00020/ssis00020jp-1.jpg`)}
+                ${link('https://evil.example/ssis00002jp-1.jpg')}${link('/ad.php')}</div>`);
+
+            const result = await search('SSIS-002', 'zh', 'javlibrary');
+
+            expect(result.screenshots).toEqual([
+                `${base}/ssis00002/ssis00002jp-1.jpg`, `${base}/1ssis00002/1ssis00002jp-2.jpg`]);
+        });
+
         it('列表中没有一致的番号时返回 null', async () => {
             fetchHtmlWithChrome.mockReturnValueOnce(`<div class="videos">${video('SSIS-020', './a.html')}</div>`);
 

@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AvDict 폴더 조회</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161618);--ink:light-dark(#17171a,#ececee);--soft:light-dark(#66666e,#a2a2ab);--line:light-dark(#dcdce0,#36363b);--field:light-dark(#f4f4f5,#222226);--main:light-dark(#b3174d,#ff7ba5);--on:light-dark(#fff,#2a0714);--ok:light-dark(#17703a,#6fd394);--bad:light-dark(#b42318,#ff9489)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+main{max-width:1280px;margin:auto;padding:28px max(4vw,16px) 60px}
+h1{font-size:30px;line-height:1.15;margin:0 0 18px}
+form,.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input{flex:1 1 280px;min-height:44px;padding:0 12px;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:8px}
+button{min-height:44px;padding:0 16px;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:8px;cursor:pointer}
+button.main{background:var(--main);border-color:var(--main);color:var(--on);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--main);outline-offset:2px}
+#message{min-height:24px;margin:12px 0;color:var(--soft)}
+#message.bad{color:var(--bad)}
+.bar{margin-bottom:12px}
+.scroll{overflow-x:auto}
+table{width:100%;min-width:1000px;border-collapse:collapse;font-size:15px}
+th,td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--soft);font-weight:500}
+td{overflow-wrap:anywhere}
+td:nth-child(3),td:nth-child(4),td:nth-child(7),td:nth-child(8){white-space:nowrap;overflow-wrap:normal}
+td:nth-child(3){font-weight:600}
+td:first-child a{display:block;width:132px;height:88px;border-radius:6px;background:var(--field);overflow:hidden}
+td img{display:block;width:100%;height:100%;object-fit:contain}
+td small{display:block;color:var(--soft);white-space:normal}
+.found{color:var(--ok)}.not_found,.error{color:var(--bad)}
+th:nth-child(1){width:144px}th:nth-child(2){width:20%}th:nth-child(6){width:13%}
+td button{white-space:nowrap;min-height:32px;padding:0 10px;font-size:14px}
+details{margin-top:20px;color:var(--soft)}
+li{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>폴더에서 품번 조회</h1>
+<form id="form">
+  <button type="button" id="choose" class="main">폴더 선택</button>
+  <input id="path" aria-label="폴더 경로" placeholder="또는 폴더 전체 경로 입력" autocomplete="off" spellcheck="false">
+  <button id="scan">품번 읽기</button>
+</form>
+<p id="message" role="status">폴더를 선택하면 하위 폴더 이름에서 품번을 찾습니다. 이미지 저장을 누를 때만 해당 품번 폴더에 커버와 스크린샷을 추가합니다.</p>
+<section id="result" hidden>
+  <div class="bar">
+    <button type="button" id="start" class="main">전체 조회</button>
+    <button type="button" id="shots" disabled>이미지 전체 저장</button>
+    <button type="button" id="stop" disabled>중지</button>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>커버</th><th>폴더</th><th>품번</th><th>상태</th><th>제목</th><th>배우</th><th>발매일</th><th>출처</th><th>이미지</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <details id="skippedBox"><summary></summary><ul id="skipped"></ul></details>
+</section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const LABEL = { waiting: '대기', loading: '조회 중', found: '완료', not_found: '번호 없음', error: '조회 실패' };
+let items = [];
+let scanId = 0;
+let running = false;
+let stopping = false;
+
+async function api(name, body = {}) {
+    const res = await fetch(`/api/${name}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) throw Object.assign(new Error(data.error), { login: data.login });
+    return data;
+}
+
+function say(text, bad = false) {
+    $('message').textContent = text;
+    $('message').className = bad ? 'bad' : '';
+}
+
+function setBusy(busy) {
+    for (const el of document.querySelectorAll('button, input')) el.disabled = busy;
+    $('start').disabled = busy || !items.length;
+    $('shots').disabled = busy || !items.some(i => i.status === 'found');
+    $('stop').disabled = !running;
+}
+
+// JAVBUS 커버만 서버를 거치고 나머지는 직접 불러온다.
+function coverLink({ id, coverUrl }) {
+    const src = (coverUrl || '').replace(/^https:\/\/www\.javbus\.com(?=\/pics\/)/, '/javbus');
+    if (!/^(https:\/\/|\/javbus\/)/.test(src)) return '';
+    const img = Object.assign(document.createElement('img'), {
+        loading: 'lazy', referrerPolicy: 'no-referrer', alt: `${id} 커버`, src,
+    });
+    const link = Object.assign(document.createElement('a'), { href: src, target: '_blank', rel: 'noreferrer' });
+    link.append(img);
+    img.onerror = () => link.replaceWith('불러오지 못함');
+    return link;
+}
+
+function draw(item) {
+    const { data } = item;
+    const [cover, folder, code, status, title, cast, date, source, action] = item.row.cells;
+    cover.replaceChildren(data ? coverLink(data) : '');
+    folder.textContent = item.folder;
+    code.textContent = item.code;
+    status.textContent = LABEL[item.status];
+    status.className = item.status;
+    title.textContent = data?.title || '';
+    if (item.message) title.append(Object.assign(document.createElement('small'), { textContent: item.message }));
+    cast.textContent = data?.actresses.join(', ') || '';
+    date.textContent = data?.releaseDate || '';
+    source.textContent = data?.source || '';
+    const [retry, save, note] = action.children;
+    retry.hidden = !['not_found', 'error'].includes(item.status);
+    save.hidden = item.status !== 'found';
+    note.textContent = item.shots || '';
+    note.className = item.shotsFailed ? 'error' : '';
+}
+
+function summary() {
+    const count = (status) => items.filter(i => i.status === status).length;
+    return `전체 ${items.length}개: 완료 ${count('found')}, 번호 없음 ${count('not_found')}, 실패 ${count('error')}, 대기 ${count('waiting')}`;
+}
+
+async function scan(path) {
+    setBusy(true);
+    say('하위 폴더를 읽는 중입니다.');
+    try {
+        const result = await api('scan', { path });
+        $('path').value = result.root;
+        scanId = result.id;
+        items = result.items.map((i, index) => ({ ...i, index, status: 'waiting' }));
+        $('rows').replaceChildren(...items.map(item => {
+            item.row = document.createElement('tr');
+            for (let i = 0; i < 9; i++) item.row.insertCell();
+            const retry = Object.assign(document.createElement('button'), { type: 'button', textContent: '다시 조회' });
+            retry.onclick = () => lookupAll([item.code]);
+            const save = Object.assign(document.createElement('button'), { type: 'button', textContent: '저장' });
+            save.onclick = () => saveAll([item]);
+            item.row.cells[8].append(retry, save, document.createElement('small'));
+            draw(item);
+            return item.row;
+        }));
+        $('skipped').replaceChildren(...result.skipped.map(name =>
+            Object.assign(document.createElement('li'), { textContent: name })));
+        $('skippedBox').hidden = !result.skipped.length;
+        $('skippedBox').firstElementChild.textContent = `품번이 없거나 FC2라서 제외한 폴더 ${result.skipped.length}개`;
+        $('result').hidden = false;
+        const denied = result.unreadable.length ? ` 읽지 못한 폴더 ${result.unreadable.length}개.` : '';
+        say((items.length ? `품번 폴더 ${items.length}개를 찾았습니다.` : '품번이 있는 하위 폴더가 없습니다.') + denied);
+    } catch (err) {
+        say(err.message, true);
+    }
+    setBusy(false);
+}
+
+// 사이트 부담과 차단을 줄이려고 한 번에 하나씩 조회한다. 같은 품번은 한 번만 조회한다.
+async function lookupAll(codes) {
+    running = true;
+    stopping = false;
+    setBusy(true);
+    const update = (code, values) => items.filter(i => i.code === code)
+        .forEach(i => draw(Object.assign(i, { data: null, message: '' }, values)));
+
+    for (const [index, code] of codes.entries()) {
+        if (stopping) break;
+        update(code, { status: 'loading' });
+        say(`${code} 조회 중 (${index + 1}/${codes.length})`);
+        try {
+            update(code, await api('lookup', { code }));
+        } catch (err) {
+            update(code, { status: 'error', message: err.message });
+        }
+    }
+    running = false;
+    setBusy(false);
+    say((stopping ? '중지했습니다. ' : '') + summary());
+}
+
+// 로그인이 필요하면 Chrome 로그인 창을 띄우고, 로그인이 끝나면 같은 품번을 다시 시도한다.
+async function saveOne(item) {
+    const body = { scanId, index: item.index };
+    try {
+        return await api('images', body);
+    } catch (err) {
+        if (!err.login) throw err;
+        say(`${err.message} Chrome에 뜬 창에서 보안문자를 입력하고 로그인하세요. 끝나면 이어서 저장합니다.`);
+        draw(Object.assign(item, { shots: '로그인 대기 중' }));
+        try {
+            await api('login', { site: err.login });
+        } catch (loginError) {
+            stopping = true;   // 다음 품번마다 로그인 창이 다시 뜨지 않게 멈춘다.
+            throw loginError;
+        }
+        return api('images', body);
+    }
+}
+
+// 스크린샷은 JavLibrary, JAVDB 순서로 찾는다. 이미 있는 파일은 건너뛴다.
+async function saveAll(targets) {
+    running = true;
+    stopping = false;
+    setBusy(true);
+    const total = { saved: 0, existing: 0, failed: 0, errors: 0 };
+    for (const [index, item] of targets.entries()) {
+        if (stopping) break;
+        say(`${item.code} 이미지 저장 중 (${index + 1}/${targets.length})`);
+        draw(Object.assign(item, { shots: '저장 중', shotsFailed: false }));
+        try {
+            const { cover, screenshots, error } = await saveOne(item);
+            const failed = [...cover.failed, ...(screenshots?.failed || [])];
+            total.saved += cover.saved + (screenshots?.saved || 0);
+            total.existing += cover.existing + (screenshots?.existing || 0);
+            total.failed += failed.length;
+            if (error) total.errors++;
+
+            const notes = [cover.saved ? '커버 저장' : cover.existing ? '커버 이미 있음' : cover.total ? '커버 실패' : '커버 없음'];
+            if (error) notes.push(error);
+            else if (!screenshots.total) notes.push('스크린샷 없음');
+            else notes.push(`${screenshots.source}: ${screenshots.saved}장 저장`
+                + (screenshots.existing ? `, ${screenshots.existing}장 이미 있음` : ''));
+            if (failed.length) notes.push(`${failed.length}장 실패 (${failed[0]})`);
+            item.shots = notes.join(' / ');
+            item.shotsFailed = Boolean(error) || failed.length > 0;
+        } catch (err) {
+            total.errors++;
+            Object.assign(item, { shots: err.message, shotsFailed: true });
+        }
+        draw(item);
+    }
+    running = false;
+    setBusy(false);
+    say(`${stopping ? '중지했습니다. ' : ''}이미지 ${total.saved}장 저장, ${total.existing}장 이미 있음, ${total.failed}장 실패`
+        + (total.errors ? `, 품번 ${total.errors}개는 스크린샷을 가져오지 못함` : ''), total.failed + total.errors > 0);
+}
+
+$('form').onsubmit = (event) => { event.preventDefault(); scan($('path').value.trim()); };
+$('choose').onclick = async () => {
+    setBusy(true);
+    say('폴더 선택 창이 열렸습니다. 안 보이면 다른 창 뒤를 확인하세요.');
+    try {
+        const { path } = await api('choose');
+        if (path) return scan(path);
+        say('폴더 선택을 취소했습니다.');
+    } catch (err) {
+        say(err.message, true);
+    }
+    setBusy(false);
+};
+$('start').onclick = () => {
+    const codes = items.filter(i => i.status !== 'found').map(i => i.code);
+    if (codes.length) lookupAll([...new Set(codes)]);
+    else say('이미 모두 조회했습니다.');
+};
+$('shots').onclick = () => saveAll(items.filter(i => i.status === 'found'));
+$('stop').onclick = () => { stopping = true; $('stop').disabled = true; say('현재 품번까지만 처리하고 멈춥니다.'); };
+</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+import { readdir } from 'fs/promises';
+import { join, relative } from 'path';
+
+// 하이픈이 있는 품번을 우선한다. 예: hhd800.com@SSIS-001 → SSIS-001
+// 하이픈이 없으면 part01 같은 이름을 피하려고 숫자 3자리 이상만 인정한다.
+const PATTERNS = [
+    /(?<![A-Za-z])([A-Za-z]{2,})-(\d{2,})/,
+    /(?<![A-Za-z])([A-Za-z]{2,})(\d{3,})/,
+];
+
+export function extractCode(name) {
+    if (/FC2/i.test(name)) return null;
+    for (const pattern of PATTERNS) {
+        const match = name.match(pattern);
+        if (match) return `${match[1].toUpperCase()}-${match[2]}`;
+    }
+    return null;
+}
+
+// 하위 폴더를 재귀적으로 읽는다. 숨김 폴더와 심볼릭 링크는 제외한다.
+export async function scanFolders(root) {
+    const items = [];
+    const skipped = [];
+    const unreadable = [];
+
+    async function walk(dir) {
+        let entries;
+        try {
+            entries = await readdir(dir, { withFileTypes: true });
+        } catch (err) {
+            if (dir === root) throw err;
+            unreadable.push(relative(root, dir));
+            return;
+        }
+        for (const entry of entries) {
+            if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+            const path = join(dir, entry.name);
+            const folder = relative(root, path).normalize('NFC');
+            const code = extractCode(entry.name);
+            if (code) items.push({ folder, code, path });
+            else skipped.push(folder);
+            await walk(path);
+        }
+    }
+
+    await walk(root);
+    items.sort((a, b) => a.folder.localeCompare(b.folder, 'ko', { numeric: true }));
+    return { root, items, skipped, unreadable };
+}

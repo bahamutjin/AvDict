@@ -1,0 +1,7 @@
+{
+  "javdb": {
+    "name": "JAVDB",
+    "loginUrl": "https://javdb.com/login",
+    "loggedInSelector": "a[href*=logout], a[href*=\"/users/profile\"]"
+  }
+}
