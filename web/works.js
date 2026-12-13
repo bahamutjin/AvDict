@@ -3,7 +3,8 @@ import { basename } from 'path';
 import { parseCsv, renamedFrom, toCsv, toRows } from './history.js';
 import { isKorean, titleBody } from './titles.js';
 
-const COLUMNS = ['품번', '한국어 제목', '일본어 제목'];
+const REQUIRED = ['품번', '한국어 제목', '일본어 제목'];
+const COLUMNS = [...REQUIRED, '배우', '발매일'];
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // 정리한 폴더명에서 한국어 제목만 남긴다. 품번, 평가, 배우 정보를 떼고, 한글이 남지 않으면 빈 문자열.
@@ -22,19 +23,21 @@ export function titleInFolder(folder, code, names) {
     return /[가-힣]/.test(title) ? title : '';
 }
 
-// 이력의 작품을 품번별로 모은다: [{ 품번, 한국어 제목, 일본어 제목 }]. 처음 나온 순서.
+// 이력의 작품을 품번별로 모은다: [{ 품번, 한국어 제목, 일본어 제목, 배우, 발매일, oldCasts: 이력에 있던 이전 배우 }]. 처음 나온 순서.
 // people: { 일본어명: { ko, from } }, translated(일본어 제목): 저장된 번역
 export function worksIn(rows, people, translated) {
     const names = Object.entries(people).flatMap(([ja, { ko, from }]) => [ja, ko, from]);
     const works = new Map();
     for (const row of rows) {
         if (!row.품번) continue;
-        if (!works.has(row.품번)) works.set(row.품번, { title: '', folders: new Set() });
+        if (!works.has(row.품번)) works.set(row.품번, { title: '', date: '', casts: [], folders: new Set() });
         const work = works.get(row.품번);
         work.title = row.제목 || work.title;
+        work.date = row.발매일 || work.date;
+        if (row.배우) work.casts.push(row.배우);
         for (const path of [row.폴더, renamedFrom(row)]) if (path) work.folders.add(basename(path));
     }
-    return [...works].map(([code, { title, folders }]) => {
+    return [...works].map(([code, { title, date, casts, folders }]) => {
         const body = title && titleBody({ id: code, title, actresses: Object.keys(people) });
         // 이름을 바꾸며 제목이 잘렸을 수 있어 가장 긴 것을 쓴다.
         const inFolder = () => [...folders].map(folder => titleInFolder(folder, code, names)).sort((a, b) => b.length - a.length)[0];
@@ -42,32 +45,38 @@ export function worksIn(rows, people, translated) {
             품번: code,
             '한국어 제목': (isKorean(body) ? body : translated(body)) || inFolder() || '',
             '일본어 제목': isKorean(body) ? '' : body,
+            배우: casts.at(-1) ?? '',
+            발매일: date,
+            oldCasts: casts.slice(0, -1),
         };
     }).filter(work => work['한국어 제목'] || work['일본어 제목']);
 }
 
-// 작품 파일에 새 품번과 빈 제목만 채운다. 이미 적힌 제목, 직접 추가한 줄과 열은 그대로 둔다.
+// 작품 파일에 새 품번과 빈칸만 채운다. 이미 적힌 값, 직접 추가한 줄과 열은 그대로 둔다.
+// 배우는 조회한 뒤에 한국어명이 붙거나 바로잡히므로, 이력에 있던 이전 값이면 새 값으로 바꾼다.
 // 읽고 쓰는 사이에 다른 저장이 끼어들지 않도록 동기 함수로 처리한다.
 export function updateWorks(file, works) {
     // 엑셀이 다른 인코딩으로 저장했으면 덮어쓰지 않고 오류를 낸다.
     const text = existsSync(file) ? new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)) : '';
     const header = text ? parseCsv(text)[0] ?? [] : COLUMNS;
-    if (COLUMNS.some(name => !header.includes(name))) throw new Error(`${basename(file)}에 ${COLUMNS.join(', ')} 열이 있어야 합니다.`);
+    if (REQUIRED.some(name => !header.includes(name))) throw new Error(`${basename(file)}에 ${REQUIRED.join(', ')} 열이 있어야 합니다.`);
+    const added = COLUMNS.filter(name => !header.includes(name));
     const rows = toRows(text);
     const byCode = new Map(rows.map(row => [row.품번, row]));
-    let changed = !text;
+    let changed = !text || added.length > 0;
     for (const work of works) {
         const row = byCode.get(work.품번);
         if (!row) rows.push(work);
         for (const name of COLUMNS) {
-            if (!row || row[name] || !work[name]) continue;
+            if (!row || !work[name] || row[name] === work[name]) continue;
+            if (row[name] && !(name === '배우' && work.oldCasts.includes(row[name]))) continue;
             row[name] = work[name];
             changed = true;
         }
         changed ||= !row;
     }
     if (!changed) return false;
-    writeFileSync(`${file}.tmp`, toCsv(header, rows), 'utf-8');
+    writeFileSync(`${file}.tmp`, toCsv([...header, ...added], rows), 'utf-8');
     renameSync(`${file}.tmp`, file);
     return true;
 }

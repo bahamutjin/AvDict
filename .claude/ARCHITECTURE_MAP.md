@@ -10,7 +10,7 @@ web/undo.js          이름 변경 되돌리기 창(두 탭 공통)
 web/subtitles.js      자막 검사 화면(두 탭 공통), web/subtitlecat.js가 사이트를 읽음
 web/sheets.js        구글 시트 동기화 창(두 탭 공통), web/gsheet.js가 CSV를 보내고 web/sheets.gs가 시트에서 받음
 web/naming.js        폴더명 규칙(서버와 페이지가 함께 사용)
-web/works.js         이력에서 품번별 제목을 모아 works.csv에 채움
+web/works.js         이력에서 품번별 제목, 배우, 발매일을 모아 works.csv에 채움
 web/actresses.js     배우 찾기와 저장
 web/folder-renamer.js, web/*.py   folder-renamer 연동
 web/agy.js, web/grok.js           제목 번역
@@ -22,7 +22,7 @@ test/                Vitest
 
 - 배우 자료: `../folder-renamer/actress_sizes.csv` 하나를 두 프로젝트가 함께 씁니다. 키는 일본어명, `main`은 대표 이름입니다.
 - 번역: `../folder-renamer/translation_cache.json`
-- git에 올리지 않는 파일: `actress_names.json`(품번별 배우), `history.csv`(이력, 백업은 `history.backup-*.csv`), `works.csv`(품번별 한국어·일본어 제목, 직접 고친 값 유지), `subtitles.json`(자막 사이트 검색 결과), `.env`
+- git에 올리지 않는 파일: `actress_names.json`(품번별 배우), `history.csv`(이력, 백업은 `history.backup-*.csv`), `works.csv`(품번별 한국어·일본어 제목, 배우, 발매일, 직접 고친 값 유지), `subtitles.json`(자막 사이트 검색 결과), `.env`
 
 ## Flows
 

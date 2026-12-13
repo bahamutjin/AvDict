@@ -199,10 +199,10 @@ li{overflow-wrap:anywhere}
   <details id="sheetsSetup">
     <summary>연결 방법</summary>
     <ol>
-      <li><a href="https://sheets.new" target="_blank" rel="noreferrer">새 구글 시트</a>를 만들고 <b>확장 프로그램 → Apps Script</b>를 엽니다.</li>
+      <li>동기화할 구글 시트(쓰던 시트나 <a href="https://sheets.new" target="_blank" rel="noreferrer">새 시트</a>)에서 <b>확장 프로그램 → Apps Script</b>를 엽니다. 쓰던 시트면 <code>작업 이력</code>, <code>작품 목록</code>, <code>배우 정보</code> 탭의 내용을 덮어씁니다.</li>
       <li>원래 있던 코드를 지우고 스크립트를 붙여 넣은 뒤 저장합니다. <button type="button" id="sheetsCopy">스크립트 복사</button></li>
       <li><b>배포 → 새 배포 → 유형: 웹 앱</b>에서 실행 사용자는 <b>나</b>, 액세스 권한은 <b>모든 사용자</b>로 배포하고 권한을 승인합니다.</li>
-      <li>받은 웹 앱 URL을 AvDict 폴더의 <code>.env</code>에 <code>SHEETS_URL=주소</code> 한 줄로 넣고 저장합니다. 이 주소를 아는 사람은 시트 내용을 바꿀 수 있으니 공유하지 마세요.</li>
+      <li>AvDict 폴더의 <code>.env</code> 맨 아래에 새 줄을 만들어 받은 웹 앱 URL을 아래처럼 넣고 저장합니다. <code>XAI_API_KEY=</code> 같은 다른 줄 뒤에 붙이면 연결되지 않습니다.<br><code>SHEETS_URL=https://script.google.com/macros/s/…/exec</code><br>저장한 뒤 이 창을 닫았다가 다시 열면 <b>지금 동기화</b>를 누를 수 있습니다. 이 주소를 아는 사람은 시트 내용을 바꿀 수 있으니 공유하지 마세요.</li>
     </ol>
   </details>
   <div class="bar"><button type="button" id="sheetsRun" class="main">지금 동기화</button><a id="sheetsLink" target="_blank" rel="noreferrer" hidden>시트 열기</a><button type="button" id="closeSheets">닫기</button></div>
