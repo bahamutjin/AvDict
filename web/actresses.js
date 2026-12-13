@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import { findActressByCode, findKoreanName } from './avdbs.js';
 import { findActressesOnWiki } from './avwiki.js';
 import { leadActresses } from '../lib/actress.js';
+import { titleBody } from './titles.js';
 
 function readJson(file) {
     try {
@@ -11,6 +12,10 @@ function readJson(file) {
         throw err;
     }
 }
+
+// 품번이 같아도 다른 작품일 수 있으므로 발매일이나 제목까지 같아야 같은 작품으로 본다.
+const sameWork = (a, b) => Boolean((a.releaseDate && a.releaseDate === b.releaseDate)
+    || (titleBody(a) && titleBody(a) === titleBody(b)));
 
 // shared: folder-renamer와 함께 쓰는 배우 자료(actress_sizes.csv). 새로 찾은 배우를 추가한다.
 // ownFile: 품번으로 찾은 배우 { codes: { 품번: [일본어명] }, wiki: [av-wiki에서 찾은 품번], names: folder-renamer가 없을 때의 { 일본어명: 한국어명 } }
@@ -85,6 +90,26 @@ export function createActresses(ownFile, shared) {
         return true;
     }
 
+    // avdbs와 av-wiki에서 못 찾은 배우를 다른 작품 사이트에서 찾는다. 그래도 한국어명이 없으면 toKorean으로 발음을 적는다.
+    // lookup(code, source)은 { data }를, 반환값은 발음으로 적은 한국어명(없으면 '')을 돌려준다.
+    async function findMore(code, data, { lookup, fetchPage, toKorean }) {
+        if (!castOf(code, data).length || unreliable(code, data)) {
+            for (const source of ['javdb', 'javlibrary']) {
+                const { data: other } = await lookup(code, source);
+                const names = other && sameWork(data, other) ? leadActresses(other) : [];
+                if (!names.length) continue;
+                save((own) => { own.codes[code] = names; });
+                await fillKorean(code, data, fetchPage);
+                break;
+            }
+        }
+        const cast = castOf(code, data);
+        if (!cast.length || unreliable(code, data) || cast.some(({ ko }) => ko)) return '';
+        const ko = await toKorean(cast[0].ja);
+        if (ko) await register(cast[0].ja, ko);
+        return ko;
+    }
+
     async function fillKorean(code, data, fetchPage) {
         for (const { ja, ko } of castOf(code, data)) {
             if (ko) continue;
@@ -147,5 +172,5 @@ export function createActresses(ownFile, shared) {
 
     const knownSizes = () => Object.fromEntries(Object.entries(shared.people()).map(([ja, { sizes }]) => [ja, sizes]).filter(([, sizes]) => sizes));
 
-    return { list, link, aliases, knownActress, knownSizes, castOf, needsSearch, find, findOnWiki, findSizes, chooseSize, sizeOf };
+    return { list, link, aliases, knownActress, knownSizes, castOf, needsSearch, find, findOnWiki, findMore, findSizes, chooseSize, sizeOf };
 }

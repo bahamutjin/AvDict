@@ -44,6 +44,14 @@ async function ask(prompt, cli) {
 
 export const translateWithAgy = (title, cli) => ask(PROMPT + title, cli);
 
+// 일본어 배우명을 한국어 발음으로 적는다. 한자 이름은 읽는 법이 다를 수 있다.
+export async function koreanNameWithAgy(ja, cli) {
+    const ko = await ask('다음 일본 배우 이름을 한국어 발음으로 음차해줘. 성과 이름 사이는 띄어 써.\n'
+        + `설명 없이 한국어 표기만 한 줄로 답해.\n이름: ${ja}`, cli);
+    if (!/^[가-힣]+( [가-힣]+)*$/.test(ko)) throw new Error(`한국어 배우명으로 쓸 수 없는 답입니다: ${ko}`);
+    return ko;
+}
+
 // 폴더명에 들어가게 번역 제목을 줄인다.
 export const shortenWithAgy = (titleKo, cli, length) => ask(
     `다음 작품 제목을 핵심 내용만 남겨 공백 포함 ${length}자 이내의 자연스러운 한국어 제목으로 줄여줘.\n`

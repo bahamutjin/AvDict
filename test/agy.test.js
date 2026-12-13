@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { agyCli, translateWithAgy } from '../web/agy.js';
+import { agyCli, koreanNameWithAgy, translateWithAgy } from '../web/agy.js';
 
 describe('agy', () => {
     it('JSON 형식으로 받은 번역만 돌려주고, 나머지는 오류로 알린다', async () => {
@@ -16,6 +16,11 @@ describe('agy', () => {
         answer({ status: 'SUCCESS', structured_output: { ko: '혼자 떠난 여행' } });
         expect(agyCli(home)).toBe(cli);
         expect(await translateWithAgy('一人旅', cli)).toBe('혼자 떠난 여행');
+
+        answer({ status: 'SUCCESS', structured_output: { ko: '우스이 세리나' } });
+        expect(await koreanNameWithAgy('碓井せりな', cli)).toBe('우스이 세리나');
+        answer({ status: 'SUCCESS', structured_output: { ko: '우스이 세리나(碓井せりな)' } });
+        await expect(koreanNameWithAgy('碓井せりな', cli)).rejects.toThrow('쓸 수 없는 답');
 
         // 실제로 받은 적이 있는 답: 번역 대신 계획 문서를 썼다는 안내
         answer({ status: 'SUCCESS', response: '계획을 작성했습니다.' });

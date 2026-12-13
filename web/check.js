@@ -130,14 +130,21 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
         applyFilter();
     }
 
-    // 이름에 배우가 없으면 품번으로 배우를 찾는다. avdbs에 없으면 av-wiki에서 찾는다.
+    // 이름에 배우가 없으면 품번으로 배우를 찾는다. avdbs, av-wiki, 다른 작품 사이트 순서로 찾는다.
     async function findActress(code) {
         const result = await api('lookup', { code });
         if (result.status !== 'found') throw new Error(result.message || '품번을 찾을 수 없음');
         const known = ({ cast }) => cast.find(actress => actress.ko);
         if (known(result) && !result.needsName) return known(result);
         const found = await apiWithLogin('actresses', { code });
-        return known(found) || known(await apiWithLogin('wiki', { code }));
+        if (known(found)) return known(found);
+        // av-wiki에 접속하지 못해도 다음 사이트에서 찾는다.
+        const onWiki = await apiWithLogin('wiki', { code }).catch(() => ({ cast: [] }));
+        if (known(onWiki)) return known(onWiki);
+        const more = await apiWithLogin('more', { code });
+        const actress = known(more);
+        if (!actress && more.cast.length) throw new Error(`일본어명 ${more.cast[0].ja}만 찾음`);
+        return actress && { ...actress, guessed: more.guessed };
     }
 
     async function find() {
@@ -160,6 +167,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
                         actress = item.known || await findActress(item.code);
                         if (!actress) throw new Error('배우명을 찾지 못함');
                     }
+                    if (actress?.guessed) notes.push(`한국어명 '${actress.ko}'은(는) AI가 발음으로 적은 이름이니 확인하세요`);
                     for (const person of actress ? [actress] : item.noSizes) {
                         const found = await sizesOf(person.ja, person.sizes)
                             .catch(err => { notes.push(`${person.ja}: ${err.message}`); return null; });

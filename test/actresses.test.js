@@ -160,6 +160,34 @@ describe('actresses', () => {
         await expect(actresses.findOnWiki('DDH-076', data, fetchPage)).rejects.toThrow('HTTP 503');
     });
 
+    it('다른 사이트에서는 같은 작품의 배우만 쓰고, 한국어명이 없으면 발음으로 적어 등록한다', async () => {
+        const people = {};
+        shared.people = () => people;
+        shared.add = vi.fn(async (ja, ko) => { people[ja] = { ko, sizes: '' }; });
+        const data = { id: 'NHMS-001', source: 'JAVBUS', title: 'NHMS-001 しょうこさん', actresses: [], releaseDate: '2021-08-18' };
+        const other = { id: 'NHMS-001', title: 'NHMS-001 別の作品', actresses: ['九井スナオ'], releaseDate: '2025-10-28' };
+        const same = { id: 'NHMS-001', title: 'しょうこさん', actresses: ['植木翔子'], releaseDate: '2021-08-18' };
+        const fetchPage = vi.fn().mockResolvedValue(page(''));
+        const toKorean = vi.fn().mockResolvedValue('우에키 쇼코');
+
+        const none = { lookup: async (_, source) => (source === 'javdb' ? { status: 'error' } : { data: other }), fetchPage, toKorean };
+        expect(await actresses.findMore('NHMS-001', data, none)).toBe('');
+        expect(actresses.castOf('NHMS-001', data)).toEqual([]);
+        expect(toKorean).not.toHaveBeenCalled();
+
+        expect(await actresses.findMore('NHMS-001', data, { ...none, lookup: async () => ({ data: same }) })).toBe('우에키 쇼코');
+        expect(actresses.castOf('NHMS-001', data)).toMatchObject([{ ja: '植木翔子', ko: '우에키 쇼코' }]);
+
+        // 일본어명을 이미 알면 다른 사이트를 조회하지 않는다.
+        const lookup = vi.fn();
+        const known = { ...data, actresses: ['碓井せりな'] };
+        expect(await actresses.findMore('WAWA-039', known, { lookup, fetchPage, toKorean: async () => '우스이 세리나' })).toBe('우스이 세리나');
+        expect(lookup).not.toHaveBeenCalled();
+        // 중국어 기계 번역 이름은 발음으로 적지 않는다.
+        const njav = { ...data, source: 'NJAV', actresses: ['葵司'] };
+        expect(await actresses.findMore('SSIS-001', njav, { ...none, lookup: async () => ({}) })).toBe('');
+    });
+
     it('사이즈가 없는 배우는 조회 대상이고, 등록한 값과 다른 사이트 값만 선택지로 준다', async () => {
         const cast = () => actresses.castOf('X-1', { title: '新川空 葵つかさ', actresses: ['新川空', '葵つかさ'] });
         expect(cast().map(a => a.needsSize)).toEqual([false, false]);   // 한국어명을 모르면 아직 조회하지 않는다.

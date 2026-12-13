@@ -12,7 +12,7 @@ import { fits, fullName, nameProblem, parsePhrases, peopleIn, skipReason, titleR
 import { renameFolder } from './rename.js';
 import { createActresses } from './actresses.js';
 import { createFolderRenamer } from './folder-renamer.js';
-import { agyCli, shortenWithAgy, translateWithAgy } from './agy.js';
+import { agyCli, koreanNameWithAgy, shortenWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { chromeArgs, WAIT_LIMIT } from '../lib/chrome.js';
@@ -260,6 +260,21 @@ async function findOnWiki(code) {
     return { cast: updated.cast, needsName: updated.needsName, onWiki };
 }
 
+async function findMore(code) {
+    const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
+    if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
+    const agy = agyCli();
+    const guessed = await actresses.findMore(code, result.data, {
+        lookup, fetchPage, toKorean: async (ja) => (agy ? koreanNameWithAgy(ja, agy) : ''),
+    });
+    const updated = withCast(code, result);
+    await record(itemsOf(code).map(item => ({
+        ...describe(item, result.data), 작업: '배우명 찾기 (추가)', 결과: updated.needsName ? '일부 또는 전부 못 찾음' : '완료',
+        메모: guessed && '한국어명은 AI가 발음으로 적음',
+    })));
+    return { cast: updated.cast, needsName: updated.needsName, guessed };
+}
+
 async function findSizes(ja) {
     const { differs, failed } = await actresses.findSizes(ja, fetchPage);
     return { ...actresses.sizeOf(ja), differs, failed };
@@ -366,6 +381,7 @@ const API = {
     '/api/shorten': (body) => shortenTitle(body.code),
     '/api/rename': (body) => renameItem(body),
     '/api/wiki': (body) => findOnWiki(body.code),
+    '/api/more': (body) => findMore(body.code),
     '/api/sizes': (body) => findSizes(body.ja),
     '/api/size': (body) => chooseSize(body),
     '/api/people': () => actresses.list(),
