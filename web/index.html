@@ -220,7 +220,7 @@ import { createCheck } from '/check.js';
 import { createSheets } from '/sheets.js';
 import { createSubtitles } from '/subtitles.js';
 import { createUndo } from '/undo.js';
-import { fullName, nameProblem, newName, usage } from '/naming.js';
+import { fullName, headOf, nameProblem, newName, usage } from '/naming.js';
 import { nameOf } from '/paths.js';
 
 const $ = (id) => document.getElementById(id);
@@ -426,9 +426,12 @@ const currentName = (item) => nameOf(item.folder);
 // 이름을 바꾼 뒤의 전체 경로 길이. 오래된 프로그램은 폴더 경로를 247자까지만 연다.
 const pathLength = (item, name) => `${$('path').value}\\${item.folder}`.length - currentName(item).length + name.length;
 
+// 품번과 폴더명에 있던 평가
+const head = (item) => headOf(currentName(item), item.code);
+
 function autoName(item) {
-    const { code, titleKo, cast, titleShort } = item;
-    return !skipped(item) && titleKo ? newName(code, titleKo, cast?.[0], titleShort) : '';
+    const { titleKo, cast, titleShort } = item;
+    return !skipped(item) && titleKo ? newName(head(item), titleKo, cast?.[0], titleShort) : '';
 }
 
 // 바꿀 새 폴더명. 바꿀 것이 없으면 빈 문자열.
@@ -439,7 +442,12 @@ function renameTo(item) {
     return name === currentName(item) ? '' : name;
 }
 
-const isShortened = ({ code, titleKo, cast, titleShort }) => newName(code, titleKo, cast?.[0], titleShort) !== fullName(code, titleKo, cast?.[0]);
+function isShortened(item) {
+    const { titleKo, cast, titleShort } = item;
+    return newName(head(item), titleKo, cast?.[0], titleShort) !== fullName(head(item), titleKo, cast?.[0]);
+}
+
+const isDeleted = (item) => currentName(item).includes('[삭제]');
 
 function renameNote(item) {
     if (skipped(item)) return `이름 변경 제외: ${item.skip}`;
@@ -460,7 +468,7 @@ async function openPreview() {
         say(`${code} 긴 제목 줄이는 중 (${index + 1}/${codes.length})`);
         showProgress(index / codes.length, `${index}/${codes.length}건 완료`);
         try {
-            const { titleShort } = await api('shorten', { code });
+            const { titleShort } = await api('shorten', { code, folder: currentName(items.find(i => i.code === code && !skipped(i))) });
             items.filter(i => i.code === code).forEach(i => draw(Object.assign(i, { titleShort })));
         } catch (err) {
             errors.push(`${code}: ${err.message}`);
@@ -503,13 +511,13 @@ function previewRow(item) {
         length.replaceChildren(`${Math.ceil(usage(name) * 100)}%`, Object.assign(document.createElement('small'), { textContent: `${name.length}자` }));
         reset.hidden = item.edited?.from !== autoName(item);
         note.className = problem || item.renameError ? 'error' : '';
-        note.textContent = [problem, item.renameError, same && '바꿀 내용 없음', pathLength(item, name) > 247 && '경로가 길어 일부 프로그램에서 안 열릴 수 있음', item.skip === '평가 있음' && '폴더명의 평가 표시가 사라질 수 있음',
+        note.textContent = [problem, item.renameError, same && '바꿀 내용 없음', pathLength(item, name) > 247 && '경로가 길어 일부 프로그램에서 안 열릴 수 있음', isDeleted(item) && '폴더명의 [삭제] 표시가 사라질 수 있음',
             !item.cast?.[0]?.ko ? '한국어 배우명 없음' : !item.cast[0].sizes && '사이즈 없음',
             isShortened(item) && `제목이 길어 전체 내용은 ${item.code}_title.txt에 저장`].filter(Boolean).join(' / ');
     }
     function load() {
         field.value = renameTo(item) || currentName(item);
-        box.checked = Boolean(item.cast?.[0]?.ko) && !item.renameError && item.skip !== '평가 있음';
+        box.checked = Boolean(item.cast?.[0]?.ko) && !item.renameError && !isDeleted(item);
         if (item.wanted !== undefined) box.checked = item.wanted && !item.renameError;   // 직접 켜고 끈 상태를 유지한다.
         update();
     }
@@ -536,7 +544,7 @@ const previewBoxes = () => [...$('preview').querySelectorAll('tbody input')];
 function countSelected() {
     const boxes = previewBoxes();
     const count = boxes.filter(box => box.checked).length;
-    $('preview').querySelector('p').textContent = `${boxes.length}개 중 ${count}개 선택. 배우명을 모르거나 평가가 있는 폴더는 처음에 선택하지 않습니다. 새 이름은 직접 고칠 수 있습니다.`;
+    $('preview').querySelector('p').textContent = `${boxes.length}개 중 ${count}개 선택. 배우명을 모르거나 [삭제]가 있는 폴더는 처음에 선택하지 않습니다. 새 이름은 직접 고칠 수 있습니다.`;
     $('preview').querySelector('thead input').checked = count > 0 && boxes.every(box => box.checked || box.disabled);
     $('rename').textContent = `선택한 폴더 ${count}개 이름 변경`;
     $('rename').disabled = !count;

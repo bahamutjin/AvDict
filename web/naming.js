@@ -25,6 +25,13 @@ export function skipReason(folder, phrases = []) {
     return /[가-힣]/.test(title) ? '한글 제목 있음' : '';
 }
 
+// 폴더명에 적어 둔 내 평가(A~AAAAA)와 바로 뒤의 괄호 메모. 예: AAAA(젖꼭지B)
+// A 하나는 영어 제목의 관사일 수 있어, 따로 떨어져 있고 뒤에 영어 단어가 없을 때만 평가로 본다.
+const RATING = /(?:(?<![A-Za-z0-9#])A{2,5}(?![A-Za-z0-9-])|(?<=^|\s)A(?=\s*\(|\s|$)(?!\s+[A-Za-z]))(?:\s*\((?!B?\d)[^)]*\))?/;
+
+// 새 이름의 앞부분: 품번과, 폴더명에 있던 평가
+export const headOf = (folder, code) => sanitize(`${code} ${folder.normalize('NFC').match(RATING)?.[0] ?? ''}`);
+
 const personOf = (actress) => (actress?.ko ? `${actress.ko}#${actress.ja}${actress.sizes ? `(${actress.sizes})` : ''}` : '');
 
 // 번역 제목 끝에 배우명이 또 있으면 뗀다.
@@ -37,27 +44,27 @@ function titleOnly(titleKo, actress) {
     return title;
 }
 
-// 길이 제한을 적용하지 않은 이름
-export function fullName(code, titleKo, actress) {
+// 길이 제한을 적용하지 않은 이름. head: 품번이나 headOf()의 결과
+export function fullName(head, titleKo, actress) {
     const person = personOf(actress);
     const title = titleOnly(titleKo, actress);
-    return title || person ? sanitize([code, title, person].filter(Boolean).join(' ')) : '';
+    return title || person ? sanitize([head, title, person].filter(Boolean).join(' ')) : '';
 }
 
 // 제한을 넘으면 간략한 제목(titleShort)을 쓰고, 없거나 그래도 길면 제목 끝을 자른다.
-export function newName(code, titleKo, actress, titleShort) {
-    const full = fullName(code, titleKo, actress);
+export function newName(head, titleKo, actress, titleShort) {
+    const full = fullName(head, titleKo, actress);
     if (fits(full)) return full;
     const chars = [...sanitize(titleShort || titleKo)];
     let name;
-    do name = fullName(code, chars.join(''), actress);
+    do name = fullName(head, chars.join(''), actress);
     while (!fits(name) && chars.pop());
     return name;
 }
 
 // 제목에 쓸 수 있는 글자 수
-export function titleRoom(code, actress) {
-    return MAX_CHARS - sanitize(`${code} ${personOf(actress)}`).length - 1;
+export function titleRoom(head, actress) {
+    return MAX_CHARS - sanitize(`${head} ${personOf(actress)}`).length - 1;
 }
 
 // 폴더명으로 쓸 수 없는 이유. 쓸 수 있으면 빈 문자열.

@@ -11,7 +11,7 @@ import { createSheetSync } from './gsheet.js';
 import { createSubtitleStore, searchUrl } from './subtitlecat.js';
 import { waitForLogin } from './login.js';
 import { addHistory, movedOutside, readHistory, replacePaths, savedImages, undoableRenames } from './history.js';
-import { fits, fullName, nameProblem, parsePhrases, peopleIn, skipReason, titleRoom } from './naming.js';
+import { fits, fullName, headOf, nameProblem, parsePhrases, peopleIn, skipReason, titleRoom } from './naming.js';
 import { movePath } from './paths.js';
 import { renameFolder } from './rename.js';
 import { checkWritable, replaceFile } from './save.js';
@@ -274,13 +274,13 @@ async function translateTitle({ code, again }) {
 }
 
 // 폴더명에 넣기에 긴 번역 제목을 줄인다.
-async function shortenTitle(code) {
+async function shortenTitle({ code, folder = '' }) {
     const agy = agyCli();
     if (!agy) throw new Error('제목을 줄이려면 agy가 필요합니다.');
     const { data } = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     const titleKo = data && titleOf(data).titleKo;
     if (!titleKo) throw new Error('먼저 제목을 번역하세요.');
-    return { titleShort: await shortenWithAgy(titleKo, agy, titleRoom(code, actresses.castOf(code, data)[0])) };
+    return { titleShort: await shortenWithAgy(titleKo, agy, titleRoom(headOf(folder, code), actresses.castOf(code, data)[0])) };
 }
 
 // 미리보기에서 확인한 이름으로 실제 폴더명을 바꾼다.
@@ -295,7 +295,7 @@ async function renameItem({ scanId, index, name, keep = false }) {
     // 전체 이름이 길어서 줄였으면 전체 내용을 폴더 안에 남긴다.
     const old = nameIn(item.path);
     const titleKo = data ? titleOf(data).titleKo : '';
-    const full = keep ? old : fullName(item.code, titleKo, actresses.castOf(item.code, data)[0]);
+    const full = keep ? old : fullName(headOf(old, item.code), titleKo, actresses.castOf(item.code, data)[0]);
     const isCut = keep ? !name.startsWith(old.split(/\s*#/)[0].replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim()) : !fits(full);
     const backup = isCut && {
         file: `${item.code}_title.txt`,
@@ -489,7 +489,7 @@ const API = {
     '/api/version': () => ({}),   // 버전은 모든 응답의 머리글에 있다.
     '/api/actresses': (body) => findActresses(body),
     '/api/translate': (body) => translateTitle(body),
-    '/api/shorten': (body) => shortenTitle(body.code),
+    '/api/shorten': (body) => shortenTitle(body),
     '/api/rename': (body) => renameItem(body),
     '/api/renames': () => listRenames(),
     '/api/undo': (body) => undoRename(body),

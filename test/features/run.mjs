@@ -330,6 +330,23 @@ try {
         check(!existsSync(join(NEW, 'START-389')), '이전 이름이 남음');
         check((await row('START-389'))[2].startsWith(RENAMED), '목록이 그대로임');
     });
+    await site('5.8', '이름을 바꿔도 내 평가를 남긴다', async () => {
+        make('평가', 'START-389 AAAA(메모B) 옛 제목');
+        await read(join(TEMP, '평가'));
+        await pick('START-389');
+        await c.click('#start');
+        await finish();
+        await c.click('#previewNames');
+        await finish();
+        const name = await c.js(`${field}.value`);
+        check(/^START-389 AAAA\(메모B\) .*[가-힣].*#\S+/.test(name) && !name.includes('옛 제목'), name);
+        check(!(await choice()).note.includes('사라질'), '평가가 사라진다는 안내가 남음');
+        await c.js(`(()=>{const b=document.querySelector('#preview tbody input');if(!b.checked)b.click()})()`);
+        await c.click('#rename');
+        await finish();
+        check(existsSync(join(TEMP, '평가', name)), await message());
+        return name;
+    });
     await test('5.5', '한글 제목이 있는 폴더는 뺀다', async () => {
         const { items } = await api('scan', { path: NEW });
         same(items.find(i => i.code.startsWith('FC2')).skip, '한글 제목 있음');

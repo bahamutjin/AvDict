@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { completeName, fits, fullName, nameProblem, peopleIn, newName, parsePhrases, refreshName, skipReason, titleRoom } from '../web/naming.js';
+import { completeName, fits, fullName, headOf, nameProblem, peopleIn, newName, parsePhrases, refreshName, skipReason, titleRoom } from '../web/naming.js';
 import { isKorean, titleBody } from '../web/titles.js';
 
 describe('skipReason', () => {
@@ -30,6 +30,28 @@ describe('skipReason', () => {
         expect(custom).toEqual(['[무료] 다운.com', '다운']);
         expect(skipReason('SSIS-001 [무료]다운.com', custom)).toBe('');
         expect(skipReason('SSIS-001 [무료] 다운xcom', custom)).toBe('한글 제목 있음');
+    });
+});
+
+describe('headOf', () => {
+    it.each([
+        ['SSIS-001 AAAAA 日本語', 'SSIS-001 AAAAA'],
+        ['SSIS-001 AAAA(젖꼭지B) 제목', 'SSIS-001 AAAA(젖꼭지B)'],
+        ['시마노 하루카 嶋野遥香 SSIS-001 AAA', 'SSIS-001 AAA'],
+        ['SSIS-001 A', 'SSIS-001 A'],
+        ['SSIS-001 A(자막) 제목', 'SSIS-001 A(자막)'],
+        ['SSIS-001 AA 제목 아오이#葵(B88(A컵)-W58-H86)', 'SSIS-001 AA'],
+        ['SSIS-001', 'SSIS-001'],
+        ['SSIS-001 A Girl', 'SSIS-001'],
+        ['SSIS-001 AV 데뷔 AIKA#AIKA(B79(A컵)-W52-H78)', 'SSIS-001'],
+    ])('%s → %s', (folder, head) => expect(headOf(folder, 'SSIS-001')).toBe(head));
+
+    it('평가를 새 이름에 남기고, 길어서 줄여도 지킨다', () => {
+        const head = headOf('SSIS-001 AAAA(젖꼭지B) 옛 제목', 'SSIS-001');
+        expect(newName(head, '새 제목', { ja: '葵', ko: '아오이' })).toBe('SSIS-001 AAAA(젖꼭지B) 새 제목 아오이#葵');
+        const long = newName(head, '가'.repeat(400), { ja: '葵', ko: '아오이' });
+        expect(long).toHaveLength(255);
+        expect(long.startsWith('SSIS-001 AAAA(젖꼭지B) 가')).toBe(true);
     });
 });
 
