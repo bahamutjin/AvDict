@@ -151,6 +151,7 @@ Options:
   -s, --source <source> データソースを指定：auto/javbus/njav/javlibrary/javdb（デフォルト：auto）
   -r, --raw             生の JSON 形式で出力
   -j, --json            結果を JSON で stdout に出力（終了コード: 0 成功、1 未検出、2 検索失敗）
+  -a, --actress         主演女優の日本語名のみ出力
   --setup               JAVDB Cookie を設定（任意、カバレッジ向上）
   --clear-cache         ローカルキャッシュを削除
   -h, --help            ヘルプを表示

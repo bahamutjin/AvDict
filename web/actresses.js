@@ -1,0 +1,80 @@
+import { readFileSync, writeFileSync } from 'fs';
+import { findActressByCode, findKoreanName } from './avdbs.js';
+import { leadActresses } from '../lib/actress.js';
+
+function readJson(file) {
+    try {
+        return JSON.parse(readFileSync(file, 'utf-8'));
+    } catch (err) {
+        if (err.code === 'ENOENT') return {};
+        throw err;
+    }
+}
+
+// shared: folder-renamer의 배우 자료. 새로 찾은 배우가 없으면 추가한다.
+// ownFile: avdbs에서 찾은 결과. { names: { 일본어명: 한국어명 }, codes: { 품번: [일본어명] } }
+export function createActresses(ownFile, shared) {
+    const load = () => ({ names: {}, codes: {}, ...readJson(ownFile) });
+
+    // 주연 여배우만 돌려준다. choices는 등록한 사이즈와 다른 사이트 값이다.
+    function castOf(code, data) {
+        const own = load();
+        const known = shared.people();
+        const sizeResults = shared.sizeResults();
+        const names = own.codes[code] || leadActresses(data || {});
+        return names.map((ja) => {
+            const ko = known[ja]?.ko || own.names[ja] || '';
+            const sizes = known[ja]?.sizes || '';
+            // 컵 표기만 빠진 값은 같은 값으로 본다.
+            const choices = sizeResults(ja).filter(c => ![sizes, sizes.replace(/\(.*?\)/, '')].includes(c.sizes));
+            return { ja, ko, sizes, choices, needsSize: Boolean(shared.canFindSizes && ko && !sizes) };
+        });
+    }
+
+    // NJAV의 배우명은 중국어 기계 번역이라 믿을 수 없다.
+    const unreliable = (code, data) => data?.source === 'NJAV' && !load().codes[code];
+
+    function needsSearch(code, data) {
+        const cast = castOf(code, data);
+        return !cast.length || unreliable(code, data) || cast.some(actress => !actress.ko);
+    }
+
+    function save(change) {
+        const own = load();
+        change(own);
+        writeFileSync(ownFile, JSON.stringify(own, null, 2), 'utf-8');
+    }
+
+    async function find(code, data, fetchPage) {
+        if (!castOf(code, data).length || unreliable(code, data)) {
+            const found = await findActressByCode(code, fetchPage);
+            if (!found) return;
+            await shared.add(found.ja, found.ko);
+            save((own) => { own.codes[code] = [found.ja]; own.names[found.ja] = found.ko; });
+        }
+        for (const { ja, ko } of castOf(code, data)) {
+            if (ko) continue;
+            const name = await findKoreanName(ja, fetchPage);
+            if (!name) continue;
+            await shared.add(ja, name);
+            save((own) => { own.names[ja] = name; });
+        }
+    }
+
+    // 이름을 아는 배우만 조회한다.
+    function koOf(ja) {
+        const ko = shared.people()[ja]?.ko || load().names[ja];
+        if (!ko) throw new Error('먼저 배우명을 찾으세요.');
+        return ko;
+    }
+    const findSizes = async (ja, fetchPage) => shared.findSizes(ja, koOf(ja), fetchPage);
+    const chooseSize = async (ja, site) => shared.chooseSize(ja, koOf(ja), site);
+
+    // 사이즈와 선택할 값만 다시 읽는다.
+    function sizeOf(ja) {
+        const [{ sizes, choices }] = castOf('', { actresses: [ja] });
+        return { sizes, choices, needsSize: false };
+    }
+
+    return { castOf, needsSearch, find, findSizes, chooseSize, sizeOf };
+}

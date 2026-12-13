@@ -151,6 +151,7 @@ Options:
   -s, --source <source> 指定数据源：auto/javbus/njav/javlibrary/javdb（默认：auto）
   -r, --raw             以原始 JSON 格式输出结果
   -j, --json            以 JSON 输出结果到 stdout（退出码：0 成功，1 未找到，2 查询失败）
+  -a, --actress         只输出主演女优的日文名
   --setup               配置 JAVDB Cookie（可选，提高覆盖率）
   --clear-cache         清空本地缓存
   -h, --help            显示帮助信息

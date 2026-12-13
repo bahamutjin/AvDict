@@ -1,0 +1,90 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { createActresses } from '../web/actresses.js';
+
+const page = (body) => `<a href="/menu/member/logout.php">로그아웃</a>${body}`;
+const person = (ko, en) => `<li data-idx="1"><p class="k_name"><a>${ko} </a></p><p class="e_name"><a>${en}</a></p></li>`;
+const work = (id, code) => `<li data-idx="${id}"><p class="snum"><a><span>${code}</span></a></p></li>`;
+const detail = page(`<h1 class="title"><a><span>SSIS-001</span><span>
+    / <span>아오이 츠카사</span> / <span>葵つかさ（別名）</span> / <span>Tsukasa Aoi</span></span></a></h1>`);
+
+describe('actresses', () => {
+    let dir;
+    let shared;
+    let lookups;
+    let actresses;
+    beforeEach(() => {
+        dir = mkdtempSync(join(tmpdir(), 'avdict-actress-'));
+        shared = {
+            people: () => ({ 新川空: { ko: '아라카와 소라', sizes: 'B87-W57-H86' } }),
+            sizeResults: () => (ja) => lookups[ja] || [],
+            add: vi.fn(), findSizes: vi.fn(), chooseSize: vi.fn(), canFindSizes: true,
+        };
+        lookups = {};
+        actresses = createActresses(join(dir, 'own.json'), shared);
+    });
+    afterEach(() => rmSync(dir, { recursive: true }));
+
+    it('공유 자료에 있는 배우는 검색 없이 한국어명을 붙인다', () => {
+        const data = { source: 'JAVBUS', actresses: ['新川空'] };
+        expect(actresses.castOf('START-389', data)).toMatchObject([{ ja: '新川空', ko: '아라카와 소라' }]);
+        expect(actresses.needsSearch('START-389', data)).toBe(false);
+    });
+
+    it('한국어명이 없는 배우만 이름이 정확히 같은 결과에서 찾아 저장한다', async () => {
+        const data = { source: 'JAVDB', title: '新川空 河合あすな', actresses: ['新川空', '河合あすなさん', '助演'] };
+        const fetchPage = vi.fn().mockResolvedValue(page(
+            person('다른 사람', 'Other(河合あすか)') + person('카와이 아스나', 'Asuna Kawai(<span>河合あすな</span>)')));
+
+        await actresses.find('LUXU-1927', data, fetchPage);
+
+        expect(fetchPage).toHaveBeenCalledTimes(1);
+        expect(actresses.castOf('LUXU-1927', data)[1]).toMatchObject({ ja: '河合あすな', ko: '카와이 아스나' });
+        expect(actresses.needsSearch('LUXU-1927', data)).toBe(false);
+        expect(shared.add.mock.calls).toEqual([['河合あすな', '카와이 아스나']]);
+    });
+
+    it.each([
+        ['배우가 비어 있으면', { source: 'JAVBUS', actresses: [] }],
+        ['NJAV 결과이면', { source: 'NJAV', actresses: ['葵司'] }],
+    ])('%s 품번으로 찾는다', async (_, data) => {
+        const fetchPage = vi.fn()
+            .mockResolvedValueOnce(page(work(1, 'SSIS-0012') + work(787008, 'SSIS-001')))
+            .mockResolvedValueOnce(detail);
+
+        await actresses.find('SSIS-001', data, fetchPage);
+
+        expect(shared.add.mock.calls).toEqual([['葵つかさ', '아오이 츠카사']]);
+        expect(fetchPage.mock.calls[1][0]).toBe('https://www.avdbs.com/menu/dvd.php?dvd_idx=787008');
+        expect(actresses.castOf('SSIS-001', data)).toMatchObject([{ ja: '葵つかさ', ko: '아오이 츠카사' }]);
+        expect(actresses.needsSearch('SSIS-001', data)).toBe(false);
+    });
+
+    it('못 찾으면 원래 이름을 유지하고, 로그인이 풀렸으면 알린다', async () => {
+        const data = { source: 'NJAV', actresses: ['葵司'] };
+        await actresses.find('SSIS-001', data, async () => page(''));
+        expect(actresses.castOf('SSIS-001', data)).toMatchObject([{ ja: '葵司', ko: '' }]);
+        expect(shared.add).not.toHaveBeenCalled();
+        await expect(actresses.find('SSIS-001', data, async () => '<a href="/menu/member/login.php"></a>'))
+            .rejects.toMatchObject({ site: 'avdbs' });
+    });
+
+    it('사이즈가 없는 배우는 조회 대상이고, 등록한 값과 다른 사이트 값만 선택지로 준다', async () => {
+        const cast = () => actresses.castOf('X-1', { title: '新川空 葵つかさ', actresses: ['新川空', '葵つかさ'] });
+        expect(cast().map(a => a.needsSize)).toEqual([false, false]);   // 한국어명을 모르면 아직 조회하지 않는다.
+        await expect(actresses.findSizes('葵つかさ')).rejects.toThrow('먼저 배우명');
+
+        shared.people = () => ({ 葵つかさ: { ko: '아오이 츠카사', sizes: '' } });
+        expect(cast()[1].needsSize).toBe(true);
+
+        shared.people = () => ({ 葵つかさ: { ko: '아오이 츠카사', sizes: 'B88(E컵)-W58-H86' } });
+        lookups.葵つかさ = [
+            { site: 'a', sizes: 'B88(E컵)-W58-H86' }, { site: 'b', sizes: 'B88-W58-H87' }, { site: 'c', sizes: 'B88-W58-H86' },
+        ];
+        expect(cast()[1]).toMatchObject({ needsSize: false, choices: [{ site: 'b', sizes: 'B88-W58-H87' }] });
+        await actresses.chooseSize('葵つかさ', 'b');
+        expect(shared.chooseSize).toHaveBeenCalledWith('葵つかさ', '아오이 츠카사', 'b');
+    });
+});

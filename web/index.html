@@ -35,10 +35,11 @@ td{overflow-wrap:anywhere}
 #items td:nth-child(3){font-weight:600}
 #items td:first-child a{display:block;width:132px;height:88px;border-radius:6px;background:var(--field);overflow:hidden}
 td img{display:block;width:100%;height:100%;object-fit:contain}
+td select{display:block;width:100%;min-height:32px;margin-top:4px;font-size:14px}
 td small{display:block;color:var(--soft);white-space:normal}
 .found{color:var(--ok)}.not_found,.error{color:var(--bad)}
 #items th:nth-child(1){width:144px}#items th:nth-child(2){width:20%}#items th:nth-child(6){width:13%}
-#history td:nth-child(-n+3){white-space:nowrap}
+#history td:nth-child(-n+3){white-space:nowrap}#history th:nth-child(4){width:16%}
 #history .scroll{max-height:420px;overflow:auto;color:var(--ink)}
 td button{white-space:nowrap;min-height:32px;padding:0 10px;font-size:14px}
 details{margin-top:20px;color:var(--soft)}
@@ -58,6 +59,7 @@ li{overflow-wrap:anywhere}
 <section id="result" hidden>
   <div class="bar">
     <button type="button" id="start" class="main">전체 조회</button>
+    <button type="button" id="names" disabled>배우명·사이즈 찾기</button>
     <button type="button" id="shots" disabled>이미지 전체 저장</button>
     <button type="button" id="stop" disabled>중지</button>
     <label><input type="checkbox" id="skipSaved" checked>이미 저장한 폴더 건너뛰기</label>
@@ -100,9 +102,10 @@ function say(text, bad = false) {
 }
 
 function setBusy(busy) {
-    for (const el of document.querySelectorAll('button, input')) el.disabled = busy;
+    for (const el of document.querySelectorAll('button, input, select')) el.disabled = busy;
     $('start').disabled = busy || !items.length;
     $('shots').disabled = busy || !items.some(i => i.status === 'found');
+    $('names').disabled = busy || !items.some(i => i.needsName || i.cast?.some(a => a.needsSize));
     $('stop').disabled = !running;
 }
 
@@ -119,6 +122,35 @@ function coverLink({ id, coverUrl }) {
     return link;
 }
 
+// 사이트마다 사이즈가 다르면 다른 사이트 값으로 바꿀 수 있다.
+function sizePicker(ja, choices) {
+    const select = document.createElement('select');
+    select.ariaLabel = `${ja} 사이즈 선택`;
+    select.append(new Option('다른 값으로 변경', ''), ...choices.map(({ site, sizes }) => new Option(`${sizes} (${site})`, site)));
+    select.disabled = running;
+    select.onchange = async () => {
+        const site = select.value;
+        if (!site) return;
+        setBusy(true);
+        try {
+            updateActress(ja, await api('size', { ja, site }));
+            say(`${ja} 사이즈를 바꿨습니다.`);
+        } catch (err) {
+            select.value = '';
+            say(err.message, true);
+        }
+        setBusy(false);
+    };
+    return select;
+}
+
+function updateActress(ja, values) {
+    for (const item of items.filter(i => i.cast?.some(a => a.ja === ja))) {
+        item.cast = item.cast.map(a => (a.ja === ja ? { ...a, ...values } : a));
+        draw(item);
+    }
+}
+
 function draw(item) {
     const { data } = item;
     const [cover, folder, code, status, title, cast, date, source, action] = item.row.cells;
@@ -129,7 +161,14 @@ function draw(item) {
     status.className = item.status;
     title.textContent = data?.title || '';
     if (item.message) title.append(Object.assign(document.createElement('small'), { textContent: item.message }));
-    cast.textContent = data?.actresses.join(', ') || '';
+    cast.replaceChildren(...(item.cast || []).map(({ ja, ko, sizes, choices }) => {
+        const line = document.createElement('div');
+        line.textContent = ko || ja;
+        if (ko) line.append(Object.assign(document.createElement('small'), { textContent: ja }));
+        if (sizes) line.append(Object.assign(document.createElement('small'), { textContent: sizes }));
+        if (choices.length) line.append(sizePicker(ja, choices));
+        return line;
+    }));
     date.textContent = data?.releaseDate || '';
     source.textContent = data?.source || '';
     const [retry, save, note] = action.children;
@@ -217,7 +256,7 @@ async function lookupAll(codes) {
     stopping = false;
     setBusy(true);
     const update = (code, values) => items.filter(i => i.code === code)
-        .forEach(i => draw(Object.assign(i, { data: null, message: '' }, values)));
+        .forEach(i => draw(Object.assign(i, { data: null, cast: [], needsName: false, message: '' }, values)));
 
     for (const [index, code] of codes.entries()) {
         if (stopping) break;
@@ -250,23 +289,69 @@ function watchProgress(index, count) {
     return () => { active = false; clearInterval(timer); };
 }
 
-// 로그인이 필요하면 Chrome 로그인 창을 띄우고, 로그인이 끝나면 같은 품번을 다시 시도한다.
-async function saveOne(item) {
-    const body = { scanId, index: item.index };
+// 로그인이 필요하면 Chrome 로그인 창을 띄우고, 로그인이 끝나면 같은 요청을 다시 시도한다.
+async function apiWithLogin(name, body) {
     try {
-        return await api('images', body);
+        return await api(name, body);
     } catch (err) {
         if (!err.login) throw err;
-        say(`${err.message} Chrome에 뜬 창에서 보안문자를 입력하고 로그인하세요. 끝나면 이어서 저장합니다.`);
-        draw(Object.assign(item, { shots: '로그인 대기 중' }));
+        say(`${err.message} Chrome에 뜬 창에서 로그인하세요. 끝나면 이어서 진행합니다.`);
         try {
             await api('login', { site: err.login });
         } catch (loginError) {
             stopping = true;   // 다음 품번마다 로그인 창이 다시 뜨지 않게 멈춘다.
             throw loginError;
         }
-        return api('images', body);
+        return api(name, body);
     }
+}
+
+// 배우명이 없거나 한국어명을 모르는 품번만 avdbs에서 찾고, 이어서 사이즈가 없는 배우를 조회한다.
+async function findNames() {
+    const codes = [...new Set(items.filter(i => i.needsName).map(i => i.code))];
+    running = true;
+    stopping = false;
+    setBusy(true);
+    let done = 0;
+    const errors = [];
+    for (const [index, code] of codes.entries()) {
+        if (stopping) break;
+        say(`${code} 배우명 찾는 중 (${index + 1}/${codes.length})`);
+        showProgress(index / codes.length, `${index}/${codes.length}건 완료`);
+        try {
+            const { cast, needsName } = await apiWithLogin('actresses', { code });
+            items.filter(i => i.code === code).forEach(i => draw(Object.assign(i, { cast, needsName })));
+            if (!needsName) done++;
+        } catch (err) {
+            errors.push(`${code}: ${err.message}`);
+        }
+    }
+    const names = stopping ? [] : [...new Set(items.flatMap(i => i.cast || []).filter(a => a.needsSize).map(a => a.ja))];
+    const sizes = { saved: 0, differs: 0, none: 0 };
+    for (const [index, ja] of names.entries()) {
+        if (stopping) break;
+        say(`${ja} 사이즈 찾는 중 (${index + 1}/${names.length}). Chrome에 사람 확인이 뜨면 눌러 주세요. 누를 때까지 기다립니다.`);
+        showProgress(index / names.length, `${index}/${names.length}명 완료`);
+        try {
+            const { failed, differs, ...values } = await api('sizes', { ja });
+            updateActress(ja, { ...values, needsSize: !values.sizes });
+            sizes[values.sizes ? 'saved' : 'none']++;
+            if (differs) sizes.differs++;
+            if (failed.length) errors.push(`${ja}: ${failed.join(', ')} 접속 실패`);
+        } catch (err) {
+            errors.push(`${ja}: ${err.message}`);
+        }
+    }
+    running = false;
+    $('progress').hidden = true;
+    items.forEach(draw);
+    setBusy(false);
+    loadHistory();
+    say((stopping ? '중지했습니다. ' : '')
+        + (codes.length ? `배우명 ${codes.length}건 중 ${done}건 찾음` : '')
+        + (codes.length && names.length ? ', ' : '')
+        + (names.length ? `사이즈 ${names.length}명 중 등록 ${sizes.saved} (값이 달라 우선순위로 저장 ${sizes.differs}), 없음 ${sizes.none}` : '')
+        + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : ''), errors.length > 0);
 }
 
 // 스크린샷은 JavLibrary, JAVDB 순서로 찾는다. 이미 있는 파일은 건너뛴다.
@@ -281,7 +366,7 @@ async function saveAll(targets, skipped = 0) {
         draw(Object.assign(item, { shots: '저장 중', shotsFailed: false }));
         const stopWatching = watchProgress(index, targets.length);
         try {
-            const { cover, screenshots, error } = await saveOne(item);
+            const { cover, screenshots, error } = await apiWithLogin('images', { scanId, index: item.index });
             const failed = [...cover.failed, ...(screenshots?.failed || [])];
             total.saved += cover.saved + (screenshots?.saved || 0);
             total.existing += cover.existing + (screenshots?.existing || 0);
@@ -331,6 +416,7 @@ $('start').onclick = () => {
     if (codes.length) lookupAll([...new Set(codes)]);
     else say('이미 모두 조회했습니다.');
 };
+$('names').onclick = findNames;
 $('shots').onclick = () => {
     const found = items.filter(i => i.status === 'found');
     const targets = $('skipSaved').checked ? found.filter(i => !i.saved) : found;

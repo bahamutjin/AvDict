@@ -149,6 +149,7 @@ Options:
   -s, --source <source> Select source: auto/javbus/njav/javlibrary/javdb (default: auto)
   -r, --raw             Output raw JSON instead of formatted display
   -j, --json            Output result as JSON on stdout (exit code: 0 found, 1 not found, 2 query failed)
+  -a, --actress         Print only the Japanese name(s) of the lead actress
   --setup               Configure JAVDB Cookie (optional, improves coverage)
   --clear-cache         Clear local result cache
   -h, --help            Show help

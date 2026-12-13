@@ -17,7 +17,7 @@ function encode(value) {
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-function parse(text) {
+export function parseCsv(text) {
     const rows = [];
     let row = [];
     for (const [, quoted, plain, end] of text.matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {
@@ -31,7 +31,7 @@ function parse(text) {
 
 // 매번 파일을 읽으므로 서버를 다시 켜거나 파일을 직접 고쳐도 그대로 반영된다. 오래된 순서.
 export async function readHistory(file) {
-    const [header = [], ...rows] = parse(await readText(file));
+    const [header = [], ...rows] = parseCsv(await readText(file));
     return rows.map(row => Object.fromEntries(header.map((name, i) => [name, row[i] ?? ''])));
 }
 

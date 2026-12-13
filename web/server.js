@@ -8,16 +8,22 @@ import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
 import { waitForLogin } from './login.js';
 import { addHistory, readHistory } from './history.js';
-import { chromeArgs } from '../lib/chrome.js';
+import { createActresses } from './actresses.js';
+import { createFolderRenamer } from './folder-renamer.js';
+import { chromeArgs, WAIT_LIMIT } from '../lib/chrome.js';
 
 const PORT = Number(process.env.PORT) || 4310;
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url));
 const HISTORY = process.env.AVDICT_HISTORY || fileURLToPath(new URL('../history.csv', import.meta.url));
+const actresses = createActresses(
+    process.env.AVDICT_ACTRESSES || fileURLToPath(new URL('../actress_names.json', import.meta.url)),
+    createFolderRenamer(process.env.FOLDER_RENAMER || fileURLToPath(new URL('../../folder-renamer', import.meta.url))),
+);
 const PAGE = new URL('./index.html', import.meta.url);
 
 function run(file, args) {
     return new Promise((resolve) => {
-        execFile(file, args, { timeout: 300000, maxBuffer: 1024 * 1024 * 10 }, (err, stdout, stderr) => {
+        execFile(file, args, { timeout: WAIT_LIMIT, maxBuffer: 1024 * 1024 * 10 }, (err, stdout, stderr) => {
             resolve({ code: err ? err.code : 0, stdout, stderr });
         });
     });
@@ -82,7 +88,7 @@ async function record(entries) {
 
 const describe = (item, data) => ({
     폴더: item.path.normalize('NFC'), 품번: item.code, 제목: data?.title,
-    배우: data?.actresses.join(', '), 발매일: data?.releaseDate, 출처: data?.source,
+    배우: data && actresses.castOf(item.code, data).map(({ ja, ko }) => (ko ? `${ko}(${ja})` : ja)).join(', '), 발매일: data?.releaseDate, 출처: data?.source,
 });
 
 async function lookupAndRecord(code) {
@@ -90,13 +96,37 @@ async function lookupAndRecord(code) {
     const status = { found: '완료', not_found: '번호 없음', error: '조회 실패' }[result.status];
     await record(lastScan.items.filter(item => item.code === code).map(item =>
         ({ ...describe(item, result.data), 작업: '조회', 결과: status, 메모: result.message })));
-    return result;
+    return withCast(code, result);
 }
 
-async function fetchJavdbPage(url) {
-    if (process.platform !== 'darwin') throw new Error('JAVDB 스크린샷은 macOS에서만 지원합니다.');
-    const { code, stdout, stderr } = await run('osascript', chromeArgs(url, 'nav.navbar'));
-    if (code !== 0) throw new Error(`JAVDB 페이지를 읽지 못했습니다. ${stderr.trim()}`);
+const withCast = (code, result) => (result.data
+    ? { ...result, cast: actresses.castOf(code, result.data), needsName: actresses.needsSearch(code, result.data) }
+    : result);
+
+async function findActresses(code) {
+    const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
+    if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
+    await actresses.find(code, result.data, fetchPage);
+    const updated = withCast(code, result);
+    await record(lastScan.items.filter(item => item.code === code).map(item =>
+        ({ ...describe(item, result.data), 작업: '배우명 찾기', 결과: updated.needsName ? '일부 또는 전부 못 찾음' : '완료' })));
+    return updated;
+}
+
+async function findSizes(ja) {
+    const { differs, failed } = await actresses.findSizes(ja, fetchPage);
+    return { ...actresses.sizeOf(ja), differs, failed };
+}
+
+async function chooseSize({ ja, site }) {
+    await actresses.chooseSize(ja, site);
+    return actresses.sizeOf(ja);
+}
+
+async function fetchPage(url, readySelector) {
+    if (process.platform !== 'darwin') throw new Error('Chrome 조회는 macOS에서만 지원합니다.');
+    const { code, stdout, stderr } = await run('osascript', chromeArgs(url, readySelector));
+    if (code !== 0) throw new Error(`${new URL(url).host} 페이지를 읽지 못했습니다. ${stderr.trim()}`);
     return stdout;
 }
 
@@ -118,7 +148,7 @@ async function saveScreenshots({ code, path }) {
     }
 
     // JavLibrary에 품번이나 스크린샷이 없으면 JAVDB에서 찾는다.
-    const images = await findJavdbScreenshots(code, fetchJavdbPage);
+    const images = await findJavdbScreenshots(code, url => fetchPage(url, 'nav.navbar'));
     if (!images) throw new Error('JavLibrary와 JAVDB에 스크린샷이 없습니다.');
     return { source: 'JAVDB', ...await saveImages(path, images, onProgress) };
 }
@@ -169,6 +199,9 @@ const API = {
     '/api/lookup': (body) => lookupAndRecord(body.code),
     '/api/images': (body) => images(body),
     '/api/progress': () => progress,
+    '/api/actresses': (body) => findActresses(body.code),
+    '/api/sizes': (body) => findSizes(body.ja),
+    '/api/size': (body) => chooseSize(body),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
     '/api/login': (body) => waitForLogin(body.site, run),
 };

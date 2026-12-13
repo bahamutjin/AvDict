@@ -4,6 +4,7 @@ import { createInterface } from 'readline';
 import { program } from 'commander';
 import { createRequire } from 'module';
 import { search, SUPPORTED_SOURCES } from './lib/fetcher.js';
+import { searchLeadActresses } from './lib/actress.js';
 import { display } from './lib/display.js';
 import { clearCache, setConfig } from './lib/cache.js';
 import ora from 'ora';
@@ -24,6 +25,7 @@ program
     .option('-l, --lang <lang>', '显示语言 zh/en/jp/kr/de', 'zh')
     .option('-s, --source <source>', '指定数据源 auto/javbus/njav/javlibrary/javdb', 'auto')
     .option('-j, --json', '以 JSON 输出结果（供程序调用）')
+    .option('-a, --actress', '只输出主演女优的日文名')
     .action(async (id, options) => {
 
         const lang = options.lang || 'zh';
@@ -80,6 +82,15 @@ program
         const spinner = ora(`${t.searching} ${id.toUpperCase()} ...`).start();
 
         try {
+            if (options.actress) {
+                const names = await searchLeadActresses(id.toUpperCase(), lang);
+                spinner.stop();
+                if (options.json) console.log(JSON.stringify(names));
+                else if (names.length) console.log(names.join(', '));
+                else console.error(chalk.red(`\n${t.notFound}: ${id.toUpperCase()}`));
+                process.exit(names.length ? 0 : 1);
+            }
+
             const result = await search(id.toUpperCase(), lang, source);
             spinner.stop();
 
