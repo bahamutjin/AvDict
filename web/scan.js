@@ -1,5 +1,5 @@
 import { readdir } from 'fs/promises';
-import { basename, join, relative } from 'path';
+import { basename, join, relative, resolve } from 'path';
 
 // 하이픈이 있는 품번을 우선한다. 예: hhd800.com@SSIS-001 → SSIS-001
 // 하이픈이 없으면 part01 같은 이름을 피하려고 숫자 3자리 이상만 인정한다.
@@ -21,7 +21,8 @@ export function extractCode(name) {
 }
 
 // 하위 폴더를 재귀적으로 읽는다. 숨김 폴더와 심볼릭 링크는 제외한다.
-export async function scanFolders(root) {
+export async function scanFolders(path) {
+    const root = resolve(path);   // 폴더 선택 창이 붙이는 끝의 /를 뗀다.
     const items = [];
     const skipped = [];
     const unreadable = [];

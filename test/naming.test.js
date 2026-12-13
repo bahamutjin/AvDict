@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { fullName, isValidName, newName, parsePhrases, skipReason, titleRoom } from '../web/naming.js';
+import { fullName, nameProblem, newName, parsePhrases, skipReason, titleRoom } from '../web/naming.js';
 import { isKorean, titleBody } from '../web/titles.js';
 
 describe('skipReason', () => {
@@ -20,6 +20,8 @@ describe('skipReason', () => {
         ['DDH-076 무료 시청', ''],
         ['DDH-076 무료 시청하는 누나', '한글 제목 있음'],
         ['ABW-241 働く痴女系お姉さん vol.18', ''],
+        [`ABW-241 ${'긴 제목 '.repeat(40)}`, ''],
+        [`ABW-241 AAA ${'긴 제목 '.repeat(40)}`, '평가 있음'],
         ['START-389 아라카와 소라#新川空(B87(F컵)-W57-H86)', ''],
     ])('%s → %s', (folder, reason) => expect(skipReason(folder, phrases)).toBe(reason));
 
@@ -41,10 +43,10 @@ describe('newName', () => {
         expect(newName('START-389', '', undefined)).toBe('');
     });
 
-    const isSafe = (name) => name.length <= 250 && Buffer.byteLength(name) <= 500 && Buffer.byteLength(name.normalize('NFD')) <= 1000;
+    const isSafe = (name) => name.length <= 250 && Buffer.byteLength(name.normalize('NFD')) <= 500;
 
     it('제한 안에서는 제목을 줄이지 않는다', () => {
-        const title = '긴 제목 '.repeat(25).trim();
+        const title = '긴 제목 '.repeat(15).trim();
         expect(newName('START-389', title, actress)).toContain(title);
     });
 
@@ -64,9 +66,10 @@ describe('newName', () => {
 
     it('폴더명으로 쓸 수 없는 이름을 거른다', () => {
         expect(newName('START-389', '여행...', undefined)).toBe('START-389 여행');
-        expect(isValidName('START-389', 'START-389 여행')).toBe(true);
+        expect(newName('START-389', '여행 / 바다', undefined)).toBe('START-389 여행 바다');
+        expect(nameProblem('START-389', 'START-389 여행')).toBe('');
         for (const name of [undefined, 'START-389', '../START-389 여행', 'START-389 ../../여행', 'START-389 여행.', 'START-389 여행?', `START-389 ${'가'.repeat(200)}`]) {
-            expect(isValidName('START-389', name)).toBe(false);
+            expect(nameProblem('START-389', name)).not.toBe('');
         }
     });
 });

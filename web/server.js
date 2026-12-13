@@ -8,7 +8,7 @@ import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
 import { waitForLogin } from './login.js';
 import { addHistory, movePath, readHistory, savedImages } from './history.js';
-import { fullName, isValidName, parsePhrases, skipReason, titleRoom } from './naming.js';
+import { fits, fullName, nameProblem, parsePhrases, skipReason, titleRoom } from './naming.js';
 import { renameFolder } from './rename.js';
 import { createActresses } from './actresses.js';
 import { createFolderRenamer } from './folder-renamer.js';
@@ -167,13 +167,14 @@ async function shortenTitle(code) {
 // 미리보기에서 확인한 이름으로 실제 폴더명을 바꾼다.
 async function renameItem({ scanId, index, name }) {
     const item = itemOf(scanId, index);
-    if (!isValidName(item.code, name)) throw new Error('폴더명으로 쓸 수 없는 이름입니다.');
+    const problem = nameProblem(item.code, name);
+    if (problem) throw new Error(problem);
     const { data } = await lookup(item.code);   // 이미 조회한 품번은 캐시에서 읽는다.
     if (!data) throw new Error('먼저 품번을 조회하세요.');
 
-    // 제목을 줄였으면 전체 내용을 폴더 안에 남긴다.
+    // 전체 이름이 길어서 줄였으면 전체 내용을 폴더 안에 남긴다.
     const full = fullName(item.code, titleOf(data).titleKo, actresses.castOf(item.code, data)[0]);
-    const backup = full !== name && {
+    const backup = !fits(full) && {
         file: `${item.code}_title.txt`,
         text: `전체 폴더명: ${full}\n번역 제목: ${titleOf(data).titleKo}\n원제: ${data.title}\n이전 폴더명: ${basename(item.path).normalize('NFC')}\n\n`,
     };

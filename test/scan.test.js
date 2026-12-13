@@ -38,6 +38,7 @@ describe('scanFolders', () => {
     it('하위에 품번 폴더가 없으면 선택한 폴더의 품번 1건만 처리한다', async () => {
         const path = join(root, 'SSIS-001');
         expect((await scanFolders(path)).items).toEqual([{ folder: 'SSIS-001', code: 'SSIS-001', path }]);
+        expect((await scanFolders(`${path}/`)).items).toEqual([{ folder: 'SSIS-001', code: 'SSIS-001', path }]);
     });
 
     it('품번 폴더가 하위에 있으면 선택한 폴더는 포함하지 않는다', async () => {
