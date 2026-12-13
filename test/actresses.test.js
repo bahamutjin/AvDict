@@ -56,6 +56,11 @@ describe('actresses', () => {
         expect(actresses.knownActress('X-1', 'X-1 아라카와 소라 제목')).toBe(null);
         shared.people = () => ({ a: { ko: '모모타 미츠키', sizes: '' }, b: { ko: '모모타 미츠키', sizes: '' } });
         expect(actresses.knownActress('X-1', 'X-1 모모타 미츠키')).toBe(null);
+        const twoSizes = (a, b) => () => ({ a: { ko: '모모타 미츠키', sizes: a }, b: { ko: '모모타 미츠키', sizes: b } });
+        shared.people = twoSizes('B100-W57-H89', 'B90-W57-H89');
+        expect(actresses.knownActress('X-1', 'X-1 모모타 미츠키')).toBe(null);
+        shared.people = twoSizes('B100-W57-H89', 'B100-W57-H89');
+        expect(actresses.knownActress('X-1', 'X-1 모모타 미츠키')).toMatchObject({ ja: 'a' });
     });
 
     it('한국어명이 없는 배우만 이름이 정확히 같은 결과에서 찾아 저장한다', async () => {

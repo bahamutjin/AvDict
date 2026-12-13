@@ -9,11 +9,11 @@ describe('folder-renamer', () => {
     beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'avdict-renamer-')); });
     afterEach(() => rmSync(dir, { recursive: true }));
 
-    it('JSON과 CSV의 배우를 합쳐 읽는다', () => {
-        writeFileSync(join(dir, 'actresses.json'), JSON.stringify({ 新川空: { ja: '新川空', ko: '아라카와 소라', sizes: 'B87-W57-H86' } }));
-        writeFileSync(join(dir, 'actress_sizes.csv'), 'ja,ko,sizes,used,source\r\n末広純,스에히로 준,,true,"a, ""b"""\r\n');
+    it('CSV에서 배우를 읽고 사이즈가 여럿이면 used 값을 쓴다', () => {
+        writeFileSync(join(dir, 'actress_sizes.csv'), 'ja,ko,sizes,used,source\r\n末広純,스에히로 준,,true,"a, ""b"""\r\n'
+            + '初川みなみ,하츠카와 미나미,B88-W56-H88,false,x\r\n初川みなみ,하츠카와 미나미,B86-W59-H88,true,x\r\n');
         expect(createFolderRenamer(dir).people()).toEqual({
-            末広純: { ko: '스에히로 준', sizes: '' }, 新川空: { ko: '아라카와 소라', sizes: 'B87-W57-H86' },
+            末広純: { ko: '스에히로 준', sizes: '' }, 初川みなみ: { ko: '하츠카와 미나미', sizes: 'B86-W59-H88' },
         });
     });
 

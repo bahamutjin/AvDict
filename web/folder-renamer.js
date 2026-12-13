@@ -30,12 +30,12 @@ function firstResult(html, pageUrl, ja) {
 export function createFolderRenamer(dir) {
     const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf-8') : '');
 
-    // { 일본어명: { ko, sizes } }. 사이즈가 확정된 배우는 JSON에, 이름만 아는 배우는 CSV에만 있다.
+    // { 일본어명: { ko, sizes } }. 사이즈가 여러 개인 배우는 used=true인 값을 쓴다.
     function people() {
         const result = {};
-        for (const [ja, { ko, sizes }] of Object.entries(JSON.parse(read('actresses.json') || '{}'))) result[ja] = { ko, sizes };
         const [header = [], ...rows] = parseCsv(read('actress_sizes.csv'));
-        const [ja, ko, sizes] = ['ja', 'ko', 'sizes'].map(name => header.indexOf(name));
+        const [ja, ko, sizes, used] = ['ja', 'ko', 'sizes', 'used'].map(name => header.indexOf(name));
+        rows.sort((a, b) => (b[used] === 'true') - (a[used] === 'true'));
         for (const row of rows) {
             if (!result[row[ja]] || (!result[row[ja]].sizes && row[sizes])) result[row[ja]] = { ko: row[ko], sizes: row[sizes] };
         }

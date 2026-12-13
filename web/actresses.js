@@ -12,8 +12,8 @@ function readJson(file) {
     }
 }
 
-// shared: folder-renamer의 배우 자료. 새로 찾은 배우가 없으면 추가한다.
-// ownFile: avdbs에서 찾은 결과. { names: { 일본어명: 한국어명 }, codes: { 품번: [일본어명] } }
+// shared: folder-renamer와 함께 쓰는 배우 자료(actress_sizes.csv). 새로 찾은 배우를 추가한다.
+// ownFile: 품번으로 찾은 배우 { codes: { 품번: [일본어명] }, names: folder-renamer가 없을 때의 { 일본어명: 한국어명 } }
 export function createActresses(ownFile, shared) {
     const load = () => ({ names: {}, codes: {}, ...readJson(ownFile) });
 
@@ -51,12 +51,21 @@ export function createActresses(ownFile, shared) {
         writeFileSync(ownFile, JSON.stringify(own, null, 2), 'utf-8');
     }
 
+    // 배우 정보는 folder-renamer의 CSV 하나로 관리한다. folder-renamer가 없을 때만 ownFile에 이름을 남긴다.
+    async function register(ja, ko) {
+        await shared.add(ja, ko);
+        if (!shared.people()[ja]) save((own) => { own.names[ja] = ko; });
+    }
+
     // again: 품번으로 찾아 저장한 배우가 있어도 다시 찾는다. 못 찾으면 저장한 값을 유지한다.
     async function find(code, data, fetchPage, again = false) {
         if (!castOf(code, data).length || unreliable(code, data) || (again && (load().codes[code] || shared.codes()[code]))) {
             const found = await findActressByCode(code, fetchPage);
             if (!found && !load().codes[code] && !shared.codes()[code]) return;
-            if (found) save((own) => { own.codes[code] = [found.ja]; own.names[found.ja] = found.ko; });
+            if (found) {
+                await register(found.ja, found.ko);
+                save((own) => { own.codes[code] = [found.ja]; });
+            }
         }
         await fillKorean(code, data, fetchPage);
     }
@@ -72,14 +81,9 @@ export function createActresses(ownFile, shared) {
 
     async function fillKorean(code, data, fetchPage) {
         for (const { ja, ko } of castOf(code, data)) {
-            if (ko) {
-                if (!shared.people()[ja]) await shared.add(ja, ko);   // AvDict만 아는 배우도 등록한다.
-                continue;
-            }
+            if (ko) continue;
             const name = await findKoreanName(ja, fetchPage);
-            if (!name) continue;
-            await shared.add(ja, name);
-            save((own) => { own.names[ja] = name; });
+            if (name) await register(ja, name);
         }
     }
 
@@ -102,12 +106,16 @@ export function createActresses(ownFile, shared) {
         return { sizes, choices, needsSize: false };
     }
 
-    // 검색하지 않고 품번이나 폴더명 끝의 한국어명으로 아는 배우. 같은 한국어명이 여럿이면 고르지 않는다.
+    // 검색하지 않고 품번이나 폴더명 끝의 한국어명으로 아는 배우.
+    // 한국어명이 같은 배우가 여럿이면 쓰리사이즈까지 모두 같을 때만 같은 배우로 보고 첫 표기를 쓴다.
     function knownActress(code, folder) {
         const [byCode] = castOf(code);
         if (byCode?.ko) return { ja: byCode.ja, ko: byCode.ko, sizes: byCode.sizes };
         const matches = Object.entries(shared.people()).filter(([, { ko }]) => ko.includes(' ') && folder.endsWith(` ${ko}`));
-        return matches.length === 1 ? { ja: matches[0][0], ...matches[0][1] } : null;
+        if (!matches.length) return null;
+        const [[ja, first]] = matches;
+        const same = matches.length === 1 || (first.sizes && matches.every(([, { ko, sizes }]) => ko === first.ko && sizes === first.sizes));
+        return same ? { ja, ...first } : null;
     }
 
     const knownSizes = () => Object.fromEntries(Object.entries(shared.people()).map(([ja, { sizes }]) => [ja, sizes]).filter(([, sizes]) => sizes));
