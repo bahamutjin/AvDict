@@ -101,11 +101,13 @@ function say(text, bad = false) {
     $('message').className = bad ? 'bad' : '';
 }
 
+const needsActress = (item) => item.needsName || item.cast?.some(a => a.needsSize);
+
 function setBusy(busy) {
     for (const el of document.querySelectorAll('button, input, select')) el.disabled = busy;
     $('start').disabled = busy || !items.length;
     $('shots').disabled = busy || !items.some(i => i.status === 'found');
-    $('names').disabled = busy || !items.some(i => i.needsName || i.cast?.some(a => a.needsSize));
+    $('names').disabled = busy || !items.some(needsActress);
     $('stop').disabled = !running;
 }
 
@@ -274,6 +276,10 @@ async function lookupAll(codes) {
     setBusy(false);
     loadHistory();
     say((stopping ? '중지했습니다. ' : '') + summary());
+
+    // 방금 조회한 품번에 이름이나 사이즈를 모르는 배우가 있으면 이어서 찾는다.
+    const targets = items.filter(i => codes.includes(i.code));
+    if (!stopping && targets.some(needsActress)) await findNames(targets, `${summary()}. `);
 }
 
 // 전체 막대는 끝난 품번 수에 현재 품번의 스크린샷 진행률을 더해 채운다.
@@ -307,8 +313,8 @@ async function apiWithLogin(name, body) {
 }
 
 // 배우명이 없거나 한국어명을 모르는 품번만 avdbs에서 찾고, 이어서 사이즈가 없는 배우를 조회한다.
-async function findNames() {
-    const codes = [...new Set(items.filter(i => i.needsName).map(i => i.code))];
+async function findNames(targets, prefix = '') {
+    const codes = [...new Set(targets.filter(i => i.needsName).map(i => i.code))];
     running = true;
     stopping = false;
     setBusy(true);
@@ -326,7 +332,7 @@ async function findNames() {
             errors.push(`${code}: ${err.message}`);
         }
     }
-    const names = stopping ? [] : [...new Set(items.flatMap(i => i.cast || []).filter(a => a.needsSize).map(a => a.ja))];
+    const names = stopping ? [] : [...new Set(targets.flatMap(i => i.cast || []).filter(a => a.needsSize).map(a => a.ja))];
     const sizes = { saved: 0, differs: 0, none: 0 };
     for (const [index, ja] of names.entries()) {
         if (stopping) break;
@@ -347,7 +353,7 @@ async function findNames() {
     items.forEach(draw);
     setBusy(false);
     loadHistory();
-    say((stopping ? '중지했습니다. ' : '')
+    say((stopping ? '중지했습니다. ' : '') + prefix
         + (codes.length ? `배우명 ${codes.length}건 중 ${done}건 찾음` : '')
         + (codes.length && names.length ? ', ' : '')
         + (names.length ? `사이즈 ${names.length}명 중 등록 ${sizes.saved} (값이 달라 우선순위로 저장 ${sizes.differs}), 없음 ${sizes.none}` : '')
@@ -416,7 +422,7 @@ $('start').onclick = () => {
     if (codes.length) lookupAll([...new Set(codes)]);
     else say('이미 모두 조회했습니다.');
 };
-$('names').onclick = findNames;
+$('names').onclick = () => findNames(items);
 $('shots').onclick = () => {
     const found = items.filter(i => i.status === 'found');
     const targets = $('skipSaved').checked ? found.filter(i => !i.saved) : found;
