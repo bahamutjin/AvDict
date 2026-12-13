@@ -22,6 +22,7 @@ import { agyCli, koreanNameWithAgy, shortenWithAgy, translateWithAgy } from './a
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { parseWords, toTranslate } from './uncensor.js';
+import { watchVersion } from './version.js';
 import { updateWorks, worksIn } from './works.js';
 import { createBridge } from './bridge.js';
 import { chooseFolder, prepareChooser } from './windows.js';
@@ -29,6 +30,7 @@ import { WAIT_LIMIT } from '../lib/chrome.js';
 
 const PORT = Number(process.env.PORT) || 4310;
 process.env.AVDICT_PORT = PORT;   // 조회 CLI가 이 서버를 거쳐 Chrome을 쓴다.
+const version = watchVersion();
 const bridge = createBridge();
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url));
 // 사용자 자료는 모두 이 폴더에 둔다. 시험할 때는 AVDICT_DATA로 다른 폴더를 쓴다.
@@ -473,6 +475,7 @@ const API = {
     '/api/lookup': (body) => lookupAndRecord(body),
     '/api/images': (body) => images(body),
     '/api/progress': () => progress,
+    '/api/version': () => ({}),   // 버전은 모든 응답의 머리글에 있다.
     '/api/actresses': (body) => findActresses(body),
     '/api/translate': (body) => translateTitle(body),
     '/api/shorten': (body) => shortenTitle(body.code),
@@ -521,7 +524,7 @@ async function readJson(req, limit) {
 
 const server = createServer(async (req, res) => {
     const send = (status, body, type = 'application/json') => {
-        res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store' });
+        res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-AvDict-Version': version.running, 'X-AvDict-Old': version.isOld() ? '1' : '' });
         res.end(type === 'application/json' ? JSON.stringify(body) : body);
     };
 

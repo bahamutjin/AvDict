@@ -1,30 +1,13 @@
 import { existsSync, readFileSync } from 'fs';
 import { basename } from 'path';
 import { parseCsv, renamedFrom, toCsv, toRows } from './history.js';
-import { peopleIn } from './naming.js';
+import { peopleIn, titleInFolder } from './naming.js';
 import { nameOf } from './paths.js';
 import { replaceFile } from './save.js';
 import { isKorean, titleBody } from './titles.js';
 
 const REQUIRED = ['품번', '한국어 제목', '일본어 제목'];
 const COLUMNS = [...REQUIRED, '배우', '발매일', '쓰리사이즈'];
-const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-// 정리한 폴더명에서 한국어 제목만 남긴다. 품번, 평가, 배우 정보를 떼고, 한글이 남지 않으면 빈 문자열.
-// names: 아는 배우 이름(한국어, 일본어)
-export function titleInFolder(folder, code, names) {
-    const [letters, digits] = [code.slice(0, code.lastIndexOf('-')), code.slice(code.lastIndexOf('-') + 1)];
-    let title = folder.normalize('NFC')
-        .replace(/#(?!\d).*$/, '')      // 배우 정보. '#021' 같은 번호는 제목이다.
-        .replace(new RegExp(`\\d*${escape(letters)}-?0*${digits}(?!\\d)`, 'i'), ' ')
-        .replace(/\[(삭제|자막)\]/g, ' ')
-        .replace(/(?<![A-Za-z0-9])(A+\s*\([^)]*\)|A{2,}(?![A-Za-z0-9-]))/g, ' ')
-        .replace(/^\s*자막\s/, ' ')
-        .replace(/\s+/g, ' ').trim();
-    const known = names.filter(Boolean).sort((a, b) => b.length - a.length);
-    for (let name; (name = known.find(n => title === n || title.endsWith(` ${n}`)));) title = title.slice(0, -name.length).trim();
-    return /[가-힣]/.test(title) ? title : '';
-}
 
 // 정리한 폴더명에 적힌 배우를 이력의 배우 칸과 같은 형식으로 적는다. 다른 이름이면 대표 이름을 쓴다.
 const castInFolder = (folder, people) => [...new Set(peopleIn(folder.normalize('NFC')).map(({ ja }) => {

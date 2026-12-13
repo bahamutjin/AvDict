@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { toRows } from '../web/history.js';
-import { titleInFolder, updateWorks, worksIn } from '../web/works.js';
+import { titleInFolder } from '../web/naming.js';
+import { updateWorks, worksIn } from '../web/works.js';
 
 describe('titleInFolder', () => {
     it('품번, 평가, 배우 정보를 떼고 한국어 제목만 남긴다', () => {

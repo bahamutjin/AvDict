@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { completeName, fits, fullName, nameProblem, peopleIn, newName, parsePhrases, skipReason, titleRoom } from '../web/naming.js';
+import { completeName, fits, fullName, nameProblem, peopleIn, newName, parsePhrases, refreshName, skipReason, titleRoom } from '../web/naming.js';
 import { isKorean, titleBody } from '../web/titles.js';
 
 describe('skipReason', () => {
@@ -147,5 +147,32 @@ describe('titleBody', () => {
     it('한국어 제목은 번역하지 않는다', () => {
         expect(isKorean('메치 카바 iDolafluight')).toBe(true);
         expect(isKorean('一人旅')).toBe(false);
+    });
+});
+
+describe('refreshName', () => {
+    const people = [{ ja: '新川空', ko: '아라카와 소라', sizes: 'B87-W57-H86' }, { ja: '葵', ko: '아오이', sizes: 'B88-W58-H86' }, { ja: 'AIKA', ko: '아이카', sizes: '' }];
+    const [sora, aoi] = people;
+    const name = (folder, values) => refreshName(folder, 'SSIS-001', { people, ...values }).name;
+
+    it('제목과 평가는 두고 배우 정보만 새 값으로 바꾼다', () => {
+        expect(name('[삭제] SSIS-001 AAA 지난 여행 아오이#葵(B80-W50-H80) 메모', { actress: aoi })).toBe('[삭제] SSIS-001 AAA 지난 여행 아오이#葵(B88-W58-H86) 메모');
+        expect(name('SSIS-001 지난 여행 아오이#葵(B80-W50-H80)', { actress: sora })).toBe('SSIS-001 지난 여행 아라카와 소라#新川空(B87-W57-H86)');
+        expect(name('SSIS-001 지난 여행', { actress: sora })).toBe('SSIS-001 지난 여행 아라카와 소라#新川空(B87-W57-H86)');
+        expect(name('SSIS-001 지난 여행 아이카#AIKA(B80-W50-H80)', { actress: people[2] })).toBe('SSIS-001 지난 여행 아이카#AIKA(B80-W50-H80)');
+    });
+
+    it('새 제목을 주면 제목만 바꾸고, 없던 제목은 넣는다', () => {
+        expect(name('[삭제]ssis-001 AAA 지난 여행 아오이#葵(B88-W58-H86)', { titleKo: '새 제목? 아오이', actress: aoi })).toBe('[삭제]ssis-001 AAA 새 제목 아오이#葵(B88-W58-H86)');
+        expect(name('SSIS-001 아오이#葵', { titleKo: '새 제목', actress: aoi })).toBe('SSIS-001 새 제목 아오이#葵(B88-W58-H86)');
+    });
+
+    it('배우가 여럿이면 바꾸지 않고 각자의 쓰리사이즈만 맞춘다', () => {
+        expect(name('SSIS-001 여행 아오이#葵 아라카와 소라#新川空(B80-W50-H80)', { actress: sora })).toBe('SSIS-001 여행 아오이#葵(B88-W58-H86) 아라카와 소라#新川空(B87-W57-H86)');
+    });
+
+    it('고칠 위치를 알 수 없으면 그대로 두고 이유를 알린다', () => {
+        expect(refreshName('SSIS-001 지난 AAA 여행 다른이름#葵', 'SSIS-001', { titleKo: '새 제목', actress: aoi, people }))
+            .toEqual({ name: 'SSIS-001 지난 AAA 여행 다른이름#葵', notes: ['제목 사이에 평가가 있어 제목은 그대로 둠', '폴더명의 葵 한국어명이 등록된 이름과 달라 그대로 둠'] });
     });
 });

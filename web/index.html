@@ -19,6 +19,9 @@ button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--main);outline-offset:2px}
 #message{min-height:24px;margin:12px 0;color:var(--soft)}
 #message.bad{color:var(--bad)}
+#notice{margin:0 0 18px;padding:12px 16px;border:2px solid var(--main);border-radius:8px}
+#notice[hidden]{display:none}
+#notice button{margin-left:8px}
 #progress{display:flex;align-items:center;gap:12px;margin-bottom:16px}
 #progress[hidden]{display:none}
 progress{flex:1;height:12px;accent-color:var(--main)}
@@ -102,6 +105,7 @@ li{overflow-wrap:anywhere}
 <body>
 <main>
 <h1>폴더에서 품번 조회</h1>
+<p id="notice" role="alert" hidden><span></span><button type="button" id="reload">새로고침</button></p>
 <div class="tabs" role="tablist">
   <button type="button" role="tab" id="tabWork" aria-controls="work" aria-selected="true">새 폴더 정리</button>
   <button type="button" role="tab" id="tabCheck" aria-controls="check" aria-selected="false">정리한 폴더 점검</button>
@@ -150,12 +154,14 @@ li{overflow-wrap:anywhere}
 <section id="checkResult" hidden>
   <div class="bar">
     <button type="button" id="checkFind" class="main">빠진 배우명·사이즈 찾기</button>
+    <button type="button" id="checkAgain" title="선택한 폴더는 빠진 정보가 없거나 이미 작업했어도 저장된 결과를 쓰지 않고 사이트에서 다시 찾습니다"></button>
     <button type="button" id="checkRename">이름 변경</button>
     <button type="button" id="checkImages">사진만 저장</button>
     <button type="button" id="checkSubtitles" title="폴더에 자막 파일이 있는지 보고, 없으면 subtitlecat.com에서 품번이 같은 자막을 찾습니다">자막 검사</button>
     <button type="button" id="checkStop" disabled>중지</button>
-    <select id="checkFilter" aria-label="보기"><option value="all">빠진 것 전체</option><option value="actress">배우명 없음</option><option value="sizes">쓰리사이즈만 없음</option><option value="alias">대표 이름 아님</option><option value="images">사진 없음</option><option value="subtitles">자막 없음·검사 전</option></select>
+    <select id="checkFilter" aria-label="보기"><option value="all">빠진 것 전체</option><option value="every">정리한 폴더 모두</option><option value="actress">배우명 없음</option><option value="sizes">쓰리사이즈만 없음</option><option value="alias">대표 이름 아님</option><option value="images">사진 없음</option><option value="subtitles">자막 없음·검사 전</option></select>
     <label><input type="checkbox" id="checkNoDeleted" checked>[삭제] 폴더 제외</label>
+    <label title="끄면 다시 조회해도 폴더명의 제목은 그대로 둡니다"><input type="checkbox" id="checkTitle">다시 조회할 때 제목도 새로 번역</label>
   </div>
   <p id="checkPicked"></p>
   <div class="scroll"><table id="checkItems">
@@ -230,9 +236,23 @@ async function api(name, body = {}, signal) {
     }).catch((err) => {
         throw signal?.aborted ? err : new Error('AvDict가 꺼져 있습니다. 바탕화면의 AvDict나 start-web.cmd를 다시 실행한 뒤 해 보세요.');
     });
+    showVersion(res.headers);
     const data = await res.json();
     if (!res.ok) throw Object.assign(new Error(data.error), { login: data.login });
     return data;
+}
+
+// 켜진 AvDict나 이 화면이 옛 버전이면 위에 알린다.
+let version = '';   // 이 화면을 열었을 때 켜져 있던 AvDict의 버전
+function showVersion(headers) {
+    const running = headers.get('X-AvDict-Version');
+    version ||= running;
+    const old = headers.get('X-AvDict-Old');
+    const text = old ? 'AvDict가 새로 고쳐졌는데 옛 버전이 켜져 있습니다. 하던 작업이 끝나면 검은 창을 닫고 바탕화면의 AvDict를 다시 켜세요.'
+        : running !== version ? '이 화면은 옛 버전입니다. 새로고침한 뒤 폴더를 다시 고르세요.' : '';
+    $('notice').hidden = !text;
+    $('notice').firstElementChild.textContent = text;
+    $('reload').hidden = Boolean(old);
 }
 
 function say(text, bad = false) {
@@ -970,6 +990,9 @@ $('choose').onclick = async () => {
         say(err.message, true);
     }
 };
+$('reload').onclick = () => location.reload();
+// 다른 창을 보다가 돌아오면 확인한다. 꺼져 있으면 버튼을 누를 때 알린다.
+window.addEventListener('focus', () => { api('version').catch(() => {}); });
 $('pickAll').onchange = ({ target }) => pick(items, target.checked);
 $('start').onclick = () => {
     if (picked().length) return lookupAll([...new Set(picked().map(i => i.code))], true);

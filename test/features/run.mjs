@@ -10,10 +10,12 @@ import { dialogs } from './dialog.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const OFFLINE = process.argv.includes('--offline');
-const PAGE = 'http://localhost:4310/';
+const PORT = process.env.PORT || 4310;
+const ONLY = process.argv.find(arg => arg.startsWith('--only='))?.slice(7) || '';   // 예: --only=1.
+const PAGE = `http://localhost:${PORT}/`;
 
 if (await fetch(PAGE).then(() => true, () => false)) {
-    console.error('4310번 포트를 쓰는 중입니다. AvDict를 끄고 다시 실행하세요.');
+    console.error(`${PORT}번 포트를 쓰는 중입니다. AvDict를 끄고 다시 실행하세요.`);
     process.exit(1);
 }
 
@@ -25,6 +27,7 @@ const results = [];
 function check(ok, text) { if (!ok) throw new Error(text); }
 const same = (a, b, text = '') => check(JSON.stringify(a) === JSON.stringify(b), `${text} 기대 ${JSON.stringify(b)}, 실제 ${JSON.stringify(a)}`);
 async function test(id, name, work) {
+    if (!id.startsWith(ONLY)) return;
     const start = Date.now();
     let error = '', note = '';
     try { note = await work() ?? ''; } catch (err) { error = err.message; }
@@ -32,6 +35,7 @@ async function test(id, name, work) {
     console.log(`${error ? '실패' : '통과'}  ${id.padEnd(5)}${name} (${((Date.now() - start) / 1000).toFixed(1)}초)${error || note ? `\n        ${error || note}` : ''}`);
 }
 async function site(id, name, work) {
+    if (!id.startsWith(ONLY)) return;
     if (!OFFLINE) return test(id, name, work);
     results.push({ id, skipped: true });
     console.log(`생략  ${id.padEnd(5)}${name}`);
@@ -57,6 +61,7 @@ writeFileSync(join(make('정리한 폴더', 'SSIS-003 완성된 이야기 아오
 make('정리한 폴더', 'SSIS-004');
 
 // ---- 서버 ----
+const ADDED = join(REPO, 'web', 'feature-test-temp.js');   // 코드가 바뀐 상황을 만드는 임시 파일
 let server;
 async function up() {
     let log = '';
@@ -67,7 +72,7 @@ async function up() {
 }
 // 선택 창이 스스로 닫히는지 보려고 하위 프로세스는 남기고 서버만 끈다.
 const down = () => execFileSync('powershell', ['-NoProfile', '-Command',
-    'Get-NetTCPConnection -LocalPort 4310 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }; exit 0']);
+    `Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }; exit 0`]);
 
 // ---- 화면 조작 ----
 const c = await chrome(9339);
@@ -100,6 +105,11 @@ const pick = (...codes) => c.js(`document.querySelectorAll('#rows tr').forEach(r
 const api = (name, body = {}) => c.js(`fetch('/api/${name}',{method:'POST',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify(body))}}).then(r=>r.json())`);
 
 try {
+    if (ONLY && !ONLY.startsWith('1.')) {
+        await up();
+        await c.go(PAGE);
+    }
+
     // ---- 1. 실행 ----
     await test('1.1', '실행하면 서버와 화면이 열린다', async () => {
         await up();
@@ -116,6 +126,35 @@ try {
         await c.click('#choose');
         await says('AvDict가 꺼져 있습니다');
         await up();
+        await read(NEW);
+    });
+
+    const notice = async () => {
+        await sleep(3200);
+        await c.js(`window.dispatchEvent(new Event('focus'))`);
+        await sleep(500);
+        return c.js(`document.getElementById('notice').hidden ? '' : document.getElementById('notice').innerText`);
+    };
+    await test('1.4', '옛 버전이 켜져 있으면 알린다', async () => {
+        await c.go(PAGE);
+        same(await notice(), '', '바뀌기 전');
+        writeFileSync(ADDED, '');
+        const text = await notice();
+        check(text.includes('옛 버전이 켜져 있습니다') && !text.includes('새로고침'), text);
+        await read(NEW);
+    });
+    await test('1.5', '화면이 옛것이면 새로고침하게 한다', async () => {
+        down();
+        await up();
+        const text = await notice();
+        check(text.includes('이 화면은 옛 버전입니다'), text);
+        await c.click('#reload');
+        await sleep(1000);
+        same(await notice(), '', '새로고침 뒤');
+        rmSync(ADDED);
+        down();
+        await up();
+        await c.go(PAGE);
         await read(NEW);
     });
 
@@ -336,6 +375,44 @@ try {
         same((await checks())[0], [FILLED, '사진']);
     });
 
+    await test('9.5', '정보가 다 있는 폴더도 보여준다', async () => {
+        await filter('every');
+        check((await checks()).some(([folder]) => folder.startsWith('SSIS-003')), JSON.stringify(await checks()));
+        same(await c.js(`document.getElementById('checkAgain').disabled`), true, '선택 전 다시 조회 잠김');
+    });
+    const DONE = '[삭제] START-389 AAA 직접 적은 제목 아라카와 소라#新川空(B80(A컵)-W50-H80)';
+    const proposal = () => c.js(`(()=>{const r=[...document.querySelectorAll('#checkRows tr')].find(r=>r.innerText.includes('직접 적은'));return {name:r.querySelector('textarea').value,note:r.cells[4].innerText,path:r.cells[1].innerText}})()`);
+    const again = async () => {
+        await c.click('#checkAgain');
+        await finish();
+        return proposal();
+    };
+    await site('9.6', '이미 작업한 폴더를 다시 조회한다', async () => {
+        make('다시 조회', DONE);
+        await read(join(TEMP, '다시 조회'), '정리한 폴더 1개');
+        await finish();
+        await c.js(`document.getElementById('checkNoDeleted').checked && document.getElementById('checkNoDeleted').click()`);
+        await filter('every');
+        await c.js(`document.querySelector('#checkRows input').click()`);
+        const { name, note } = await again();
+        same(name, DONE.replace('B80(A컵)-W50-H80', 'B87(F컵)-W57-H86'), note);
+        check(note.includes('다시 조회함'), note);
+        return note;
+    });
+    await site('9.7', '제목도 새로 번역한다', async () => {
+        await c.click('#checkTitle');
+        const { name, note } = await again();
+        check(/^\[삭제\] START-389 AAA .*[가-힣].* 아라카와 소라#新川空\(B87\(F컵\)-W57-H86\)$/.test(name) && !name.includes('직접 적은'), `${name} / ${note}`);
+        check(existsSync(join(TEMP, '다시 조회', DONE)), '확인 전에 폴더가 바뀜');
+        await c.click('#checkRename');
+        await finish();
+        check(existsSync(join(TEMP, '다시 조회', name)), await message());
+        return name;
+    });
+    await read(CHECK, '');
+    await finish();
+    await filter('all');
+
     // ---- 6. 되돌리기와 이력 ----
     await test('6.1', '이전 이름으로 되돌린다', async () => {
         await c.click('#openUndo');
@@ -344,7 +421,7 @@ try {
         await c.click('#undoRun');
         await finish();
         check(existsSync(join(CHECK, UNFILLED)), await message());
-        same((await checks())[0][0], UNFILLED, '목록');
+        check((await checks()).some(([folder]) => folder === UNFILLED), '목록이 그대로임');
     });
     await test('6.2', '작업 이력을 남긴다', async () => {
         const text = readFileSync(join(DATA, 'history.csv'), 'utf8');
@@ -399,7 +476,7 @@ try {
 
     // ---- 12. 안전 ----
     const status = (options) => new Promise((resolve) => {
-        const req = get({ port: 4310, timeout: 3000, ...options }, (res) => { res.resume(); resolve(res.statusCode); });
+        const req = get({ port: PORT, timeout: 3000, ...options }, (res) => { res.resume(); resolve(res.statusCode); });
         req.on('error', err => resolve(err.code)).on('timeout', () => req.destroy());
     });
     const post = (path, headers) => fetch(PAGE + path, { method: 'POST', headers, body: '{}' }).then(res => res.status);
@@ -447,6 +524,7 @@ try {
     });
     await test('12.3', '처리하지 못한 화면 오류가 없다', () => same(c.logs, []));
 } finally {
+    rmSync(ADDED, { force: true });
     down();
     dialog.close();
     await c.close();

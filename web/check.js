@@ -1,5 +1,5 @@
 // '정리한 폴더 점검' 탭: 폴더명에 빠진 배우명·쓰리사이즈를 채우고, 사진이 없는 폴더에 사진만 저장한다.
-import { completeName, nameProblem, usage } from '/naming.js';
+import { completeName, nameProblem, peopleIn, refreshName, usage } from '/naming.js';
 import { nameOf } from '/paths.js';
 
 const $ = (id) => document.getElementById(id);
@@ -12,6 +12,7 @@ const canFill = (item) => lacksName(item) && !(isFc2(item) && item.noActress && 
 const canSave = (item) => !item.hasImages && !isFc2(item);
 const FILTERS = {
     all: (item) => lacksName(item) || !item.hasImages,
+    every: () => true,
     actress: (item) => item.noActress,
     sizes: (item) => item.noSizes.length > 0,
     alias: hasAlias,
@@ -42,6 +43,8 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
         $('checkRename').textContent = `이름 ${count}개 변경`;
         $('checkSubtitles').textContent = `자막 검사 (${targets().length})`;
         $('checkSubtitles').disabled = busy || !targets().length;
+        $('checkAgain').textContent = picked().length ? `다시 조회 (${picked().length})` : '다시 조회 (폴더 선택)';
+        $('checkAgain').disabled = busy || !picked().length;
         $('checkFind').disabled = busy || !names;
         $('checkImages').disabled = busy || !images;
         $('checkRename').disabled = busy || !count;
@@ -65,7 +68,10 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
     // 찾은 정보로 새 이름을 만든다. 바뀌는 것이 없으면 칸을 숨긴다.
     function suggest(item, sizes, actress) {
         const name = completeName(currentName(item), sizes, actress, item.aliases);
-        const changed = name !== completeName(currentName(item), {});
+        return propose(item, name, name !== completeName(currentName(item), {}));
+    }
+
+    function propose(item, name, changed) {
         item.field.value = changed ? name : '';
         item.nameBox.hidden = !changed;
         item.apply.disabled = false;
@@ -198,6 +204,56 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
         });
     }
 
+    // 선택한 폴더를 저장된 결과 없이 처음부터 다시 찾는다. 이미 정보가 다 있는 폴더도 한다.
+    async function findAgain() {
+        const list = picked();
+        const withTitle = $('checkTitle').checked;
+        const sized = new Set();   // 같은 배우의 쓰리사이즈는 한 번만 찾는다.
+        let done = 0;
+        let changes = 0;
+        await job(async (each) => {
+            await each(list, async (item, label) => {
+                const { code } = item;
+                say(`${code} 다시 조회 중 (${label}). Chrome에 사람 확인이 뜨면 눌러 주세요.`);
+                Object.assign(item, { message: '', failed: false, done: true });
+                const notes = [];
+                // 하나가 실패해도 나머지는 계속 찾고, 이유를 남긴다.
+                const attempt = (work) => work.catch((err) => { notes.push(err.message); return null; });
+                try {
+                    const result = await api('lookup', { code, again: true });
+                    if (result.status !== 'found') throw new Error(result.message || '품번을 찾을 수 없음');
+                    let actress;
+                    if (!isFc2(item)) {
+                        const found = await attempt(apiWithLogin('actresses', { code, again: true }));
+                        actress = (found ?? result).cast.find(({ ko }) => ko) || await attempt(findActress(code));
+                        if (!actress) notes.push('배우명을 찾지 못함');
+                        if (actress?.guessed) notes.push(`한국어명 '${actress.ko}'은(는) AI가 발음으로 적은 이름이니 확인하세요`);
+                    }
+                    const inName = peopleIn(currentName(item)).map(({ ja }) => ja);
+                    for (const ja of new Set([actress?.ja, ...(inName.length > 1 ? inName : [])].filter(Boolean))) {
+                        if (!sized.has(ja) && await attempt(apiWithLogin('sizes', { ja }))) sized.add(ja);
+                    }
+                    const title = withTitle ? await attempt(api('translate', { code, again: true })) : null;
+                    const people = await api('people');
+                    const main = people.find(({ ja }) => ja === actress?.ja);
+                    const updated = refreshName(currentName(item), code, { titleKo: title?.titleKo, actress: main ? { ...actress, sizes: main.sizes } : actress, people });
+                    notes.push(...updated.notes);
+                    const changed = propose(item, updated.name, updated.name !== currentName(item));
+                    if (inName.length === 1 && actress && actress.ja !== inName[0] && changed) notes.unshift(`배우가 ${inName[0]}에서 ${actress.ja}(으)로 달라짐`);
+                    notes.unshift(changed ? '다시 조회함. 새 이름을 확인하세요' : '다시 조회함. 바뀐 내용 없음');
+                    done++;
+                    if (changed) changes++;
+                } catch (err) {
+                    notes.push(err.message);
+                    item.failed = true;
+                }
+                item.message = notes.join(' / ');
+                draw(item);
+            });
+            say(`폴더 ${list.length}개 중 ${done}개를 다시 조회했고, ${changes}개는 이름이 달라졌습니다.${changes ? ' 새 이름을 확인한 뒤 변경하세요.' : ''}`, done < list.length);
+        });
+    }
+
     async function rename() {
         const list = ready();
         let done = 0;
@@ -252,6 +308,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
     }
 
     $('checkFind').onclick = find;
+    $('checkAgain').onclick = findAgain;
     $('checkRename').onclick = rename;
     $('checkImages').onclick = saveImages;
     $('checkSubtitles').onclick = async () => {
