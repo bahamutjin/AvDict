@@ -21,5 +21,8 @@ except SystemExit:
 # 실패하면 원문이 돌아온다. 거절 문구도 제목으로 저장하지 않는다.
 if not re.search("[가-힣]", ko) or re.match("[\"']?(번역 ?불가|죄송)", ko):
     sys.exit("번역 결과를 받지 못했습니다.")
-common.update_json(common.TRANSLATION_CACHE_FILE, lambda cache: cache.__setitem__(title, ko))
+with common.file_lock(common.TRANSLATION_CACHE_FILE):
+    cache = common.load_json(common.TRANSLATION_CACHE_FILE)
+    cache[title] = ko
+    common.save_json(common.TRANSLATION_CACHE_FILE, cache)
 print(json.dumps({"ko": ko}, ensure_ascii=False))

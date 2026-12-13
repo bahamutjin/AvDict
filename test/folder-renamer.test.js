@@ -1,8 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { fileURLToPath } from 'url';
 import { createFolderRenamer } from '../web/folder-renamer.js';
+
+const REAL = fileURLToPath(new URL('../../folder-renamer', import.meta.url));
 
 describe('folder-renamer', () => {
     let dir;
@@ -45,4 +48,24 @@ describe('folder-renamer', () => {
         await expect(createFolderRenamer(dir).add('新川空', '아라카와 소라')).rejects.toThrow(/추가 실패: RuntimeError: broken/);
         expect(existsSync(join(dir, 'actress_sizes.csv'))).toBe(false);
     });
+
+    // web의 Python 스크립트는 folder-renamer의 함수를 쓰므로, 그쪽이 바뀌어 깨지는 것을 실제 코드의 복사본으로 확인한다.
+    it.skipIf(!existsSync(join(REAL, 'venv/bin/python')))('실제 folder-renamer 코드로 번역·배우·대표 이름을 저장한다', async () => {
+        for (const file of readdirSync(REAL).filter(name => name.endsWith('.py') || name === 'sites.txt')) copyFileSync(join(REAL, file), join(dir, file));
+        symlinkSync(join(REAL, 'venv'), join(dir, 'venv'));
+        const shared = createFolderRenamer(dir);
+
+        await shared.translate('原題1', '번역 제목1');
+        await shared.translate('原題2', '번역 제목2');
+        expect([shared.translated('原題1'), shared.translated('原題2')]).toEqual(['번역 제목1', '번역 제목2']);
+
+        await shared.add('新名', '새 이름');
+        await shared.add('旧名', '옛 이름');
+        await shared.link('旧名', '新名');
+        expect(shared.people().旧名).toEqual({ ko: '새 이름', sizes: '', main: '新名', from: '옛 이름' });
+
+        writeFileSync(join(dir, 'size_lookups.json'), JSON.stringify({ 新名: { sites: { 'a.com': 'B80(C컵)-W55-H80' } } }));
+        await shared.chooseSize('新名', '새 이름', 'a.com');
+        expect(shared.people().旧名.sizes).toBe('B80(C컵)-W55-H80');
+    }, 60000);
 });
