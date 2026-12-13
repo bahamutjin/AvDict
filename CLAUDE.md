@@ -1,0 +1,31 @@
+# CLAUDE.md
+
+## Project Overview
+
+품번으로 작품 정보를 조회하는 CLI(`index.js`, `lib/`)와, 폴더를 정리하는 로컬 웹 UI(`web/`)입니다.
+웹 UI는 조회, 배우명·쓰리사이즈 찾기, 제목 번역, 폴더명 변경, 이미지 저장을 합니다.
+
+**Tech Stack**: Node.js ESM(프레임워크·빌드 없음), Vitest, Python(folder-renamer 연동), macOS Chrome(AppleScript)
+
+## Session Start Protocol
+
+시작할 때 자동으로 읽는 문서:
+
+- @.claude/COMMON_MISTAKES.md
+- @.claude/QUICK_START.md
+- @.claude/ARCHITECTURE_MAP.md
+
+필요할 때만 읽는 문서: `docs/INDEX.md`, `docs/learnings/`, `README_kr.md`(기능 설명 전체)
+
+자동으로 읽지 않는 곳: `.claude/completions/`, `.claude/sessions/`, `docs/archive/`.
+작업 완료 문서는 사용자가 요청할 때만 `.claude/completions/YYYY-MM-DD-작업명.md`에 만듭니다.
+
+## Rules
+
+- 웹 UI에 추가하는 기능은 조회 탭과 **정리한 폴더 점검** 탭이 함께 쓰는 공통 함수로 만듭니다. 탭 코드에는 화면 표시만 둡니다.
+- 사용자에게 보이는 기능이 바뀌면 `README_kr.md`도 고칩니다.
+
+---
+
+**Last Updated**: 2026-12-13
+**Optimized with**: [Claude Token Optimizer](https://github.com/nadimtuhin/claude-token-optimizer)

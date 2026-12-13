@@ -1,0 +1,26 @@
+# Architecture Map
+
+```
+index.js             CLI (jav)
+lib/                 사이트 조회(fetcher), 캐시, Chrome 읽기, 주연 배우 선별(actress)
+web/server.js        로컬 서버와 /api/*
+web/index.html       조회 탭과 두 탭의 공통 화면 함수(api, apiWithLogin, job)
+web/check.js         정리한 폴더 점검 탭
+web/naming.js        폴더명 규칙(서버와 페이지가 함께 사용)
+web/actresses.js     배우 찾기와 저장
+web/folder-renamer.js, web/*.py   folder-renamer 연동
+web/agy.js, web/grok.js           제목 번역
+web/scan.js, rename.js, screenshots.js, history.js   폴더 읽기, 이름 변경, 이미지, 이력
+test/                Vitest
+```
+
+## Data
+
+- 배우 자료: `../folder-renamer/actress_sizes.csv` 하나를 두 프로젝트가 함께 씁니다. 키는 일본어명, `main`은 대표 이름입니다.
+- 번역: `../folder-renamer/translation_cache.json`
+- git에 올리지 않는 파일: `actress_names.json`(품번별 배우), `history.csv`(이력), `.env`
+
+## Flows
+
+- 배우 찾기: folder-renamer 자료 → avdbs → av-wiki → (점검 탭만) JAVDB·JavLibrary → agy 한국어 표기
+- 번역: agy → folder-renamer의 Gemini API → Grok
