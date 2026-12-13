@@ -21,6 +21,7 @@ import { geminiKey, translateWithGemini } from './gemini.js';
 import { agyCli, koreanNameWithAgy, shortenWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
+import { parseWords, toTranslate } from './uncensor.js';
 import { updateWorks, worksIn } from './works.js';
 import { createBridge } from './bridge.js';
 import { chooseFolder, prepareChooser } from './windows.js';
@@ -42,6 +43,7 @@ const subtitleStore = createSubtitleStore(join(DATA, 'subtitles.json'));
 const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS, '배우 정보': join(DATA, 'actress_sizes.csv') });
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
+const CENSORED_WORDS = new URL('./censored_words.txt', import.meta.url);
 const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
 
 function run(file, args) {
@@ -221,22 +223,27 @@ function titleOf(data) {
 const canTranslate = () => Boolean(agyCli() || geminiKey(ENV_FILE) || grokCli() || grokKey(ENV_FILE));
 
 // Gemini AI Pro(agy) → Gemini API → Grok 순서로 번역한다. 번역한 곳의 이름을 돌려준다.
+// 사이트가 ●로 가린 단어는 원래 단어로 바꿔 보낸다. AI가 거절하면 가린 제목 그대로 다시 부탁한다.
 async function translateAndSave(title) {
+    const restored = toTranslate(title, parseWords(await readFile(CENSORED_WORDS, 'utf-8')));
     const agy = agyCli();
     const grok = grokCli();
     const key = grokKey(ENV_FILE);
     const gemini = geminiKey(ENV_FILE);
     const ways = [
-        agy && ['Gemini AI Pro', () => translateWithAgy(title, agy)],
-        gemini && ['Gemini API', () => translateWithGemini(title, gemini)],
+        agy && ['Gemini AI Pro', (text) => translateWithAgy(text, agy)],
+        gemini && ['Gemini API', (text) => translateWithGemini(text, gemini)],
         // 로그인한 Grok CLI, 없으면 xAI API 키를 쓴다.
-        (grok || key) && ['Grok', () => (grok ? translateWithCli(title, grok) : translateWithGrok(title, key))],
+        (grok || key) && ['Grok', (text) => (grok ? translateWithCli(text, grok) : translateWithGrok(text, key))],
     ].filter(Boolean);
     if (!ways.length) throw new Error('번역할 프로그램이 없습니다. agy나 Grok에 로그인하거나 .env에 GEMINI_API_KEY를 넣으세요.');
     const errors = [];
     for (const [name, translate] of ways) {
         try {
-            store.saveTranslation(title, await translate());
+            store.saveTranslation(title, await translate(restored).catch((err) => {
+                if (restored === title) throw err;
+                return translate(title);
+            }));
             return name;
         } catch (err) {
             errors.push(err.message);
