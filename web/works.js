@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { basename } from 'path';
 import { parseCsv, renamedFrom, toCsv, toRows } from './history.js';
+import { peopleIn } from './naming.js';
 import { isKorean, titleBody } from './titles.js';
 
 const REQUIRED = ['품번', '한국어 제목', '일본어 제목'];
@@ -23,21 +24,30 @@ export function titleInFolder(folder, code, names) {
     return /[가-힣]/.test(title) ? title : '';
 }
 
-// 이력의 작품을 품번별로 모은다: [{ 품번, 한국어 제목, 일본어 제목, 배우, 발매일, oldCasts: 이력에 있던 이전 배우 }]. 처음 나온 순서.
-// people: { 일본어명: { ko, from } }, translated(일본어 제목): 저장된 번역
+// 정리한 폴더명에 적힌 배우를 이력의 배우 칸과 같은 형식으로 적는다. 다른 이름이면 대표 이름을 쓴다.
+const castInFolder = (folder, people) => [...new Set(peopleIn(folder.normalize('NFC')).map(({ ja }) => {
+    const { ko, main = ja } = people[ja] ?? {};
+    return ko ? `${ko}(${main})` : main;
+}))].join(', ');
+
+// 이력의 작품을 품번별로 모은다: [{ 품번, 한국어 제목, 일본어 제목, 배우, 발매일, oldCasts: 이력과 폴더명에 있던 이전 배우 }]. 처음 나온 순서.
+// 점검 탭의 기록처럼 이력에 배우가 없으면 폴더명에 적힌 배우를 쓴다.
+// people: { 일본어명: { ko, from, main } }, translated(일본어 제목): 저장된 번역
 export function worksIn(rows, people, translated) {
     const names = Object.entries(people).flatMap(([ja, { ko, from }]) => [ja, ko, from]);
     const works = new Map();
     for (const row of rows) {
         if (!row.품번) continue;
-        if (!works.has(row.품번)) works.set(row.품번, { title: '', date: '', casts: [], folders: new Set() });
+        if (!works.has(row.품번)) works.set(row.품번, { title: '', date: '', casts: [], inFolders: [], folders: new Set() });
         const work = works.get(row.품번);
         work.title = row.제목 || work.title;
         work.date = row.발매일 || work.date;
         if (row.배우) work.casts.push(row.배우);
+        const inFolder = castInFolder(basename(row.폴더), people);
+        if (inFolder) work.inFolders.push(inFolder);
         for (const path of [row.폴더, renamedFrom(row)]) if (path) work.folders.add(basename(path));
     }
-    return [...works].map(([code, { title, date, casts, folders }]) => {
+    return [...works].map(([code, { title, date, casts, inFolders, folders }]) => {
         const body = title && titleBody({ id: code, title, actresses: Object.keys(people) });
         // 이름을 바꾸며 제목이 잘렸을 수 있어 가장 긴 것을 쓴다.
         const inFolder = () => [...folders].map(folder => titleInFolder(folder, code, names)).sort((a, b) => b.length - a.length)[0];
@@ -45,9 +55,9 @@ export function worksIn(rows, people, translated) {
             품번: code,
             '한국어 제목': (isKorean(body) ? body : translated(body)) || inFolder() || '',
             '일본어 제목': isKorean(body) ? '' : body,
-            배우: casts.at(-1) ?? '',
+            배우: (casts.length ? casts : inFolders).at(-1) ?? '',
             발매일: date,
-            oldCasts: casts.slice(0, -1),
+            oldCasts: casts.length ? [...inFolders, ...casts.slice(0, -1)] : inFolders.slice(0, -1),
         };
     }).filter(work => work['한국어 제목'] || work['일본어 제목']);
 }
@@ -62,7 +72,7 @@ function sizesOf(cast, people) {
 }
 
 // 작품 파일에 새 품번과 빈칸만 채운다. 이미 적힌 값, 직접 추가한 줄과 열은 그대로 둔다.
-// 배우는 조회한 뒤에 한국어명이 붙거나 바로잡히므로, 이력에 있던 이전 값이면 새 값으로 바꾼다.
+// 배우는 조회한 뒤에 한국어명이 붙거나 바로잡히므로, 이력이나 폴더명에 있던 이전 값이면 새 값으로 바꾼다.
 // 쓰리사이즈는 배우 자료(people)가 원본이므로 항상 그 값에 맞춘다.
 // 읽고 쓰는 사이에 다른 저장이 끼어들지 않도록 동기 함수로 처리한다.
 export function updateWorks(file, works, people) {

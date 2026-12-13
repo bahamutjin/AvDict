@@ -33,6 +33,19 @@ describe('worksIn', () => {
     });
 });
 
+describe('worksIn의 배우', () => {
+    const people = { 葵: { ko: '아오이' }, 蒼: { ko: '아오이', main: '葵', from: '소라' } };
+    const row = (폴더, 배우 = '') => ({ 작업: '이미지 저장', 결과: '완료', 메모: '', 품번: 'AB-001', 폴더, 제목: 'AB-001 題', 배우 });
+    const cast = (...rows) => worksIn(rows, people, () => '').map(({ 배우, oldCasts }) => [배우, oldCasts])[0];
+
+    it('이력에 없으면 폴더명에서 읽고, 있으면 이력을 쓴다', () => {
+        expect(cast(row('/a/AB-001 제목 소라#蒼(B88(E컵)-W60-H84) 혼다 미사키#本田岬'.normalize('NFD')))).toEqual(['아오이(葵), 本田岬', []]);
+        expect(cast(row('/a/AB-001 제목 #021'))).toEqual(['', []]);
+        expect(cast(row('/a/AB-001 제목#本田岬'), row('/a/AB-001 제목 아오이#葵'))).toEqual(['아오이(葵)', ['本田岬']]);
+        expect(cast(row('/a/AB-001', '本田岬'), row('/a/AB-001 제목 아오이#葵'))).toEqual(['本田岬', ['아오이(葵)']]);
+    });
+});
+
 describe('updateWorks', () => {
     let dir;
     let file;
