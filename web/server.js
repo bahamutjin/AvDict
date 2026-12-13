@@ -1,6 +1,6 @@
 import { createServer } from 'http';
 import { execFile } from 'child_process';
-import { readFile, stat } from 'fs/promises';
+import { readFile, readdir, stat } from 'fs/promises';
 import { basename, isAbsolute, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { hasImages, scanFolders, subtitleFiles } from './scan.js';
@@ -8,7 +8,7 @@ import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
 import { findSubtitles, searchUrl } from './subtitlecat.js';
 import { waitForLogin } from './login.js';
-import { addHistory, movePath, readHistory, savedImages, undoableRenames } from './history.js';
+import { addHistory, movedOutside, movePath, readHistory, replacePaths, savedImages, undoableRenames } from './history.js';
 import { fits, fullName, nameProblem, parsePhrases, peopleIn, skipReason, titleRoom } from './naming.js';
 import { renameFolder } from './rename.js';
 import { createActresses } from './actresses.js';
@@ -60,11 +60,13 @@ const scan = (path) => readFolders(path, async () => {
     const { items, ...rest } = await scanFolders(path);
     const phrases = parsePhrases(await readFile(IGNORE_PHRASES, 'utf-8'));
     lastScan = { id: ++scanCount, root: rest.root, items };
+    const historyNote = await syncHistory(items);
     // 같은 폴더에 마지막으로 이미지를 저장한 기록을 함께 보여준다.
     const saved = savedImages(await readHistory(HISTORY));
     return {
         ...rest,
         id: lastScan.id,
+        historyNote,
         items: items.map(({ folder, code, path }) => ({
             folder, code, last: saved.get(path.normalize('NFC')), skip: skipReason(basename(folder), phrases),
         })),
@@ -82,6 +84,7 @@ function missingIn(name, sizes, aliases) {
 // 이미 정리한 폴더(배우나 한글 제목이 있는 폴더)에서 빠진 정보를 찾는다.
 const check = (path) => readFolders(path, async () => {
     const { items, root, unreadable } = await scanFolders(path);
+    const historyNote = await syncHistory(items);
     const phrases = parsePhrases(await readFile(IGNORE_PHRASES, 'utf-8'));
     const worked = items.filter(({ path }) => peopleIn(basename(path)).length || skipReason(basename(path), phrases));
     checkScan = { id: ++scanCount, root, items: worked };
@@ -96,8 +99,30 @@ const check = (path) => readFolders(path, async () => {
             known: missing.noActress ? actresses.knownActress(code, basename(path).normalize('NFC').trim()) : null,
         });
     }
-    return { id: checkScan.id, root, items: result, others: items.length - worked.length, unreadable };
+    return { id: checkScan.id, root, historyNote, items: result, others: items.length - worked.length, unreadable };
 });
+
+// 폴더가 없을 때만 true. 공유 폴더 연결이 끊겨 안 보이는 것은 없는 것으로 보지 않는다.
+async function isGone(path) {
+    const missing = await stat(path).then(() => false, err => err.code === 'ENOENT');
+    const volume = path.match(/^\/Volumes\/[^/]+/)?.[0];
+    return missing && (!volume || (await readdir(volume).catch(() => [])).length > 0);
+}
+
+// 앱 밖에서 폴더명이 바뀌었으면 이력의 폴더명을 불러온 이름으로 덮어쓴다. 두 탭이 함께 쓰고, 화면에 보여줄 문구를 돌려준다.
+async function syncHistory(items) {
+    try {
+        const found = items.map(({ code, path }) => ({ code, path: path.normalize('NFC') }));
+        const moves = await movedOutside(await readHistory(HISTORY), found, isGone);
+        if (!moves.length) return '';
+        replacePaths(HISTORY, moves);
+        const codes = [...new Set(moves.map(([, path]) => found.find(item => item.path === path).code))];
+        return ` 폴더명이 바뀐 ${codes.length}개는 작업 이력도 지금 이름으로 고쳤습니다(${codes.slice(0, 5).join(', ')}${codes.length > 5 ? ' 등' : ''}).`;
+    } catch (err) {
+        console.error(`이력의 폴더명 수정 실패: ${err.message}`);
+        return ` 작업 이력의 폴더명을 고치지 못했습니다(${err.message}).`;
+    }
+}
 
 async function readFolders(path, read) {
     if (!path || !isAbsolute(path)) throw new Error('폴더의 전체 경로를 입력하세요.');

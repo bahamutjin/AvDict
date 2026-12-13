@@ -617,7 +617,8 @@ async function scan(path) {
         $('skippedBox').firstElementChild.textContent = `품번이 없어서 제외한 폴더 ${result.skipped.length}개`;
         $('result').hidden = false;
         const denied = result.unreadable.length ? ` 읽지 못한 폴더 ${result.unreadable.length}개.` : '';
-        say((items.length ? `품번 폴더 ${items.length}개를 찾았습니다.` : '선택한 폴더와 하위 폴더에 품번이 없습니다.') + denied);
+        say((items.length ? `품번 폴더 ${items.length}개를 찾았습니다.` : '선택한 폴더와 하위 폴더에 품번이 없습니다.') + denied + result.historyNote);
+        if (result.historyNote) loadHistory();
     } catch (err) {
         say(err.message, true);
     }

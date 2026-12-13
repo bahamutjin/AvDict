@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'fs';
+import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { addHistory, readHistory } from '../web/history.js';
+import { addHistory, movedOutside, readHistory, replacePaths, savedImages, undoableRenames } from '../web/history.js';
 
 describe('history', () => {
     let dir;
@@ -41,5 +41,42 @@ describe('history', () => {
         appendFileSync(file, '2026-01-01 00:00:00,조회,,B-2');
         await addHistory(file, [{ 품번: 'C-3' }]);
         expect((await readHistory(file)).map(r => r.품번)).toEqual(['A-1', 'B-2', 'C-3']);
+    });
+
+    describe('앱 밖에서 바뀐 폴더명', () => {
+        const saved = (폴더, 품번 = 'A-01') => ({ 작업: '이미지 저장', 폴더, 품번, 결과: '완료' });
+        const renamed = (before, 폴더, 품번 = 'A-01') => ({ 작업: '폴더명 변경', 폴더, 품번, 결과: '완료', 메모: `이전 경로: ${before}` });
+        const now = (...paths) => paths.map(path => ({ code: 'A-01', path }));
+        const gone = async () => true;
+        const find = async (items, isGone, ...entries) => {
+            await addHistory(file, entries);
+            return movedOutside(await readHistory(file), items, isGone);
+        };
+
+        it('이력의 경로를 지금 이름으로 덮어쓰고 원본을 백업한다', async () => {
+            const moves = await find(now('/v/A-01 다 $&'), gone, saved('/v/A-01'), renamed('/v/A-01', '/v/A-01 나'), saved('/v/B-02', 'B-02'), saved('/v/A-01 나/C-03', 'C-03'));
+            expect(moves).toEqual([['/v/A-01 나', '/v/A-01 다 $&']]);
+            const before = readFileSync(file, 'utf-8');
+            replacePaths(file, moves);
+            const rows = await readHistory(file);
+            expect([...savedImages(rows).keys()].sort()).toEqual(['/v/A-01 다 $&', '/v/A-01 다 $&/C-03', '/v/B-02']);
+            expect(undoableRenames(rows)).toMatchObject([{ path: '/v/A-01 다 $&', name: 'A-01' }]);
+            expect(rows[0].일시).toMatch(/^\d{4}-/);
+            const backup = readdirSync(dir).filter(name => /^history\.backup-\d{14}\.csv$/.test(name));
+            expect(backup).toHaveLength(1);
+            expect(readFileSync(join(dir, backup[0]), 'utf-8')).toBe(before);
+            expect(await movedOutside(rows, now('/v/A-01 다 $&'), gone)).toEqual([]);
+        });
+
+        it('원래 이름으로 직접 되돌렸으면 되돌릴 것이 없다', async () => {
+            replacePaths(file, await find(now('/v/A-01'), gone, renamed('/v/A-01', '/v/A-01 나')));
+            expect(undoableRenames(await readHistory(file))).toEqual([]);
+        });
+
+        it('다른 폴더일 수 있으면 바꾸지 않는다', async () => {
+            expect(await find(now('/v/A-01 다'), async () => false, saved('/v/A-01'))).toEqual([]);   // 옛 폴더가 남아 있음
+            expect(await movedOutside(await readHistory(file), now('/v/A-01 다', '/v/A-01 라'), gone)).toEqual([]);   // 같은 품번이 둘
+            expect(await find(now('/v/A-01 다'), gone, saved('/v/A-01 다'), saved('/v/A-01'))).toEqual([]);   // 함께 있던 폴더
+        });
     });
 });

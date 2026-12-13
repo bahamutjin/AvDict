@@ -1,3 +1,4 @@
+import { copyFileSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { appendFile, readFile } from 'fs/promises';
 import { basename } from 'path';
 
@@ -30,11 +31,13 @@ export function parseCsv(text) {
     return rows;
 }
 
-// 매번 파일을 읽으므로 서버를 다시 켜거나 파일을 직접 고쳐도 그대로 반영된다. 오래된 순서.
-export async function readHistory(file) {
-    const [header = [], ...rows] = parseCsv(await readText(file));
+function toRows(text) {
+    const [header = [], ...rows] = parseCsv(text.replace(/^\uFEFF/, ''));
     return rows.map(row => Object.fromEntries(header.map((name, i) => [name, row[i] ?? ''])));
 }
+
+// 매번 파일을 읽으므로 서버를 다시 켜거나 파일을 직접 고쳐도 그대로 반영된다. 오래된 순서.
+export const readHistory = async (file) => toRows(await readText(file));
 
 export async function addHistory(file, entries) {
     if (!entries.length) return;
@@ -66,13 +69,61 @@ export function undoableRenames(rows) {
     const renames = [];
     for (const [id, row] of rows.entries()) {
         const before = renamedFrom(row);
-        if (!before) continue;
+        if (!before || basename(before) === basename(row.폴더)) continue;   // 덮어쓴 이력에서는 앞뒤 이름이 같을 수 있다.
         const undone = row.작업 === '폴더명 되돌리기' ? renames.findLastIndex(({ path }) => path === before) : -1;
         if (undone >= 0) renames.splice(undone, 1);
         for (const item of renames) item.path = movePath(item.path, before, row.폴더);
         if (row.작업 === '폴더명 변경') renames.push({ id, row, path: row.폴더, name: basename(before) });
     }
     return [...new Map(renames.map(item => [item.path, item])).values()].sort((a, b) => b.id - a.id);
+}
+
+// 앱 밖에서 이름을 바꾸거나 옮긴 폴더를 품번으로 찾는다: [[이력의 경로, 지금 경로]]
+// items: 지금 불러온 폴더 [{ code, path }], isGone(경로): 그 폴더가 정말 없는지
+export async function movedOutside(rows, items, isGone) {
+    // 기록마다 그 폴더의 마지막 경로. 앱에서 바꾼 이름은 이력으로 따라간다.
+    const paths = [];
+    for (const row of rows) {
+        const before = renamedFrom(row);
+        if (before) paths.forEach((path, i) => { paths[i] = movePath(path, before, row.폴더); });
+        paths.push(row.폴더);
+    }
+    const used = {};   // { 품번: Map(경로 → [처음, 마지막 기록 번호]) }
+    for (const [i, { 품번 }] of rows.entries()) {
+        if (!품번 || !paths[i]) continue;
+        const spans = (used[품번] ??= new Map());
+        spans.set(paths[i], [spans.get(paths[i])?.[0] ?? i, i]);
+    }
+
+    const moves = [];
+    for (const { code, path } of items) {
+        const old = [...(used[code]?.keys() || [])].filter(p => p !== path);
+        // 같은 품번 폴더가 여러 개면 어느 것인지 알 수 없다.
+        if (!old.length || items.filter(item => item.code === code).length > 1) continue;
+        // 기록된 시기가 겹치면 함께 있던 서로 다른 폴더다.
+        const spans = [...used[code].values()].sort((a, b) => a[0] - b[0]);
+        if (spans.some(([first], i) => i > 0 && first < spans[i - 1][1])) continue;
+        if ((await Promise.all(old.map(isGone))).every(Boolean)) moves.push(...old.map(p => [p, path]));
+    }
+    return moves;
+}
+
+// 이력에 적힌 폴더 경로를 바꾼다. 원래 파일은 옆에 백업한다.
+// 읽고 쓰는 사이에 다른 기록이 추가되지 않도록 동기 함수로 처리한다.
+export function replacePaths(file, moves) {
+    const rows = toRows(readFileSync(file, 'utf-8'));
+    const ordered = [...moves].sort((a, b) => b[0].length - a[0].length);   // 하위 폴더 먼저
+    const change = (path) => ordered.reduce((now, [before, after]) => movePath(now, before, after), path);
+    for (const row of rows) {
+        if (renamedFrom(row)) row.메모 = row.메모.replace(/^이전 경로: ([^\r\n]*)/, (_, path) => `이전 경로: ${change(path)}`);
+        row.폴더 = change(row.폴더);
+    }
+    const stamp = new Date().toLocaleString('sv-SE').replace(/\D/g, '');
+    copyFileSync(file, file.replace(/(\.\w+)?$/, `.backup-${stamp}$1`));
+    const header = Object.keys(rows[0]);
+    const lines = [header, ...rows.map(row => header.map(name => row[name]))].map(row => row.map(encode).join(','));
+    writeFileSync(`${file}.tmp`, `\uFEFF${lines.join('\r\n')}\r\n`, 'utf-8');
+    renameSync(`${file}.tmp`, file);
 }
 
 export const movePath = (path, before, after) =>
