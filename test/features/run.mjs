@@ -265,6 +265,15 @@ try {
         state = await choice();
         check(state.off && state.note.includes('시작해야'), JSON.stringify(state));
     });
+    await site('5.6', '폴더 이름을 255자까지 쓴다', async () => {
+        await type('START-389 '.padEnd(255, '가'));
+        let state = await choice();
+        check(!state.off, JSON.stringify(state));
+        check(state.note.includes('경로가 길어'), `5.7 안내 없음: ${state.note}`);
+        await type('START-389 '.padEnd(256, '가'));
+        state = await choice();
+        check(state.off && state.note.includes('255자'), JSON.stringify(state));
+    });
     await site('5.4', '같은 이름이 있으면 바꾸지 않는다', async () => {
         make('새 폴더 🎬', 'START-389 겹치는 이름');
         await type('START-389 겹치는 이름');

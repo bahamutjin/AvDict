@@ -20,7 +20,7 @@ describe('skipReason', () => {
         ['DDH-076 무료 시청', ''],
         ['DDH-076 무료 시청하는 누나', '한글 제목 있음'],
         ['ABW-241 働く痴女系お姉さん vol.18', ''],
-        [`ABW-241 ${'긴 제목 '.repeat(40)}`, ''],
+        [`ABW-241 ${'긴 제목 '.repeat(40)}`, '한글 제목 있음'],
         [`ABW-241 AAA ${'긴 제목 '.repeat(40)}`, '평가 있음'],
         ['START-389 아라카와 소라#新川空(B87(F컵)-W57-H86)', ''],
     ])('%s → %s', (folder, reason) => expect(skipReason(folder, phrases)).toBe(reason));
@@ -43,11 +43,13 @@ describe('newName', () => {
         expect(newName('START-389', '', undefined)).toBe('');
     });
 
-    const isSafe = (name) => name.length <= 250 && Buffer.byteLength(name.normalize('NFD')) <= 500;
+    const isSafe = (name) => name.length <= 255;
 
     it('제한 안에서는 제목을 줄이지 않는다', () => {
-        const title = '긴 제목 '.repeat(15).trim();
-        expect(newName('START-389', title, actress)).toContain(title);
+        const title = '가'.repeat(titleRoom('START-389', actress));
+        const name = newName('START-389', title, actress);
+        expect(name).toContain(title);
+        expect(name).toHaveLength(255);
     });
 
     it.each(['아주긴제목', '각', 'a', 'が'])('제한을 넘으면 제목만 줄인다: %s', (unit) => {
@@ -68,7 +70,7 @@ describe('newName', () => {
         expect(newName('START-389', '여행...', undefined)).toBe('START-389 여행');
         expect(newName('START-389', '여행 / 바다', undefined)).toBe('START-389 여행 바다');
         expect(nameProblem('START-389', 'START-389 여행')).toBe('');
-        for (const name of [undefined, 'START-389', '../START-389 여행', 'START-389 ../../여행', 'START-389 여행.', 'START-389 여행?', `START-389 ${'가'.repeat(200)}`]) {
+        for (const name of [undefined, 'START-389', '../START-389 여행', 'START-389 ../../여행', 'START-389 여행.', 'START-389 여행?', `START-389 ${'가'.repeat(246)}`]) {
             expect(nameProblem('START-389', name)).not.toBe('');
         }
     });
@@ -120,7 +122,7 @@ describe('정리한 폴더명', () => {
     });
 
     it('길면 앞의 평가와 배우 정보를 지키고 제목 끝만 줄인다', () => {
-        for (const name of [`SSIS-1 AAAAA ${'긴 제목 '.repeat(40)}`, `SSIS-1 AAAAA ${'긴 제목 '.repeat(40)}아라카와 소라#新川空`]) {
+        for (const name of [`SSIS-1 AAAAA ${'긴 제목 '.repeat(50)}`, `SSIS-1 AAAAA ${'긴 제목 '.repeat(50)}아라카와 소라#新川空`]) {
             const result = completeName(name, sizes, actress);
             expect(fits(result)).toBe(true);
             expect(result).toMatch(/^SSIS-1 AAAAA 긴 제목 .* 아라카와 소라#新川空\(B87\(F컵\)-W57-H86\)$/);
