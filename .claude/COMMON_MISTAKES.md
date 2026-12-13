@@ -1,9 +1,9 @@
 # Common Mistakes
 
-### 1. folder-renamer의 함수를 안 쓰는 줄 알고 지움
+### 1. 쓰리사이즈 해석이나 배우 저장 규칙을 원본과 다르게 고침
 
-`web/*.py`가 folder-renamer의 `common.py`, `rename_preview.py`, `web_runner.py`, `lookup_actress_size.py`를 import합니다.
-**확인**: folder-renamer를 고치기 전에 AvDict `web/*.py`도 검색하고, 고친 뒤 두 프로젝트의 테스트를 모두 실행합니다.
+`web/sizes.js`와 `web/people.js`는 folder-renamer(Python)에서 옮긴 것이고, 원본과 결과가 같은지 비교해 맞췄습니다.
+**확인**: 정규식이나 고르는 순서를 바꾸면 `test/sizes.test.js`, `test/people.test.js`를 실행하고, 실제 사이트 페이지로도 확인합니다.
 
 ### 2. 품번이 같으면 같은 작품이라고 봄
 
@@ -12,7 +12,7 @@
 
 ### 3. 시험하다가 실제 자료를 바꿈
 
-`/api/*`는 `history.csv`, `actress_names.json`, folder-renamer의 `actress_sizes.csv`와 `translation_cache.json`에 저장합니다.
+`/api/*`는 `data/`의 `history.csv`, `actress_names.json`, `actress_sizes.csv`, `translation_cache.json` 등에 저장합니다.
 **확인**: `.claude/QUICK_START.md`의 시험 서버로 복사본을 씁니다.
 
 ### 4. 폴더 이름의 한글 비교와 길이

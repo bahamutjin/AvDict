@@ -17,8 +17,8 @@ function readJson(file) {
 const sameWork = (a, b) => Boolean((a.releaseDate && a.releaseDate === b.releaseDate)
     || (titleBody(a) && titleBody(a) === titleBody(b)));
 
-// shared: folder-renamer와 함께 쓰는 배우 자료(actress_sizes.csv). 새로 찾은 배우를 추가한다.
-// ownFile: 품번으로 찾은 배우 { codes: { 품번: [일본어명] }, wiki: [av-wiki에서 찾은 품번], names: folder-renamer가 없을 때의 { 일본어명: 한국어명 } }
+// shared: 배우 자료(web/people.js). 새로 찾은 배우를 추가한다.
+// ownFile: 품번으로 찾은 배우 { codes: { 품번: [일본어명] }, wiki: [av-wiki에서 찾은 품번], names: 예전에 배우 자료 없이 저장한 { 일본어명: 한국어명 } }
 export function createActresses(ownFile, shared) {
     const load = () => ({ names: {}, codes: {}, wiki: [], ...readJson(ownFile) });
 
@@ -28,7 +28,7 @@ export function createActresses(ownFile, shared) {
         const known = shared.people();
         const sizeResults = shared.sizeResults();
         let names = own.codes[code] || leadActresses(data || {});
-        // 사이트의 배우명이 없거나 모르는 이름뿐이면 folder-renamer에 품번으로 남은 배우를 쓴다.
+        // 사이트의 배우명이 없거나 모르는 이름뿐이면 배우 자료에 품번으로 남은 배우를 쓴다.
         if (!own.codes[code] && (data?.source === 'NJAV' || !names.some(ja => known[ja]?.ko || own.names[ja]))) {
             names = shared.codes()[code] || names;
         }
@@ -57,7 +57,7 @@ export function createActresses(ownFile, shared) {
         writeFileSync(ownFile, JSON.stringify(own, null, 2), 'utf-8');
     }
 
-    // 배우 정보는 folder-renamer의 CSV 하나로 관리한다. folder-renamer가 없을 때만 ownFile에 이름을 남긴다.
+    // 배우 정보는 actress_sizes.csv 하나로 관리한다. 거기에 없을 때만 ownFile에 이름을 남긴다.
     async function register(ja, ko) {
         await shared.add(ja, ko);
         if (!shared.people()[ja]) save((own) => { own.names[ja] = ko; });

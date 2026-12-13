@@ -10,3 +10,4 @@ coverage/
 /history.backup-*.csv
 /.env
 /actress_names.json
+/data/

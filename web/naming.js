@@ -1,5 +1,5 @@
 // 새 폴더명 규칙. 서버와 페이지가 함께 쓴다.
-// 형식은 folder-renamer의 build_new_name과 같다: {품번} {한국어제목} {한국어배우명}#{일본어배우명}({쓰리사이즈})
+// 형식: {품번} {한국어제목} {한국어배우명}#{일본어배우명}({쓰리사이즈})
 const bytes = (text) => new TextEncoder().encode(text).length;
 // Windows는 끝의 점과 공백도 허용하지 않는다.
 const sanitize = (text) => text.normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');

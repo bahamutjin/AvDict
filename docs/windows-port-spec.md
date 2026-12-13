@@ -91,7 +91,8 @@ web/people.js           새 파일. 배우 자료 읽기·수정·묶기 (folder
 web/sizes.js            새 파일. 쓰리사이즈 사이트 목록, 해석, 값 고르기 (actress_size.py 등 대체)
 web/gemini.js           새 파일. Gemini API 번역 (translate_title.py 대체)
 web/paths.js            새 파일. 경로 함수. 서버와 페이지가 함께 사용
-web/windows.js          새 파일. 폴더 선택 창, agy·grok 찾기
+web/windows.js          새 파일. 폴더 선택 창(choose-folder.ps1), agy·grok 찾기
+web/start.js            새 파일. 서버를 켜고 화면을 엶
 web/people-tab.js       새 파일. 배우 관리 탭 화면
 data/                   사용자 자료 전체. git 제외
 start-web.cmd           더블클릭 실행

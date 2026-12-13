@@ -169,7 +169,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
                 let actress;
                 try {
                     if (item.noActress) {
-                        // folder-renamer에 있는 배우를 먼저 쓰고, 없을 때만 검색한다.
+                        // 배우 자료에 있는 배우를 먼저 쓰고, 없을 때만 검색한다.
                         actress = item.known || await findActress(item.code);
                         if (!actress) throw new Error('배우명을 찾지 못함');
                     }

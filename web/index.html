@@ -950,7 +950,7 @@ $('choose').onclick = async () => {
     setBusy(true);
     say('폴더 선택 창이 열렸습니다. 안 보이면 다른 창 뒤를 확인하세요.');
     try {
-        const { path } = await api('choose');
+        const { path } = await api('choose', { path: $('path').value.trim() });
         if (path) return scanTab(path);
         say('폴더 선택을 취소했습니다.');
     } catch (err) {

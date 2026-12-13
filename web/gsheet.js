@@ -75,7 +75,7 @@ export function createSheetSync(envFile, files) {
         }
     }
 
-    // folder-renamer가 고친 것도 알 수 있게 파일을 지켜본다. 서버가 꺼져 있던 동안의 변경은 켤 때 보낸다.
+    // Excel 등에서 고친 것도 알 수 있게 파일을 지켜본다. 서버가 꺼져 있던 동안의 변경은 켤 때 보낸다.
     function start() {
         for (const file of [envFile, ...Object.values(files)]) watchFile(file, { interval: 5000 }, () => schedule());
         schedule(5000);

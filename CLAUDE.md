@@ -5,7 +5,7 @@
 품번으로 작품 정보를 조회하는 CLI(`index.js`, `lib/`)와, 폴더를 정리하는 로컬 웹 UI(`web/`)입니다.
 웹 UI는 조회, 배우명·쓰리사이즈 찾기, 제목 번역, 폴더명 변경, 이미지 저장을 합니다.
 
-**Tech Stack**: Node.js ESM(프레임워크·빌드 없음), Vitest, Python(folder-renamer 연동), macOS Chrome(AppleScript)
+**Tech Stack**: Node.js ESM(프레임워크·빌드 없음), Vitest, Windows 전용, Chrome 확장 프로그램(`extension/`)
 
 ## Session Start Protocol
 

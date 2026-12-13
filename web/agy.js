@@ -14,7 +14,7 @@ const CLI_ARGS = [
 
 // 공식 Antigravity CLI의 실행 파일. 없으면 빈 문자열.
 export function agyCli(home = homedir()) {
-    const cli = join(home, '.local/bin/agy');
+    const cli = join(home, 'AppData/Local/agy/bin/agy.exe');
     return existsSync(cli) ? cli : '';
 }
 

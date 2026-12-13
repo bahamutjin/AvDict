@@ -1,6 +1,6 @@
 import { createServer } from 'http';
 import { execFile } from 'child_process';
-import { watchFile } from 'fs';
+import { mkdirSync, watchFile } from 'fs';
 import { readFile } from 'fs/promises';
 import { basename, isAbsolute, join, relative } from 'path';
 import { fileURLToPath } from 'url';
@@ -16,29 +16,30 @@ import { movePath } from './paths.js';
 import { renameFolder } from './rename.js';
 import { checkWritable } from './save.js';
 import { createActresses } from './actresses.js';
-import { createFolderRenamer } from './folder-renamer.js';
+import { createPeople } from './people.js';
+import { geminiKey, translateWithGemini } from './gemini.js';
 import { agyCli, koreanNameWithAgy, shortenWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { updateWorks, worksIn } from './works.js';
 import { createBridge } from './bridge.js';
+import { chooseFolder } from './windows.js';
 import { WAIT_LIMIT } from '../lib/chrome.js';
 
 const PORT = Number(process.env.PORT) || 4310;
 process.env.AVDICT_PORT = PORT;   // 조회 CLI가 이 서버를 거쳐 Chrome을 쓴다.
 const bridge = createBridge();
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url));
-const HISTORY = process.env.AVDICT_HISTORY || fileURLToPath(new URL('../history.csv', import.meta.url));
-const WORKS = process.env.AVDICT_WORKS || fileURLToPath(new URL('../works.csv', import.meta.url));
-const FOLDER_RENAMER = process.env.FOLDER_RENAMER || fileURLToPath(new URL('../../folder-renamer', import.meta.url));
-const folderRenamer = createFolderRenamer(FOLDER_RENAMER);
-const actresses = createActresses(
-    process.env.AVDICT_ACTRESSES || fileURLToPath(new URL('../actress_names.json', import.meta.url)),
-    folderRenamer,
-);
+// 사용자 자료는 모두 이 폴더에 둔다. 시험할 때는 AVDICT_DATA로 다른 폴더를 쓴다.
+const DATA = process.env.AVDICT_DATA || fileURLToPath(new URL('../data', import.meta.url));
+mkdirSync(DATA, { recursive: true });
+const HISTORY = join(DATA, 'history.csv');
+const WORKS = join(DATA, 'works.csv');
 const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
-const subtitleStore = createSubtitleStore(process.env.AVDICT_SUBTITLES || fileURLToPath(new URL('../subtitles.json', import.meta.url)));
-const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS, '배우 정보': join(FOLDER_RENAMER, 'actress_sizes.csv') });
+const store = createPeople(DATA);
+const actresses = createActresses(join(DATA, 'actress_names.json'), store);
+const subtitleStore = createSubtitleStore(join(DATA, 'subtitles.json'));
+const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS, '배우 정보': join(DATA, 'actress_sizes.csv') });
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
 const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
@@ -49,17 +50,6 @@ function run(file, args) {
             resolve({ code: err ? err.code : 0, stdout, stderr });
         });
     });
-}
-
-async function chooseFolder() {
-    if (process.platform !== 'darwin') throw new Error('폴더 선택 창은 macOS에서만 지원합니다. 경로를 직접 입력하세요.');
-    const { code, stdout, stderr } = await run('osascript', [
-        '-e', 'activate',
-        '-e', 'POSIX path of (choose folder with prompt "품번 폴더가 들어 있는 상위 폴더를 선택하세요")',
-    ]);
-    if (code === 0) return { path: stdout.trim() };
-    if (stderr.includes('-128')) return { path: null };   // 사용자가 취소함
-    throw new Error(stderr.trim() || '폴더 선택 창을 열지 못했습니다.');
 }
 
 // 저장 위치는 요청값이 아니라 마지막으로 읽은 목록에서만 고른다.
@@ -138,8 +128,8 @@ async function refreshWorks() {
     try {
         const rows = await readHistory(HISTORY);
         if (rows.length) {
-            const people = folderRenamer.people();
-            updateWorks(WORKS, worksIn(rows, people, folderRenamer.translated), people);
+            const people = store.people();
+            updateWorks(WORKS, worksIn(rows, people, store.translated), people);
         }
     } catch (err) {
         console.error(`작품 목록 저장 실패: ${err.message}`);
@@ -223,25 +213,30 @@ const withCast = (code, result) => (result.data
 
 function titleOf(data) {
     const body = titleBody(data);
-    const titleKo = isKorean(body) ? body : folderRenamer.translated(body) || '';
-    return { titleKo, needsTitle: Boolean(body && !titleKo && folderRenamer.canTranslate) };
+    const titleKo = isKorean(body) ? body : store.translated(body) || '';
+    return { titleKo, needsTitle: Boolean(body && !titleKo && canTranslate()) };
 }
 
-// Gemini AI Pro(agy) → folder-renamer의 Gemini API → Grok 순서로 번역한다. 번역한 곳의 이름을 돌려준다.
+// 번역할 수 있는 프로그램이나 API 키가 있는지
+const canTranslate = () => Boolean(agyCli() || geminiKey(ENV_FILE) || grokCli() || grokKey(ENV_FILE));
+
+// Gemini AI Pro(agy) → Gemini API → Grok 순서로 번역한다. 번역한 곳의 이름을 돌려준다.
 async function translateAndSave(title) {
     const agy = agyCli();
     const grok = grokCli();
     const key = grokKey(ENV_FILE);
+    const gemini = geminiKey(ENV_FILE);
     const ways = [
-        agy && ['Gemini AI Pro', async () => folderRenamer.translate(title, await translateWithAgy(title, agy))],
-        ['Gemini API', () => folderRenamer.translate(title)],
+        agy && ['Gemini AI Pro', () => translateWithAgy(title, agy)],
+        gemini && ['Gemini API', () => translateWithGemini(title, gemini)],
         // 로그인한 Grok CLI, 없으면 xAI API 키를 쓴다.
-        (grok || key) && ['Grok', async () => folderRenamer.translate(title, await (grok ? translateWithCli(title, grok) : translateWithGrok(title, key)))],
+        (grok || key) && ['Grok', () => (grok ? translateWithCli(title, grok) : translateWithGrok(title, key))],
     ].filter(Boolean);
+    if (!ways.length) throw new Error('번역할 프로그램이 없습니다. agy나 Grok에 로그인하거나 .env에 GEMINI_API_KEY를 넣으세요.');
     const errors = [];
     for (const [name, translate] of ways) {
         try {
-            await translate();
+            store.saveTranslation(title, await translate());
             return name;
         } catch (err) {
             errors.push(err.message);
@@ -255,8 +250,7 @@ async function translateTitle({ code, again }) {
     const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
     const body = titleBody(result.data);
-    const canTranslate = body && !isKorean(body) && folderRenamer.canTranslate;
-    const translator = canTranslate && (again || titleOf(result.data).needsTitle) ? await translateAndSave(body) : '저장된 번역';
+    const translator = body && !isKorean(body) && (again || titleOf(result.data).needsTitle) ? await translateAndSave(body) : '저장된 번역';
     return { ...titleOf(result.data), translator };
 }
 
@@ -466,7 +460,7 @@ async function fetchJavbusCover(path) {
 }
 
 const API = {
-    '/api/choose': () => chooseFolder(),
+    '/api/choose': (body) => chooseFolder(body.path),
     '/api/scan': (body) => scan(body.path),
     '/api/check': (body) => check(body.path),
     '/api/lookup': (body) => lookupAndRecord(body),
@@ -559,6 +553,6 @@ const server = createServer(async (req, res) => {
 server.listen(PORT, '127.0.0.1', () => {
     console.log(`AvDict 페이지: http://localhost:${PORT}`);
     refreshWorks();
-    for (const file of [HISTORY, ...['translation_cache.json', 'actress_sizes.csv'].map(name => join(FOLDER_RENAMER, name))]) watchFile(file, { interval: 5000 }, refreshWorks);
+    for (const file of [HISTORY, ...['translation_cache.json', 'actress_sizes.csv'].map(name => join(DATA, name))]) watchFile(file, { interval: 5000 }, refreshWorks);
     sheets.start();
 });
