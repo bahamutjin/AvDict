@@ -71,6 +71,22 @@ describe('actresses', () => {
             .rejects.toMatchObject({ site: 'avdbs' });
     });
 
+    it('다시 찾으면 품번으로 찾은 배우를 새 결과로 바꾸고, 못 찾으면 유지한다', async () => {
+        const data = { source: 'JAVBUS', actresses: [] };
+        const list = page(work(787008, 'SSIS-001'));
+        const search = (html) => vi.fn().mockResolvedValueOnce(list).mockResolvedValueOnce(html);
+        await actresses.find('SSIS-001', data, search(detail));
+
+        const unused = vi.fn();
+        await actresses.find('SSIS-001', data, unused);
+        expect(unused).not.toHaveBeenCalled();
+
+        await actresses.find('SSIS-001', data, async () => page(''), true);
+        expect(actresses.castOf('SSIS-001', data)).toMatchObject([{ ja: '葵つかさ' }]);
+        await actresses.find('SSIS-001', data, search(detail.replace('葵つかさ', '河合あすな').replace('아오이 츠카사', '카와이 아스나')), true);
+        expect(actresses.castOf('SSIS-001', data)).toMatchObject([{ ja: '河合あすな', ko: '카와이 아스나' }]);
+    });
+
     it('av-wiki에서 품번이 정확히 같은 작품의 배우로 바꾸고, 없으면 그대로 둔다', async () => {
         const article = (code, ...names) => `<article class="archive-list"><ul class="post-meta"><li class="actress-name">${
             names.map(name => `<a>${name}</a>`).join(' #')}</li><li>${code}</li></ul></article>`;

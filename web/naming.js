@@ -12,13 +12,19 @@ const MAX_NFC_BYTES = 500;
 const MAX_NFD_BYTES = 1000;
 const fits = (name) => name.length <= MAX_CHARS && bytes(name) <= MAX_NFC_BYTES && bytes(name.normalize('NFD')) <= MAX_NFD_BYTES;
 
+// ignore_phrases.txt의 내용을 문구 목록으로 바꾼다. 긴 문구부터 지워야 일부만 남지 않는다.
+export const parsePhrases = (text) => text.split('\n').map(line => line.normalize('NFC').trim())
+    .filter(line => line && !line.startsWith('#')).sort((a, b) => b.length - a.length);
+
+// 띄어쓰기가 달라도 같은 문구로 본다.
+const phrasePattern = (phrase) => new RegExp([...phrase.replace(/\s/g, '')].map(c => c.replace(/[.*+?^${}()|[\]\\]/, '\\$&')).join('\\s*'), 'gi');
+
 // 직접 정리한 폴더는 건드리지 않는다. 제외할 이유를 돌려주고, 대상이면 빈 문자열.
-export function skipReason(folder) {
+export function skipReason(folder, phrases = []) {
     const name = folder.normalize('NFC');
     if (/\[삭제\]|(?<![A-Za-z0-9])A{2,}(?![A-Za-z0-9-])/.test(name)) return '평가 있음';
-    const title = name
-        .replace(/[가-힣]+(?: [가-힣]+)?\s*#.*$/, '')      // 배우 정보(한국어명#일본어명)
-        .replace(/동영상(?:을)? ?무료 ?시청/, '');           // 사이트에서 붙은 문구
+    const title = phrases.reduce((text, phrase) => text.replace(phrasePattern(phrase), ''),
+        name.replace(/[가-힣]+(?: [가-힣]+)?\s*#.*$/, ''));      // 배우 정보(한국어명#일본어명)
     return /[가-힣]/.test(title) ? '한글 제목 있음' : '';
 }
 

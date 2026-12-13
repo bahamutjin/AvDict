@@ -47,12 +47,15 @@ export function createActresses(ownFile, shared) {
         writeFileSync(ownFile, JSON.stringify(own, null, 2), 'utf-8');
     }
 
-    async function find(code, data, fetchPage) {
-        if (!castOf(code, data).length || unreliable(code, data)) {
+    // again: 품번으로 찾아 저장한 배우가 있어도 다시 찾는다. 못 찾으면 저장한 값을 유지한다.
+    async function find(code, data, fetchPage, again = false) {
+        if (!castOf(code, data).length || unreliable(code, data) || (again && load().codes[code])) {
             const found = await findActressByCode(code, fetchPage);
-            if (!found) return;
-            await shared.add(found.ja, found.ko);
-            save((own) => { own.codes[code] = [found.ja]; own.names[found.ja] = found.ko; });
+            if (!found && !load().codes[code]) return;
+            if (found) {
+                await shared.add(found.ja, found.ko);
+                save((own) => { own.codes[code] = [found.ja]; own.names[found.ja] = found.ko; });
+            }
         }
         await fillKorean(code, data, fetchPage);
     }

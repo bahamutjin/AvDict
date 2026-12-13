@@ -25,6 +25,7 @@ program
     .option('-l, --lang <lang>', '显示语言 zh/en/jp/kr/de', 'zh')
     .option('-s, --source <source>', '指定数据源 auto/javbus/njav/javlibrary/javdb/avjb', 'auto')
     .option('-j, --json', '以 JSON 输出结果（供程序调用）')
+    .option('--refresh', '忽略缓存，重新查询')
     .option('-a, --actress', '只输出主演女优的日文名')
     .action(async (id, options) => {
 
@@ -91,7 +92,7 @@ program
                 process.exit(names.length ? 0 : 1);
             }
 
-            const result = await search(id.toUpperCase(), lang, source);
+            const result = await search(id.toUpperCase(), lang, source, options.refresh);
             spinner.stop();
 
             if (options.json) {

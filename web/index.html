@@ -31,14 +31,16 @@ table{width:100%;min-width:1000px;border-collapse:collapse;font-size:15px}
 th,td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 th{color:var(--soft);font-weight:500}
 td{overflow-wrap:anywhere}
-#items td:nth-child(3),#items td:nth-child(4),#items td:nth-child(7),#items td:nth-child(8){white-space:nowrap;overflow-wrap:normal}
-#items td:nth-child(3){font-weight:600}
-#items td:first-child a{display:block;width:132px;height:88px;border-radius:6px;background:var(--field);overflow:hidden}
+#items td:nth-child(4),#items td:nth-child(5),#items td:nth-child(8),#items td:nth-child(9){white-space:nowrap;overflow-wrap:normal}
+#items td:nth-child(4){font-weight:600}
+#items td:nth-child(2) a{display:block;width:132px;height:88px;border-radius:6px;background:var(--field);overflow:hidden}
 td img{display:block;width:100%;height:100%;object-fit:contain}
 td select{display:block;width:100%;min-height:32px;margin-top:4px;font-size:14px}
 td small{display:block;color:var(--soft);white-space:normal}
 .found{color:var(--ok)}.not_found,.error{color:var(--bad)}
-#items th:nth-child(1){width:144px}#items th:nth-child(2){width:20%}#items th:nth-child(6){width:13%}
+#items th:nth-child(1){width:36px}#items th:nth-child(2){width:144px}#items th:nth-child(3){width:20%}#items th:nth-child(7){width:13%}
+#items tr.picked{background:var(--field)}
+#picked{margin:0 0 12px;color:var(--soft)}
 #preview{margin:0 0 20px;padding:16px;border:1px solid var(--line);border-radius:8px}
 #preview[hidden]{display:none}
 #preview h2{font-size:20px;margin:0 0 4px}
@@ -47,7 +49,7 @@ td small{display:block;color:var(--soft);white-space:normal}
 #preview table{min-width:760px}
 #preview .bar{margin:12px 0 0}
 #preview th:first-child{width:36px}#preview th:nth-child(2){width:28%}#preview th:nth-child(4){width:64px}#preview th:nth-child(5){width:20%}
-#preview input{width:18px;min-height:18px;margin:3px 0 0;accent-color:var(--main)}
+#items input,#preview input{width:18px;min-height:18px;margin:3px 0 0;accent-color:var(--main)}
 #history td:nth-child(-n+3){white-space:nowrap}#history th:nth-child(4){width:16%}
 #history .scroll{max-height:420px;overflow:auto;color:var(--ink)}
 td button{white-space:nowrap;min-height:32px;padding:0 10px;font-size:14px}
@@ -76,6 +78,7 @@ li{overflow-wrap:anywhere}
     <button type="button" id="stop" disabled>중지</button>
     <label><input type="checkbox" id="skipSaved" checked>이미 저장한 폴더 건너뛰기</label>
   </div>
+  <p id="picked"></p>
   <section id="preview" hidden>
     <h2>새 폴더명 미리보기</h2>
     <p></p>
@@ -86,7 +89,7 @@ li{overflow-wrap:anywhere}
     <div class="bar"><button type="button" id="rename" class="main">선택한 폴더 이름 변경</button><button type="button" id="closePreview">닫기</button></div>
   </section>
   <div class="scroll"><table id="items">
-    <thead><tr><th>커버</th><th>폴더</th><th>품번</th><th>상태</th><th>제목</th><th>배우</th><th>발매일</th><th>출처</th><th>이미지</th></tr></thead>
+    <thead><tr><th><input type="checkbox" id="pickAll" aria-label="전체 선택"></th><th>커버</th><th>폴더</th><th>품번</th><th>상태</th><th>제목</th><th>배우</th><th>발매일</th><th>출처</th><th>이미지</th></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
   <details id="skippedBox"><summary></summary><ul id="skipped"></ul></details>
@@ -101,7 +104,7 @@ li{overflow-wrap:anywhere}
 </details>
 </main>
 <script type="module">
-import { fullName, newName, skipReason } from '/naming.js';
+import { fullName, newName } from '/naming.js';
 
 const $ = (id) => document.getElementById(id);
 const LABEL = { waiting: '대기', loading: '조회 중', found: '완료', not_found: '번호 없음', error: '조회 실패' };
@@ -126,19 +129,47 @@ function say(text, bad = false) {
 
 // FC2(AVJB)는 제목만 가져오므로 저장할 이미지가 없다.
 const hasImages = (item) => item.status === 'found' && item.data.source !== 'AVJB';
+// 제외 대상이어도 직접 선택하면 처리한다.
+const skipped = (item) => (item.selected ? '' : item.skip);
 // 직접 정리한 폴더만 있는 품번은 번역하지 않는다.
-const needsTitle = (item) => item.needsTitle && !item.skip;
+const needsTitle = (item) => item.needsTitle && !skipped(item);
 const needsActress = (item) => item.needsName || item.cast?.some(a => a.needsSize);
 
+// 선택한 항목이 있으면 그 항목만, 이미 끝난 작업도 다시 한다. 없으면 아직 안 된 항목만 처리한다.
+const picked = () => items.filter(i => i.selected);
+const hasData = (item) => item.status === 'found';
+// FC2(AVJB)는 배우를 찾을 수 없다.
+const canFindActress = (item) => hasData(item) && item.data.source !== 'AVJB';
+
+function pick(targets, selected) {
+    for (const item of targets) {
+        item.selected = selected;
+        draw(item);
+    }
+    $('preview').hidden = true;
+    setBusy(false);
+}
+
+const BUTTONS = {   // [선택 없음, 선택 있음]
+    start: ['전체 조회', '다시 조회'], titles: ['제목 번역', '제목 다시 번역'], names: ['배우명·사이즈 찾기', '배우명·사이즈 다시 찾기'],
+    wiki: ['못 찾은 배우명 다시 찾기 (av-wiki)', 'av-wiki에서 배우명 찾기'], shots: ['이미지 전체 저장', '이미지 저장'],
+};
+
 function setBusy(busy) {
+    const chosen = picked();
+    const none = (test, again) => busy || !(chosen.length ? chosen.some(again) : items.some(test));
+    for (const [id, labels] of Object.entries(BUTTONS)) $(id).textContent = labels[chosen.length ? 1 : 0];
+    $('pickAll').checked = items.length > 0 && chosen.length === items.length;
+    $('picked').textContent = chosen.length ? `${chosen.length}개 선택. 선택한 항목만 처리하며, 이미 끝난 작업도 다시 합니다.`
+        : '목록에서 항목을 선택하면 그 항목만 다시 작업합니다.';
     for (const el of document.querySelectorAll('button, input, select')) el.disabled = busy;
     $('start').disabled = busy || !items.length;
-    $('shots').disabled = busy || !items.some(hasImages);
-    $('titles').disabled = busy || !items.some(needsTitle);
-    $('names').disabled = busy || !items.some(needsActress);
-    $('previewNames').disabled = busy || !items.some(renameTo);
+    $('shots').disabled = none(hasImages, hasImages);
+    $('titles').disabled = none(needsTitle, hasData);
+    $('names').disabled = none(needsActress, canFindActress);
+    $('previewNames').disabled = none(renameTo, renameTo);
     if (busy) $('preview').hidden = true;   // 내용이 바뀔 수 있으므로 다시 열게 한다.
-    $('wiki').disabled = busy || !items.some(i => i.needsName);
+    $('wiki').disabled = none(i => i.needsName, canFindActress);
     $('stop').disabled = !running;
 }
 
@@ -188,22 +219,23 @@ const currentName = (item) => item.folder.split('/').pop();
 
 // 바꿀 새 폴더명. 바꿀 것이 없으면 빈 문자열.
 function renameTo(item) {
-    const { code, skip, titleKo, cast, titleShort } = item;
-    const name = !skip && titleKo ? newName(code, titleKo, cast?.[0], titleShort) : '';
+    const { code, titleKo, cast, titleShort } = item;
+    const name = !skipped(item) && titleKo ? newName(code, titleKo, cast?.[0], titleShort) : '';
     return name === currentName(item) ? '' : name;
 }
 
 const isShortened = ({ code, titleKo, cast, titleShort }) => newName(code, titleKo, cast?.[0], titleShort) !== fullName(code, titleKo, cast?.[0]);
 
 function renameNote(item) {
-    if (item.skip) return `이름 변경 제외: ${item.skip}`;
+    if (skipped(item)) return `이름 변경 제외: ${item.skip}`;
     const name = renameTo(item);
     return name ? `→ ${name}` : item.titleKo ? '이름 변경 없음' : '';
 }
 
 // 긴 제목은 먼저 줄인 뒤 보여준다. 줄이지 못하면 끝을 자른 이름을 보여준다.
 async function openPreview() {
-    const codes = [...new Set(items.filter(i => renameTo(i) && !i.titleShort && isShortened(i)).map(i => i.code))];
+    const targets = picked().length ? picked() : items;
+    const codes = [...new Set(targets.filter(i => renameTo(i) && !i.titleShort && isShortened(i)).map(i => i.code))];
     running = true;
     stopping = false;
     setBusy(true);
@@ -227,18 +259,18 @@ async function openPreview() {
 }
 
 function showPreview() {
-    const targets = items.filter(renameTo);
+    const targets = (picked().length ? picked() : items).filter(renameTo);
     $('preview').querySelector('tbody').replaceChildren(...targets.map(item => {
         const name = renameTo(item);
         const row = document.createElement('tr');
-        const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: Boolean(item.cast?.[0]?.ko) && !item.renameError, ariaLabel: `${item.folder} 선택` });
+        const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: Boolean(item.cast?.[0]?.ko) && !item.renameError && item.skip !== '평가 있음', ariaLabel: `${item.folder} 선택` });
         box.item = item;
         box.newName = name;
         row.insertCell().append(box);
         row.insertCell().textContent = item.folder;
         row.insertCell().textContent = name;
         row.insertCell().textContent = name.length;
-        const notes = [item.renameError, !item.cast?.[0]?.ko ? '한국어 배우명 없음' : !item.cast[0].sizes && '사이즈 없음',
+        const notes = [item.renameError, item.skip === '평가 있음' && '폴더명의 평가 표시가 사라짐', !item.cast?.[0]?.ko ? '한국어 배우명 없음' : !item.cast[0].sizes && '사이즈 없음',
             isShortened(item) && `제목 줄임. 전체 내용은 ${item.code}_title.txt에 저장`];
         const note = row.insertCell();
         note.textContent = notes.filter(Boolean).join(' / ');
@@ -254,7 +286,7 @@ const previewBoxes = () => [...$('preview').querySelectorAll('tbody input')];
 function countSelected() {
     const boxes = previewBoxes();
     const count = boxes.filter(box => box.checked).length;
-    $('preview').querySelector('p').textContent = `${boxes.length}개 중 ${count}개 선택. 배우명을 모르는 폴더는 처음에 선택하지 않습니다.`;
+    $('preview').querySelector('p').textContent = `${boxes.length}개 중 ${count}개 선택. 배우명을 모르거나 평가가 있는 폴더는 처음에 선택하지 않습니다.`;
     $('preview').querySelector('thead input').checked = count === boxes.length;
     $('rename').textContent = `선택한 폴더 ${count}개 이름 변경`;
     $('rename').disabled = !count;
@@ -294,7 +326,9 @@ async function renameSelected() {
 
 function draw(item) {
     const { data } = item;
-    const [cover, folder, code, status, title, cast, date, source, action] = item.row.cells;
+    item.row.className = item.selected ? 'picked' : '';
+    item.row.cells[0].firstChild.checked = Boolean(item.selected);
+    const [, cover, folder, code, status, title, cast, date, source, action] = item.row.cells;
     cover.replaceChildren(data ? coverLink(data) : '');
     folder.textContent = item.folder;
     if (data) folder.append(Object.assign(document.createElement('small'), { textContent: renameNote(item) }));
@@ -357,19 +391,22 @@ async function scan(path) {
         $('path').value = result.root;
         scanId = result.id;
         items = result.items.map((i, index) => ({
-            ...i, index, status: 'waiting', skip: skipReason(i.folder.split('/').pop()),
+            ...i, index, status: 'waiting',
             shots: i.last && lastSaved(i.last),
             // 일부 실패했거나 이미지가 없던 폴더는 다시 시도할 수 있게 저장한 것으로 보지 않는다.
             saved: i.last?.결과 === '완료' && savedCount(i.last) > 0,
         }));
         $('rows').replaceChildren(...items.map(item => {
             item.row = document.createElement('tr');
-            for (let i = 0; i < 9; i++) item.row.insertCell();
+            for (let i = 0; i < 10; i++) item.row.insertCell();
+            const box = Object.assign(document.createElement('input'), { type: 'checkbox', ariaLabel: `${item.folder} 선택` });
+            box.onchange = () => pick([item], box.checked);
+            item.row.cells[0].append(box);
             const retry = Object.assign(document.createElement('button'), { type: 'button', textContent: '다시 조회' });
             retry.onclick = () => lookupAll([item.code]);
             const save = Object.assign(document.createElement('button'), { type: 'button', textContent: '저장' });
             save.onclick = () => saveAll([item]);
-            item.row.cells[8].append(retry, save, document.createElement('small'));
+            item.row.cells[9].append(retry, save, document.createElement('small'));
             draw(item);
             return item.row;
         }));
@@ -394,7 +431,7 @@ function showProgress(value, label) {
 }
 
 // 사이트 부담과 차단을 줄이려고 한 번에 하나씩 조회한다. 같은 품번은 한 번만 조회한다.
-async function lookupAll(codes) {
+async function lookupAll(codes, again = false) {
     running = true;
     stopping = false;
     setBusy(true);
@@ -407,7 +444,7 @@ async function lookupAll(codes) {
         say(`${code} 조회 중 (${index + 1}/${codes.length})`);
         showProgress(index / codes.length, `${index}/${codes.length}건 완료`);
         try {
-            update(code, await api('lookup', { code }));
+            update(code, await api('lookup', { code, again }));
         } catch (err) {
             update(code, { status: 'error', message: err.message });
         }
@@ -456,8 +493,8 @@ async function apiWithLogin(name, body) {
 }
 
 // 저장된 번역이 없는 제목만 번역한다. 결과 문구를 돌려준다.
-async function translateTitles(targets, prefix = '') {
-    const codes = [...new Set(targets.filter(needsTitle).map(i => i.code))];
+async function translateTitles(targets, prefix = '', again = false) {
+    const codes = [...new Set(targets.filter(again ? hasData : needsTitle).map(i => i.code))];
     running = true;
     stopping = false;
     setBusy(true);
@@ -469,9 +506,9 @@ async function translateTitles(targets, prefix = '') {
         say(`${code} 제목 번역 중 (${index + 1}/${codes.length})`);
         showProgress(index / codes.length, `${index}/${codes.length}건 완료`);
         try {
-            const { translator, ...values } = await api('translate', { code });
+            const { translator, ...values } = await api('translate', { code, again });
             by[translator] = (by[translator] || 0) + 1;
-            items.filter(i => i.code === code).forEach(i => draw(Object.assign(i, values)));
+            items.filter(i => i.code === code).forEach(i => draw(Object.assign(i, values, { titleShort: '' })));
             done++;
         } catch (err) {
             errors.push(`${code}: ${err.message}`);
@@ -487,8 +524,8 @@ async function translateTitles(targets, prefix = '') {
 }
 
 // 배우명이 없거나 한국어명을 모르는 품번만 avdbs에서 찾고, 이어서 사이즈가 없는 배우를 조회한다.
-async function findNames(targets, prefix = '') {
-    const codes = [...new Set(targets.filter(i => i.needsName).map(i => i.code))];
+async function findNames(targets, prefix = '', again = false) {
+    const codes = [...new Set(targets.filter(again ? canFindActress : i => i.needsName).map(i => i.code))];
     running = true;
     stopping = false;
     setBusy(true);
@@ -499,14 +536,14 @@ async function findNames(targets, prefix = '') {
         say(`${code} 배우명 찾는 중 (${index + 1}/${codes.length})`);
         showProgress(index / codes.length, `${index}/${codes.length}건 완료`);
         try {
-            const { cast, needsName } = await apiWithLogin('actresses', { code });
+            const { cast, needsName } = await apiWithLogin('actresses', { code, again });
             items.filter(i => i.code === code).forEach(i => draw(Object.assign(i, { cast, needsName })));
             if (!needsName) done++;
         } catch (err) {
             errors.push(`${code}: ${err.message}`);
         }
     }
-    const names = stopping ? [] : [...new Set(targets.flatMap(i => i.cast || []).filter(a => a.needsSize).map(a => a.ja))];
+    const names = stopping ? [] : [...new Set(targets.flatMap(i => i.cast || []).filter(a => (again ? a.ko : a.needsSize)).map(a => a.ja))];
     const sizes = { saved: 0, differs: 0, none: 0 };
     for (const [index, ja] of names.entries()) {
         if (stopping) break;
@@ -534,9 +571,10 @@ async function findNames(targets, prefix = '') {
         + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : ''), errors.length > 0);
 }
 
-// 배우명을 못 찾은 품번만 av-wiki에서 다시 찾는다. 사이즈는 찾지 않는다.
+// 배우명을 못 찾았거나 선택한 품번을 av-wiki에서 찾는다. 사이즈는 찾지 않는다.
 async function findOnWiki() {
-    const codes = [...new Set(items.filter(i => i.needsName).map(i => i.code))];
+    const targets = picked().length ? picked().filter(canFindActress) : items.filter(i => i.needsName);
+    const codes = [...new Set(targets.map(i => i.code))];
     running = true;
     stopping = false;
     setBusy(true);
@@ -620,7 +658,9 @@ $('choose').onclick = async () => {
     }
     setBusy(false);
 };
+$('pickAll').onchange = ({ target }) => pick(items, target.checked);
 $('start').onclick = () => {
+    if (picked().length) return lookupAll([...new Set(picked().map(i => i.code))], true);
     const codes = items.filter(i => i.status !== 'found').map(i => i.code);
     if (codes.length) lookupAll([...new Set(codes)]);
     else say('이미 모두 조회했습니다.');
@@ -632,10 +672,11 @@ $('preview').querySelector('table').onchange = ({ target }) => {
     if (target.closest('thead')) previewBoxes().forEach(box => { box.checked = target.checked; });
     countSelected();
 };
-$('titles').onclick = () => translateTitles(items);
-$('names').onclick = () => findNames(items);
+$('titles').onclick = () => (picked().length ? translateTitles(picked(), '', true) : translateTitles(items));
+$('names').onclick = () => (picked().length ? findNames(picked(), '', true) : findNames(items));
 $('wiki').onclick = findOnWiki;
 $('shots').onclick = () => {
+    if (picked().length) return saveAll(picked().filter(hasImages));
     const found = items.filter(hasImages);
     const targets = $('skipSaved').checked ? found.filter(i => !i.saved) : found;
     if (targets.length) saveAll(targets, found.length - targets.length);

@@ -8,7 +8,7 @@ import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
 import { waitForLogin } from './login.js';
 import { addHistory, movePath, readHistory, savedImages } from './history.js';
-import { fullName, isValidName, titleRoom } from './naming.js';
+import { fullName, isValidName, parsePhrases, skipReason, titleRoom } from './naming.js';
 import { renameFolder } from './rename.js';
 import { createActresses } from './actresses.js';
 import { createFolderRenamer } from './folder-renamer.js';
@@ -27,6 +27,7 @@ const actresses = createActresses(
 );
 const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
 const PAGE = new URL('./index.html', import.meta.url);
+const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
 const NAMING = new URL('./naming.js', import.meta.url);
 
 function run(file, args) {
@@ -55,13 +56,16 @@ async function scan(path) {
     if (!path || !isAbsolute(path)) throw new Error('폴더의 전체 경로를 입력하세요.');
     try {
         const { items, ...rest } = await scanFolders(path);
+        const phrases = parsePhrases(await readFile(IGNORE_PHRASES, 'utf-8'));
         lastScan = { id: lastScan.id + 1, root: rest.root, items };
         // 같은 폴더에 마지막으로 이미지를 저장한 기록을 함께 보여준다.
         const saved = savedImages(await readHistory(HISTORY));
         return {
             ...rest,
             id: lastScan.id,
-            items: items.map(({ folder, code, path }) => ({ folder, code, last: saved.get(path.normalize('NFC')) })),
+            items: items.map(({ folder, code, path }) => ({
+                folder, code, last: saved.get(path.normalize('NFC')), skip: skipReason(basename(folder), phrases),
+            })),
         };
     } catch (err) {
         const reasons = {
@@ -75,9 +79,9 @@ async function scan(path) {
 }
 
 // 조회는 동기 방식(curl)이라 서버가 멈추지 않도록 CLI를 별도 프로세스로 실행한다.
-async function lookup(code, source = 'auto') {
+async function lookup(code, source = 'auto', again = false) {
     if (!/^([A-Z]{2,}-\d{2,}|FC2-PPV-\d{5,})$/.test(code || '')) throw new Error('품번 형식이 아닙니다.');
-    const result = await run(process.execPath, [CLI, code, '--json', '--lang', 'kr', '--source', source]);
+    const result = await run(process.execPath, [CLI, code, '--json', '--lang', 'kr', '--source', source, ...(again ? ['--refresh'] : [])]);
     if (result.code === 0) return { status: 'found', data: JSON.parse(result.stdout) };
 
     const message = result.stderr.split('\n').map(line => line.trim())
@@ -99,8 +103,8 @@ const describe = (item, data) => ({
     배우: data && actresses.castOf(item.code, data).map(({ ja, ko }) => (ko ? `${ko}(${ja})` : ja)).join(', '), 발매일: data?.releaseDate, 출처: data?.source,
 });
 
-async function lookupAndRecord(code) {
-    const result = await lookup(code);
+async function lookupAndRecord({ code, again }) {
+    const result = await lookup(code, 'auto', again);
     const status = { found: '완료', not_found: '번호 없음', error: '조회 실패' }[result.status];
     await record(lastScan.items.filter(item => item.code === code).map(item =>
         ({ ...describe(item, result.data), 작업: '조회', 결과: status, 메모: result.message })));
@@ -140,11 +144,13 @@ async function translateAndSave(title) {
     throw new Error(errors.join(' / '));
 }
 
-async function translateTitle(code) {
+// again: 저장된 번역이 있어도 다시 번역한다. 실패하면 저장된 번역을 유지한다.
+async function translateTitle({ code, again }) {
     const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
     const body = titleBody(result.data);
-    const translator = titleOf(result.data).needsTitle ? await translateAndSave(body) : '저장된 번역';
+    const canTranslate = body && !isKorean(body) && folderRenamer.canTranslate;
+    const translator = canTranslate && (again || titleOf(result.data).needsTitle) ? await translateAndSave(body) : '저장된 번역';
     return { ...titleOf(result.data), translator };
 }
 
@@ -189,10 +195,10 @@ async function renameItem({ scanId, index, name }) {
     return { root: lastScan.root, folders: lastScan.items.map(i => i.folder) };
 }
 
-async function findActresses(code) {
+async function findActresses({ code, again }) {
     const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
-    await actresses.find(code, result.data, fetchPage);
+    await actresses.find(code, result.data, fetchPage, again);
     const updated = withCast(code, result);
     await record(lastScan.items.filter(item => item.code === code).map(item =>
         ({ ...describe(item, result.data), 작업: '배우명 찾기', 결과: updated.needsName ? '일부 또는 전부 못 찾음' : '완료' })));
@@ -299,11 +305,11 @@ async function fetchJavbusCover(path) {
 const API = {
     '/api/choose': () => chooseFolder(),
     '/api/scan': (body) => scan(body.path),
-    '/api/lookup': (body) => lookupAndRecord(body.code),
+    '/api/lookup': (body) => lookupAndRecord(body),
     '/api/images': (body) => images(body),
     '/api/progress': () => progress,
-    '/api/actresses': (body) => findActresses(body.code),
-    '/api/translate': (body) => translateTitle(body.code),
+    '/api/actresses': (body) => findActresses(body),
+    '/api/translate': (body) => translateTitle(body),
     '/api/shorten': (body) => shortenTitle(body.code),
     '/api/rename': (body) => renameItem(body),
     '/api/wiki': (body) => findOnWiki(body.code),

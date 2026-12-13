@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { fullName, isValidName, newName, skipReason, titleRoom } from '../web/naming.js';
+import { readFileSync } from 'fs';
+import { fullName, isValidName, newName, parsePhrases, skipReason, titleRoom } from '../web/naming.js';
 import { isKorean, titleBody } from '../web/titles.js';
 
 describe('skipReason', () => {
+    const phrases = parsePhrases(readFileSync(new URL('../web/ignore_phrases.txt', import.meta.url), 'utf-8'));
+
     it.each([
         ['PRED-742 AAAAA', '평가 있음'],
         ['[삭제] START-257', '평가 있음'],
@@ -13,9 +16,19 @@ describe('skipReason', () => {
         ['AA-123', ''],
         ['SNOS-125ch', ''],
         ['NTK-615 동영상을 무료 시청', ''],
+        ['DDH-076 영상을 무료 시청', ''],
+        ['DDH-076 무료 시청', ''],
+        ['DDH-076 무료 시청하는 누나', '한글 제목 있음'],
         ['ABW-241 働く痴女系お姉さん vol.18', ''],
         ['START-389 아라카와 소라#新川空(B87(F컵)-W57-H86)', ''],
-    ])('%s → %s', (folder, reason) => expect(skipReason(folder)).toBe(reason));
+    ])('%s → %s', (folder, reason) => expect(skipReason(folder, phrases)).toBe(reason));
+
+    it('문구 목록은 설명과 빈 줄을 빼고, 특수문자와 띄어쓰기 차이를 처리한다', () => {
+        const custom = parsePhrases('\uFEFF# 설명\r\n\r\n 다운 \r\n[무료] 다운.com\r\n');
+        expect(custom).toEqual(['[무료] 다운.com', '다운']);
+        expect(skipReason('SSIS-001 [무료]다운.com', custom)).toBe('');
+        expect(skipReason('SSIS-001 [무료] 다운xcom', custom)).toBe('한글 제목 있음');
+    });
 });
 
 describe('newName', () => {
