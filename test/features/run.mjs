@@ -331,21 +331,24 @@ try {
         check((await row('START-389'))[2].startsWith(RENAMED), '목록이 그대로임');
     });
     await site('5.8', '이름을 바꿔도 내 평가를 남긴다', async () => {
+        // 한글 제목이 있는 폴더는 줄 끝의 다시 조회로, 평가만 있는 폴더는 전체 조회처럼 선택 없이 새 이름이 나와야 한다.
         make('평가', 'START-389 AAAA(메모B) 옛 제목');
+        make('평가', 'START-389 AAAAAA');
         await read(join(TEMP, '평가'));
-        await pick('START-389');
-        await c.click('#start');
+        await c.js(`[...document.querySelectorAll('#rows tr')].find(r=>r.innerText.includes('옛 제목')).cells[9].querySelector('button').click()`);
         await finish();
         await c.click('#previewNames');
         await finish();
-        const name = await c.js(`${field}.value`);
+        const names = await c.js(`[...document.querySelectorAll('#preview tbody textarea')].map(t=>t.value)`);
+        const name = names.find(n => n.includes('메모B')) || names.join(' / ');
+        check(names.length === 2 && names.some(n => /^START-389 AAAAAA .*[가-힣].*#\S+/.test(n)), names.join(' / '));
         check(/^START-389 AAAA\(메모B\) .*[가-힣].*#\S+/.test(name) && !name.includes('옛 제목'), name);
         check(!(await choice()).note.includes('사라질'), '평가가 사라진다는 안내가 남음');
-        await c.js(`(()=>{const b=document.querySelector('#preview tbody input');if(!b.checked)b.click()})()`);
+        await c.js(`(()=>{document.querySelectorAll('#preview tbody input').forEach(b=>{if(!b.checked)b.click()})})()`);
         await c.click('#rename');
         await finish();
-        check(existsSync(join(TEMP, '평가', name)), await message());
-        return name;
+        for (const n of names) check(existsSync(join(TEMP, '평가', n)), await message());
+        return names.join('\n        ');
     });
     await test('5.5', '한글 제목이 있는 폴더는 뺀다', async () => {
         const { items } = await api('scan', { path: NEW });

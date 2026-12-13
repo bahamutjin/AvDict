@@ -103,12 +103,12 @@ async function censoredTitles() {
     return new Set([...titles].filter(([code, title]) => isCensored(title) && !done.includes(code)).map(([code]) => code));
 }
 
-// 이미 정리한 폴더(배우나 한글 제목이 있는 폴더)에서 빠진 정보를 찾는다.
+// 이미 정리한 폴더(배우나 한글 제목, 평가가 있는 폴더)에서 빠진 정보를 찾는다.
 const check = (path) => readFolders(path, async () => {
     const { items, root, unreadable } = await scanFolders(path);
     const historyNote = await syncHistory(items);
     const phrases = parsePhrases(await readFile(IGNORE_PHRASES, 'utf-8'));
-    const worked = items.filter(({ path }) => peopleIn(nameIn(path)).length || skipReason(nameIn(path), phrases));
+    const worked = items.filter(({ path, code }) => peopleIn(nameIn(path)).length || skipReason(nameIn(path), phrases) || headOf(nameIn(path), code) !== code);
     checkScan = { id: ++scanCount, root, items: worked };
     const sizes = actresses.knownSizes();
     const aliases = actresses.aliases();

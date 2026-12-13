@@ -264,7 +264,8 @@ function say(text, bad = false) {
 // FC2(AVJB)는 제목만 가져오므로 저장할 이미지가 없다.
 const hasImages = (item) => item.status === 'found' && item.data.source !== 'AVJB';
 // 제외 대상이어도 직접 선택하면 처리한다.
-const skipped = (item) => (item.selected ? '' : item.skip);
+// asked: 줄 끝의 다시 조회를 눌렀다. 선택한 것처럼 새 이름을 만든다.
+const skipped = (item) => (item.selected || item.asked ? '' : item.skip);
 // 직접 정리한 폴더만 있는 품번은 번역하지 않는다.
 const needsTitle = (item) => item.needsTitle && !skipped(item);
 const needsActress = (item) => item.needsName || item.cast?.some(a => a.needsSize);
@@ -666,7 +667,7 @@ async function scan(path) {
             box.onchange = () => pick([item], box.checked);
             item.row.cells[0].append(box);
             const retry = Object.assign(document.createElement('button'), { type: 'button', textContent: '다시 조회' });
-            retry.onclick = () => lookupAll([item.code]);
+            retry.onclick = () => { item.asked = true; return lookupAll([item.code]); };
             const save = Object.assign(document.createElement('button'), { type: 'button', textContent: '저장' });
             save.onclick = () => saveAll([item]);
             item.row.cells[9].append(retry, save, document.createElement('small'));

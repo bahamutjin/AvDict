@@ -16,18 +16,18 @@ export const parsePhrases = (text) => text.split('\n').map(line => line.normaliz
 // 띄어쓰기가 달라도 같은 문구로 본다.
 const phrasePattern = (phrase) => new RegExp([...phrase.replace(/\s/g, '')].map(c => c.replace(/[.*+?^${}()|[\]\\]/, '\\$&')).join('\\s*'), 'gi');
 
-// 직접 정리한 폴더는 건드리지 않는다. 제외할 이유를 돌려주고, 대상이면 빈 문자열.
+// 폴더명에 적어 둔 내 평가(A~AAAAAA)와 바로 뒤의 괄호 메모. 예: AAAA(젖꼭지B)
+// A 하나는 영어 제목의 관사일 수 있어, 따로 떨어져 있고 뒤에 영어 단어가 없을 때만 평가로 본다.
+const RATING = /(?:(?<![A-Za-z0-9#])A{2,}(?![A-Za-z0-9-])|(?<=^|\s)A(?=\s*\(|\s|$)(?!\s+[A-Za-z]))(?:\s*\((?!B?\d)[^)]*\))?/;
+
+// 직접 정리한 폴더는 건드리지 않는다. 평가(A~AAAAAA)만 있으면 새 이름에 남기므로 대상이다. 제외할 이유를 돌려주고, 대상이면 빈 문자열.
 export function skipReason(folder, phrases = []) {
     const name = folder.normalize('NFC');
-    if (/\[삭제\]|(?<![A-Za-z0-9])A{2,}(?![A-Za-z0-9-])/.test(name)) return '평가 있음';
+    if (name.includes('[삭제]')) return '[삭제] 있음';
     const title = phrases.reduce((text, phrase) => text.replace(phrasePattern(phrase), ''),
-        name.replace(/[가-힣]+(?: [가-힣]+)?\s*#.*$/, ''));      // 배우 정보(한국어명#일본어명)
+        name.replace(/[가-힣]+(?: [가-힣]+)?\s*#.*$/, '').replace(RATING, ' '));      // 배우 정보(한국어명#일본어명)
     return /[가-힣]/.test(title) ? '한글 제목 있음' : '';
 }
-
-// 폴더명에 적어 둔 내 평가(A~AAAAA)와 바로 뒤의 괄호 메모. 예: AAAA(젖꼭지B)
-// A 하나는 영어 제목의 관사일 수 있어, 따로 떨어져 있고 뒤에 영어 단어가 없을 때만 평가로 본다.
-const RATING = /(?:(?<![A-Za-z0-9#])A{2,5}(?![A-Za-z0-9-])|(?<=^|\s)A(?=\s*\(|\s|$)(?!\s+[A-Za-z]))(?:\s*\((?!B?\d)[^)]*\))?/;
 
 // 새 이름의 앞부분: 품번과, 폴더명에 있던 평가
 export const headOf = (folder, code) => sanitize(`${code} ${folder.normalize('NFC').match(RATING)?.[0] ?? ''}`);

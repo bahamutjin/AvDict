@@ -7,9 +7,10 @@ describe('skipReason', () => {
     const phrases = parsePhrases(readFileSync(new URL('../web/ignore_phrases.txt', import.meta.url), 'utf-8'));
 
     it.each([
-        ['PRED-742 AAAAA', '평가 있음'],
-        ['[삭제] START-257', '평가 있음'],
-        ['MIDA-493 AAAAA(젖꼭지) 이노우에 모모', '평가 있음'],
+        ['PRED-742 AAAAA', ''],
+        ['[삭제] START-257', '[삭제] 있음'],
+        ['SIRO-5251 AAAA(아앙아앙)', ''],
+        ['MIDA-493 AAAAA(젖꼭지) 이노우에 모모', '한글 제목 있음'],
         ['PFES-083 출장지에서 집중호우 츠키노에 스이#月野江すい(B85(E컵)-W55-H83)', '한글 제목 있음'],
         ['PFES-083 출장지에서'.normalize('NFD'), '한글 제목 있음'],
         ['START-389', ''],
@@ -21,7 +22,7 @@ describe('skipReason', () => {
         ['DDH-076 무료 시청하는 누나', '한글 제목 있음'],
         ['ABW-241 働く痴女系お姉さん vol.18', ''],
         [`ABW-241 ${'긴 제목 '.repeat(40)}`, '한글 제목 있음'],
-        [`ABW-241 AAA ${'긴 제목 '.repeat(40)}`, '평가 있음'],
+        [`ABW-241 AAA ${'긴 제목 '.repeat(40)}`, '한글 제목 있음'],
         ['START-389 아라카와 소라#新川空(B87(F컵)-W57-H86)', ''],
     ])('%s → %s', (folder, reason) => expect(skipReason(folder, phrases)).toBe(reason));
 
@@ -38,6 +39,7 @@ describe('headOf', () => {
         ['SSIS-001 AAAAA 日本語', 'SSIS-001 AAAAA'],
         ['SSIS-001 AAAA(젖꼭지B) 제목', 'SSIS-001 AAAA(젖꼭지B)'],
         ['시마노 하루카 嶋野遥香 SSIS-001 AAA', 'SSIS-001 AAA'],
+        ['SSIS-001 AAAAAA 제목', 'SSIS-001 AAAAAA'],
         ['SSIS-001 A', 'SSIS-001 A'],
         ['SSIS-001 A(자막) 제목', 'SSIS-001 A(자막)'],
         ['SSIS-001 AA 제목 아오이#葵(B88(A컵)-W58-H86)', 'SSIS-001 AA'],
