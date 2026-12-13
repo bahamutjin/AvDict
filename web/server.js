@@ -117,15 +117,23 @@ function titleOf(data) {
 async function translateTitle(code) {
     const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
-    // 로그인한 Grok CLI → xAI API 키 → folder-renamer의 Gemini 순으로 쓴다.
-    const cli = grokCli();
-    const key = grokKey(ENV_FILE);
+    let translator = 'Gemini';
     if (titleOf(result.data).needsTitle) {
         const body = titleBody(result.data);
-        const ko = cli ? await translateWithCli(body, cli) : key ? await translateWithGrok(body, key) : undefined;
-        await folderRenamer.translate(body, ko);
+        try {
+            await folderRenamer.translate(body);
+        } catch (err) {
+            // Gemini가 실패하면 로그인한 Grok CLI, 없으면 xAI API 키로 번역한다.
+            const cli = grokCli();
+            const key = grokKey(ENV_FILE);
+            if (!cli && !key) throw err;
+            const ko = await (cli ? translateWithCli(body, cli) : translateWithGrok(body, key))
+                .catch(grokErr => { throw new Error(`${err.message} / ${grokErr.message}`); });
+            await folderRenamer.translate(body, ko);
+            translator = 'Grok';
+        }
     }
-    return { ...titleOf(result.data), translator: cli || key ? 'Grok' : 'Gemini' };
+    return { ...titleOf(result.data), translator };
 }
 
 async function findActresses(code) {

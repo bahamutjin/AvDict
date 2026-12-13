@@ -339,7 +339,7 @@ async function translateTitles(targets, prefix = '') {
     stopping = false;
     setBusy(true);
     let done = 0;
-    let by = '';
+    const by = {};
     const errors = [];
     for (const [index, code] of codes.entries()) {
         if (stopping) break;
@@ -347,7 +347,7 @@ async function translateTitles(targets, prefix = '') {
         showProgress(index / codes.length, `${index}/${codes.length}건 완료`);
         try {
             const { translator, ...values } = await api('translate', { code });
-            by = ` (${translator})`;
+            by[translator] = (by[translator] || 0) + 1;
             items.filter(i => i.code === code).forEach(i => draw(Object.assign(i, values)));
             done++;
         } catch (err) {
@@ -357,7 +357,8 @@ async function translateTitles(targets, prefix = '') {
     running = false;
     $('progress').hidden = true;
     setBusy(false);
-    const result = `제목 ${codes.length}건 중 ${done}건 번역${by}` + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : '');
+    const counts = Object.entries(by).map(([name, count]) => `${name} ${count}`).join(', ');
+    const result = `제목 ${codes.length}건 중 ${done}건 번역${counts && ` (${counts})`}` + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : '');
     say((stopping ? '중지했습니다. ' : '') + prefix + result, errors.length > 0);
     return result;
 }

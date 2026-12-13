@@ -5,6 +5,7 @@
 출력은 마지막 줄의 JSON {"ko"}이다.
 """
 import json
+import re
 import sys
 
 sys.path.insert(0, sys.argv[1])
@@ -17,7 +18,8 @@ try:
     ko = request.get("ko") or rename_preview._translate_title_gemini(title)
 except SystemExit:
     sys.exit("folder-renamer의 .env에 GEMINI_API_KEY가 없습니다.")
-if ko == title:  # 실패하면 원문이 돌아온다
+# 실패하면 원문이 돌아온다. 거절 문구도 제목으로 저장하지 않는다.
+if not re.search("[가-힣]", ko) or re.match("[\"']?(번역 ?불가|죄송)", ko):
     sys.exit("번역 결과를 받지 못했습니다.")
 common.update_json(common.TRANSLATION_CACHE_FILE, lambda cache: cache.__setitem__(title, ko))
 print(json.dumps({"ko": ko}, ensure_ascii=False))
