@@ -3,12 +3,12 @@ import { execFile } from 'child_process';
 import { readFile } from 'fs/promises';
 import { basename, isAbsolute, relative } from 'path';
 import { fileURLToPath } from 'url';
-import { scanFolders } from './scan.js';
+import { hasImages, scanFolders } from './scan.js';
 import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
 import { waitForLogin } from './login.js';
 import { addHistory, movePath, readHistory, savedImages } from './history.js';
-import { fits, fullName, nameProblem, parsePhrases, skipReason, titleRoom } from './naming.js';
+import { fits, fullName, nameProblem, parsePhrases, peopleIn, skipReason, titleRoom } from './naming.js';
 import { renameFolder } from './rename.js';
 import { createActresses } from './actresses.js';
 import { createFolderRenamer } from './folder-renamer.js';
@@ -28,7 +28,7 @@ const actresses = createActresses(
 const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
-const NAMING = new URL('./naming.js', import.meta.url);
+const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url) };
 
 function run(file, args) {
     return new Promise((resolve) => {
@@ -51,22 +51,50 @@ async function chooseFolder() {
 
 // 저장 위치는 요청값이 아니라 마지막으로 읽은 목록에서만 고른다.
 let lastScan = { id: 0, root: '', items: [] };
+// '정리한 폴더 점검' 탭의 목록. 두 탭은 서로의 목록을 바꾸지 않는다.
+let checkScan = { id: 0, root: '', items: [] };
+let scanCount = 0;
 
-async function scan(path) {
+const scan = (path) => readFolders(path, async () => {
+    const { items, ...rest } = await scanFolders(path);
+    const phrases = parsePhrases(await readFile(IGNORE_PHRASES, 'utf-8'));
+    lastScan = { id: ++scanCount, root: rest.root, items };
+    // 같은 폴더에 마지막으로 이미지를 저장한 기록을 함께 보여준다.
+    const saved = savedImages(await readHistory(HISTORY));
+    return {
+        ...rest,
+        id: lastScan.id,
+        items: items.map(({ folder, code, path }) => ({
+            folder, code, last: saved.get(path.normalize('NFC')), skip: skipReason(basename(folder), phrases),
+        })),
+    };
+});
+
+// 폴더명에 빠진 정보. 사이즈를 이미 아는 배우는 값도 함께 준다.
+function missingIn(name, sizes) {
+    const people = peopleIn(name);
+    return { noActress: !people.length, noSizes: people.filter(p => !p.hasSizes).map(({ ja }) => ({ ja, sizes: sizes[ja] || '' })) };
+}
+
+// 이미 정리한 폴더(배우나 한글 제목이 있는 폴더)에서 빠진 정보를 찾는다.
+const check = (path) => readFolders(path, async () => {
+    const { items, root, unreadable } = await scanFolders(path);
+    const phrases = parsePhrases(await readFile(IGNORE_PHRASES, 'utf-8'));
+    const worked = items.filter(({ path }) => peopleIn(basename(path)).length || skipReason(basename(path), phrases));
+    checkScan = { id: ++scanCount, root, items: worked };
+    const sizes = actresses.knownSizes();
+    const result = [];
+    for (const { folder, code, path } of worked) {
+        // 못 읽은 폴더에는 저장하지 않는다.
+        result.push({ folder, code, hasImages: await hasImages(path).catch(() => true), ...missingIn(basename(path), sizes) });
+    }
+    return { id: checkScan.id, root, items: result, others: items.length - worked.length, unreadable };
+});
+
+async function readFolders(path, read) {
     if (!path || !isAbsolute(path)) throw new Error('폴더의 전체 경로를 입력하세요.');
     try {
-        const { items, ...rest } = await scanFolders(path);
-        const phrases = parsePhrases(await readFile(IGNORE_PHRASES, 'utf-8'));
-        lastScan = { id: lastScan.id + 1, root: rest.root, items };
-        // 같은 폴더에 마지막으로 이미지를 저장한 기록을 함께 보여준다.
-        const saved = savedImages(await readHistory(HISTORY));
-        return {
-            ...rest,
-            id: lastScan.id,
-            items: items.map(({ folder, code, path }) => ({
-                folder, code, last: saved.get(path.normalize('NFC')), skip: skipReason(basename(folder), phrases),
-            })),
-        };
+        return await read();
     } catch (err) {
         const reasons = {
             ENOENT: '폴더를 찾을 수 없습니다.',
@@ -106,7 +134,7 @@ const describe = (item, data) => ({
 async function lookupAndRecord({ code, again }) {
     const result = await lookup(code, 'auto', again);
     const status = { found: '완료', not_found: '번호 없음', error: '조회 실패' }[result.status];
-    await record(lastScan.items.filter(item => item.code === code).map(item =>
+    await record(itemsOf(code).map(item =>
         ({ ...describe(item, result.data), 작업: '조회', 결과: status, 메모: result.message })));
     return withCast(code, result);
 }
@@ -165,18 +193,22 @@ async function shortenTitle(code) {
 }
 
 // 미리보기에서 확인한 이름으로 실제 폴더명을 바꾼다.
-async function renameItem({ scanId, index, name }) {
+// keep: 이미 정리한 이름에 빠진 정보만 넣을 때
+async function renameItem({ scanId, index, name, keep = false }) {
     const item = itemOf(scanId, index);
-    const problem = nameProblem(item.code, name);
+    const problem = nameProblem(item.code, name, keep);
     if (problem) throw new Error(problem);
     const { data } = await lookup(item.code);   // 이미 조회한 품번은 캐시에서 읽는다.
-    if (!data) throw new Error('먼저 품번을 조회하세요.');
+    if (!data && !keep) throw new Error('먼저 품번을 조회하세요.');
 
     // 전체 이름이 길어서 줄였으면 전체 내용을 폴더 안에 남긴다.
-    const full = fullName(item.code, titleOf(data).titleKo, actresses.castOf(item.code, data)[0]);
-    const backup = !fits(full) && {
+    const old = basename(item.path).normalize('NFC');
+    const titleKo = data ? titleOf(data).titleKo : '';
+    const full = keep ? old : fullName(item.code, titleKo, actresses.castOf(item.code, data)[0]);
+    const isCut = keep ? !name.startsWith(old.split(/\s*#/)[0].replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim()) : !fits(full);
+    const backup = isCut && {
         file: `${item.code}_title.txt`,
-        text: `전체 폴더명: ${full}\n번역 제목: ${titleOf(data).titleKo}\n원제: ${data.title}\n이전 폴더명: ${basename(item.path).normalize('NFC')}\n\n`,
+        text: `전체 폴더명: ${full}\n번역 제목: ${titleKo}\n원제: ${data?.title || ''}\n이전 폴더명: ${old}\n\n`,
     };
     const before = item.path;
     let after;
@@ -187,13 +219,16 @@ async function renameItem({ scanId, index, name }) {
         throw err;
     }
     // 이름이 바뀐 폴더와 그 하위 폴더의 경로를 맞춘다.
-    lastScan.root = movePath(lastScan.root, before, after);
-    for (const i of lastScan.items) {
-        i.path = movePath(i.path, before, after);
-        i.folder = (relative(lastScan.root, i.path) || basename(i.path)).normalize('NFC');
+    for (const scan of [lastScan, checkScan]) {
+        scan.root = movePath(scan.root, before, after);
+        for (const i of scan.items) {
+            i.path = movePath(i.path, before, after);
+            i.folder = (relative(scan.root, i.path) || basename(i.path)).normalize('NFC');
+        }
     }
+    const { root, items } = scanId === lastScan.id ? lastScan : checkScan;
     await record([{ ...describe(item, data), 작업: '폴더명 변경', 결과: '완료', 메모: `이전 경로: ${before.normalize('NFC')}` }]);
-    return { root: lastScan.root, folders: lastScan.items.map(i => i.folder) };
+    return { root, folders: items.map(i => i.folder), missing: missingIn(name, actresses.knownSizes()) };
 }
 
 async function findActresses({ code, again }) {
@@ -201,7 +236,7 @@ async function findActresses({ code, again }) {
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
     await actresses.find(code, result.data, fetchPage, again);
     const updated = withCast(code, result);
-    await record(lastScan.items.filter(item => item.code === code).map(item =>
+    await record(itemsOf(code).map(item =>
         ({ ...describe(item, result.data), 작업: '배우명 찾기', 결과: updated.needsName ? '일부 또는 전부 못 찾음' : '완료' })));
     return updated;
 }
@@ -211,7 +246,7 @@ async function findOnWiki(code) {
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
     const onWiki = await actresses.findOnWiki(code, result.data, fetchPage);
     const updated = withCast(code, result);
-    await record(lastScan.items.filter(item => item.code === code).map(item => ({
+    await record(itemsOf(code).map(item => ({
         ...describe(item, result.data), 작업: '배우명 찾기 (av-wiki)',
         결과: !onWiki ? 'av-wiki에 없음' : updated.needsName ? '한국어명 못 찾음' : '완료',
     })));
@@ -258,8 +293,12 @@ async function saveScreenshots({ code, path }) {
     return { source: 'JAVDB', ...await saveImages(path, images, onProgress) };
 }
 
+// 두 탭의 목록에서 이 품번인 폴더. 같은 폴더는 한 번만 센다.
+const itemsOf = (code) => [...new Map([...lastScan.items, ...checkScan.items].filter(item => item.code === code).map(item => [item.path, item])).values()];
+
 function itemOf(scanId, index) {
-    const item = scanId === lastScan.id && Number.isInteger(index) ? lastScan.items[index] : null;
+    const scan = [lastScan, checkScan].find(({ id }) => id && id === scanId);
+    const item = scan && Number.isInteger(index) ? scan.items[index] : null;
     if (!item) throw new Error('폴더 목록이 바뀌었습니다. 품번을 다시 읽어 주세요.');
     return item;
 }
@@ -306,6 +345,7 @@ async function fetchJavbusCover(path) {
 const API = {
     '/api/choose': () => chooseFolder(),
     '/api/scan': (body) => scan(body.path),
+    '/api/check': (body) => check(body.path),
     '/api/lookup': (body) => lookupAndRecord(body),
     '/api/images': (body) => images(body),
     '/api/progress': () => progress,
@@ -340,7 +380,7 @@ const server = createServer(async (req, res) => {
         return send(403, { error: '허용되지 않은 주소입니다.' });
     }
     if (req.method === 'GET' && req.url === '/') return send(200, await readFile(PAGE), 'text/html');
-    if (req.method === 'GET' && req.url === '/naming.js') return send(200, await readFile(NAMING), 'text/javascript');
+    if (req.method === 'GET' && Object.hasOwn(SCRIPTS, req.url)) return send(200, await readFile(SCRIPTS[req.url]), 'text/javascript');
 
     const cover = req.method === 'GET' && req.url.match(/^\/javbus(\/pics\/[\w/-]+\.\w+)$/);
     if (cover) {

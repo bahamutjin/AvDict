@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { fullName, nameProblem, newName, parsePhrases, skipReason, titleRoom } from '../web/naming.js';
+import { completeName, fits, fullName, nameProblem, peopleIn, newName, parsePhrases, skipReason, titleRoom } from '../web/naming.js';
 import { isKorean, titleBody } from '../web/titles.js';
 
 describe('skipReason', () => {
@@ -71,6 +71,52 @@ describe('newName', () => {
         for (const name of [undefined, 'START-389', '../START-389 여행', 'START-389 ../../여행', 'START-389 여행.', 'START-389 여행?', `START-389 ${'가'.repeat(200)}`]) {
             expect(nameProblem('START-389', name)).not.toBe('');
         }
+    });
+});
+
+describe('정리한 폴더명', () => {
+    const sizes = { 新川空: 'B87(F컵)-W57-H86', 夢実かなえ: 'B90-W58-H88', 舞原聖: 'B91-W60-H89', AIKA: 'B79-W52-H78' };
+    const actress = { ja: '新川空', ko: '아라카와 소라', sizes: '' };
+
+    it.each([
+        ['START-315 AAAAA 제목 아라카와 소라#新川空(B90(F컵)-W57-H88)', [['新川空', true]]],
+        ['JUFE-525 제목 모모조노 레나#桃園怜奈(97(I컵)-W56-H91)', [['桃園怜奈', true]]],
+        ['MIDV-542 이치고 에리카#一心えりか (B93(H컵)-W55-H91)', [['一心えりか', true]]],
+        ['SAME-090 제목... 나나미 티나#七海ティナ', [['七海ティナ', false]]],
+        ['FYD-067 오오타니 후타바#大谷双葉 & 유메미 카나에#夢実かなえ', [['大谷双葉', false], ['夢実かなえ', false]]],
+        ['DLDSS-206 마이하라 히지리#舞原聖(히지리 히바리#聖ひばり)', [['舞原聖', false]]],
+        ['PAK-033 난(Nand)가틱 천국 #023', []],
+        ['CHUC-038 날라리 OL 미즈키(24) 야요이 미즈키', []],
+    ])('배우와 사이즈 유무를 읽는다: %s', (name, expected) => {
+        expect(peopleIn(name).map(p => [p.ja, p.hasSizes])).toEqual(expected);
+    });
+
+    it.each([
+        ['[삭제]FRD-008 AAA 제목. 아라카와 소라#新川空', '[삭제]FRD-008 AAA 제목. 아라카와 소라#新川空(B87(F컵)-W57-H86)'],
+        ['MKMP-624 대집합 아이카#AIKA', 'MKMP-624 대집합 아이카#AIKA(B79-W52-H78)'],
+        ['FYD-067 오오타니 후타바#大谷双葉 & 유메미 카나에#夢実かなえ', 'FYD-067 오오타니 후타바#大谷双葉 & 유메미 카나에#夢実かなえ(B90-W58-H88)'],
+        ['DLDSS-206 마이하라 히지리#舞原聖(히지리 히바리#聖ひばり)', 'DLDSS-206 마이하라 히지리#舞原聖(B91-W60-H89)(히지리 히바리#聖ひばり)'],
+        ['START-1 제목 아라카와 소라#新川空(B80-W57-H80)', 'START-1 제목 아라카와 소라#新川空(B80-W57-H80)'],
+    ])('빠진 사이즈만 넣는다: %s', (name, expected) => expect(completeName(name, sizes, actress)).toBe(expected));
+
+    it('배우가 없으면 끝에 넣고, 이미 있는 한국어명은 겹치지 않게 한다', () => {
+        expect(completeName('pred-179 AAA(젖꼭지) 동창회', sizes, actress)).toBe('pred-179 AAA(젖꼭지) 동창회 아라카와 소라#新川空(B87(F컵)-W57-H86)');
+        expect(completeName('CLOT-042 가정교사 아라카와 소라', sizes, actress)).toBe('CLOT-042 가정교사 아라카와 소라#新川空(B87(F컵)-W57-H86)');
+        expect(completeName('CLOT-042 가정교사', {}, undefined)).toBe('CLOT-042 가정교사');
+    });
+
+    it('길면 앞의 평가와 배우 정보를 지키고 제목 끝만 줄인다', () => {
+        for (const name of [`SSIS-1 AAAAA ${'긴 제목 '.repeat(40)}`, `SSIS-1 AAAAA ${'긴 제목 '.repeat(40)}아라카와 소라#新川空`]) {
+            const result = completeName(name, sizes, actress);
+            expect(fits(result)).toBe(true);
+            expect(result).toMatch(/^SSIS-1 AAAAA 긴 제목 .* 아라카와 소라#新川空\(B87\(F컵\)-W57-H86\)$/);
+        }
+    });
+
+    it('이미 정리한 이름은 품번 앞의 표시를 허용한다', () => {
+        expect(nameProblem('FRD-008', '[삭제]frd-008 제목', true)).toBe('');
+        expect(nameProblem('FRD-008', '제목', true)).not.toBe('');
+        expect(nameProblem('FRD-008', 'FRD-008 ../제목', true)).not.toBe('');
     });
 });
 

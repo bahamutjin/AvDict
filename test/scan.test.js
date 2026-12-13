@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { extractCode, scanFolders } from '../web/scan.js';
+import { extractCode, hasImages, scanFolders } from '../web/scan.js';
 
 describe('extractCode', () => {
     it.each([
@@ -46,6 +46,18 @@ describe('scanFolders', () => {
         mkdirSync(join(parent, 'ABP-101'), { recursive: true });
         expect((await scanFolders(parent)).items.map(i => i.code)).toEqual(['ABP-101']);
         rmSync(parent, { recursive: true });
+    });
+
+    it('사진은 폴더 안과 품번이 없는 하위 폴더에서만 찾는다', async () => {
+        const dir = join(root, 'IPX-100');
+        for (const sub of ['사진', 'IPX-101']) mkdirSync(join(dir, sub), { recursive: true });
+        writeFileSync(join(dir, '._a.jpg'), '');
+        writeFileSync(join(dir, 'a.mp4'), '');
+        writeFileSync(join(dir, 'IPX-101/b.jpg'), '');
+        expect(await hasImages(dir)).toBe(false);
+        writeFileSync(join(dir, '사진/c.PNG'), '');
+        expect(await hasImages(dir)).toBe(true);
+        rmSync(dir, { recursive: true });
     });
 
     it('없는 폴더는 오류로 처리한다', async () => {

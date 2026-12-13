@@ -58,8 +58,45 @@ export function titleRoom(code, actress) {
 }
 
 // 폴더명으로 쓸 수 없는 이유. 쓸 수 있으면 빈 문자열.
-export function nameProblem(code, name) {
-    if (typeof name !== 'string' || !name.startsWith(`${code} `)) return `"${code} "로 시작해야 합니다.`;
+// keep: 이미 정리한 이름을 고칠 때. [삭제]나 소문자 품번으로 시작해도 되고, 품번의 숫자만 남아 있으면 된다.
+export function nameProblem(code, name, keep = false) {
+    if (typeof name !== 'string') return '이름이 없습니다.';
+    if (keep ? !name.includes(code.split('-').pop()) : !name.startsWith(`${code} `)) return keep ? '품번이 빠졌습니다.' : `"${code} "로 시작해야 합니다.`;
     if (sanitize(name) !== name) return '쓸 수 없는 문자(\\ / : * ? " < > |)가 있거나 점·공백으로 끝납니다.';
     return fits(name) ? '' : '너무 깁니다. Mac에서 안 보일 수 있으니 길이를 100% 이하로 줄이세요.';
+}
+
+// 이미 정리한 폴더명에서 배우(한국어명#일본어명)를 찾는다: [{ ja, start, end, hasSizes }]
+// '천국 #023'처럼 이름이 아닌 것과 '舞原聖(히지리 히바리#聖ひばり)'의 괄호 안 별명은 뺀다.
+const PERSON = /([가-힣]+(?: [가-힣]+)?)\s*#\s*([A-Za-z\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・]+)/gu;
+const SIZES = /\(\s*B?\d{2,3}(?:\([^)]*\))?\s*-\s*W?\d{2}/;
+
+export function peopleIn(name) {
+    const found = [...name.matchAll(PERSON)].filter(m => name[m.index - 1] !== '(');
+    return found.map((m, i) => ({
+        ja: m[2], start: m.index, end: m.index + m[0].length,
+        hasSizes: SIZES.test(name.slice(m.index + m[0].length, found[i + 1]?.index)),
+    }));
+}
+
+// 이미 정리한 폴더명에 빠진 정보만 넣는다. 제목과 평가는 그대로 둔다.
+// sizes: { 일본어명: 쓰리사이즈 }, actress: 이름에 배우가 없을 때 넣을 배우
+export function completeName(folder, sizes, actress) {
+    let name = sanitize(folder);
+    const people = peopleIn(name);
+    for (const { ja, end, hasSizes } of people.reverse()) {
+        if (!hasSizes && sizes[ja]) name = `${name.slice(0, end)}(${sizes[ja]})${name.slice(end)}`;
+    }
+    if (!people.length && actress?.ko) {
+        const person = personOf({ ...actress, sizes: sizes[actress.ja] || actress.sizes });
+        name = name.endsWith(` ${actress.ko}`) ? name.slice(0, -actress.ko.length) + person : `${name} ${person}`;
+    }
+    if (fits(name)) return name;
+    // 길면 배우 정보는 지키고 제목 끝만 줄인다.
+    const start = peopleIn(name)[0]?.start ?? name.length;
+    const title = [...name.slice(0, start).trimEnd()];
+    const rest = name.slice(start);
+    const join = () => sanitize(`${title.join('').trimEnd()} ${rest}`);
+    while (!fits(join()) && title.length) title.pop();
+    return join();
 }

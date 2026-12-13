@@ -20,6 +20,19 @@ export function extractCode(name) {
     return null;
 }
 
+const IMAGE = /^(?!\._).*\.(jpe?g|png|webp)$/i;
+
+// 폴더 바로 안이나, 품번이 없는 하위 폴더 안에 사진이 있는지
+export async function hasImages(dir) {
+    const entries = await readdir(dir, { withFileTypes: true });
+    if (entries.some(entry => entry.isFile() && IMAGE.test(entry.name))) return true;
+    for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith('.') || extractCode(entry.name)) continue;
+        if ((await readdir(join(dir, entry.name.normalize('NFC'))).catch(() => [])).some(name => IMAGE.test(name))) return true;
+    }
+    return false;
+}
+
 // 하위 폴더를 재귀적으로 읽는다. 숨김 폴더와 심볼릭 링크는 제외한다.
 export async function scanFolders(path) {
     const root = resolve(path);   // 폴더 선택 창이 붙이는 끝의 /를 뗀다.

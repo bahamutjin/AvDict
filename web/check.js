@@ -1,0 +1,247 @@
+// '정리한 폴더 점검' 탭: 폴더명에 빠진 배우명·쓰리사이즈를 채우고, 사진이 없는 폴더에 사진만 저장한다.
+import { completeName, nameProblem, usage } from '/naming.js';
+
+const $ = (id) => document.getElementById(id);
+const make = (tag, props) => Object.assign(document.createElement(tag), props);
+// FC2는 배우 자료와 사진을 주는 사이트가 없다.
+const isFc2 = (item) => item.code.startsWith('FC2');
+const lacksName = (item) => item.noActress || item.noSizes.length > 0;
+const FILTERS = {
+    all: (item) => lacksName(item) || !item.hasImages,
+    actress: (item) => item.noActress,
+    sizes: (item) => item.noSizes.length > 0,
+    images: (item) => !item.hasImages,
+};
+
+export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
+    let items = [];
+    let scanId = 0;
+
+    const shown = () => items.filter(item => item.row && !item.row.hidden);
+    const picked = () => shown().filter(item => item.box.checked);
+    // 선택한 폴더가 있으면 그것만, 없으면 목록에 보이는 폴더 전부
+    const targets = () => (picked().length ? picked() : shown()).filter(item => !isFc2(item));
+    const ready = () => shown().filter(item => item.apply.checked);
+    const currentName = (item) => item.folder.split('/').pop();
+
+    // 작업이 끝나거나 선택이 바뀔 때마다 버튼 상태를 맞춘다.
+    function refresh(busy = false) {
+        const names = targets().filter(lacksName).length;
+        const images = targets().filter(item => !item.hasImages).length;
+        const count = ready().length;
+        $('checkFind').textContent = `빠진 배우명·사이즈 찾기 (${names})`;
+        $('checkImages').textContent = `사진만 저장 (${images})`;
+        $('checkRename').textContent = `이름 ${count}개 변경`;
+        $('checkFind').disabled = busy || !names;
+        $('checkImages').disabled = busy || !images;
+        $('checkRename').disabled = busy || !count;
+        $('checkStop').disabled = !busy;
+        const visible = shown();
+        $('checkAll').checked = visible.length > 0 && picked().length === visible.length;
+        $('checkPicked').textContent = picked().length ? `${picked().length}개 선택. 선택한 폴더만 작업합니다.`
+            : `${visible.length}개 표시. 선택하지 않으면 표시된 폴더 전부를 작업합니다.`;
+        if (!busy) items.forEach(item => item.row && updateName(item));
+    }
+
+    function updateName(item) {
+        const name = item.field.value.normalize('NFC').replace(/\s+/g, ' ').trim();
+        const problem = name && name !== currentName(item) ? nameProblem(item.code, name, true) : '';
+        item.newName = name;
+        item.apply.disabled = !name || name === currentName(item) || Boolean(problem);
+        if (item.apply.disabled) item.apply.checked = false;
+        item.length.textContent = name ? `${Math.ceil(usage(name) * 100)}% · ${name.length}자${problem && ` · ${problem}`}` : '';
+        item.length.className = problem ? 'error' : '';
+    }
+
+    // 찾은 정보로 새 이름을 만든다. 바뀌는 것이 없으면 칸을 숨긴다.
+    function suggest(item, sizes, actress) {
+        const name = completeName(currentName(item), sizes, actress);
+        const changed = name !== completeName(currentName(item), {});
+        item.field.value = changed ? name : '';
+        item.nameBox.hidden = !changed;
+        item.apply.disabled = false;
+        item.apply.checked = changed;
+        updateName(item);
+        return changed;
+    }
+
+    function draw(item) {
+        item.folderCell.textContent = item.folder;
+        const missing = [item.noActress && '배우명', (item.noActress || item.noSizes.length > 0) && '쓰리사이즈', !item.hasImages && '사진'].filter(Boolean);
+        item.missing.textContent = missing.join(', ') || '없음';
+        item.missing.className = missing.length ? 'error' : 'found';
+        item.note.textContent = item.message || (isFc2(item) ? 'FC2는 자동으로 찾을 수 없음' : '');
+        item.note.className = item.failed ? 'error' : '';
+    }
+
+    function applyFilter() {
+        const test = FILTERS[$('checkFilter').value];
+        const noDeleted = $('checkNoDeleted').checked;
+        for (const item of items) {
+            // 방금 처리한 폴더는 결과를 볼 수 있게 남겨 둔다.
+            item.row.hidden = (noDeleted && /\[삭제\]/.test(item.folder)) || !(test(item) || item.done);
+            if (item.row.hidden) item.box.checked = false;
+        }
+        refresh();
+    }
+
+    function addRow(item) {
+        item.row = document.createElement('tr');
+        item.box = make('input', { type: 'checkbox', ariaLabel: `${item.folder} 선택`, onchange: () => refresh() });
+        item.row.insertCell().append(item.box);
+        item.folderCell = item.row.insertCell();
+        item.missing = item.row.insertCell();
+        item.apply = make('input', { type: 'checkbox', disabled: true, onchange: () => refresh() });
+        item.field = make('textarea', { rows: 2, spellcheck: false, ariaLabel: `${item.folder} 새 이름` });
+        item.field.oninput = () => {
+            updateName(item);
+            if (!item.apply.disabled) item.apply.checked = true;
+            refresh();
+        };
+        item.length = document.createElement('small');
+        const label = make('label', { textContent: ' 이 이름으로 변경' });
+        label.prepend(item.apply);
+        item.nameBox = make('div', { hidden: true });
+        item.nameBox.append(item.field, label, item.length);
+        item.row.insertCell().append(item.nameBox);
+        item.note = item.row.insertCell();
+        draw(item);
+        return item.row;
+    }
+
+    async function scan(path) {
+        await job(async () => {
+            say('정리한 폴더와 사진을 확인하는 중입니다.');
+            const result = await api('check', { path });
+            $('path').value = result.root;
+            scanId = result.id;
+            items = result.items.map((item, index) => ({ ...item, index }));
+            $('checkRows').replaceChildren(...items.map(addRow));
+            $('checkResult').hidden = false;
+            const count = (test) => items.filter(test).length;
+            say(`정리한 폴더 ${items.length}개: 배우명 없음 ${count(FILTERS.actress)}, 쓰리사이즈 없음 ${count(FILTERS.sizes)}, 사진 없음 ${count(FILTERS.images)}.`
+                + (result.others ? ` 아직 정리하지 않은 폴더 ${result.others}개는 제외했습니다.` : '')
+                + (result.unreadable.length ? ` 읽지 못한 폴더 ${result.unreadable.length}개.` : ''));
+        });
+        applyFilter();
+    }
+
+    // 이름에 배우가 없으면 품번으로 배우를 찾는다. avdbs에 없으면 av-wiki에서 찾는다.
+    async function findActress(code) {
+        const result = await api('lookup', { code });
+        if (result.status !== 'found') throw new Error(result.message || '품번을 찾을 수 없음');
+        const known = ({ cast }) => cast.find(actress => actress.ko);
+        if (known(result) && !result.needsName) return known(result);
+        const found = await apiWithLogin('actresses', { code });
+        return known(found) || known(await apiWithLogin('wiki', { code }));
+    }
+
+    async function find() {
+        const list = targets().filter(lacksName);
+        const sizes = {};   // 같은 배우는 한 번만 찾는다.
+        const sizesOf = async (ja, known) => {
+            if (!(ja in sizes)) sizes[ja] = known || (await apiWithLogin('sizes', { ja })).sizes || '';
+            return sizes[ja];
+        };
+        let done = 0;
+        await job(async (each) => {
+            await each(list, async (item, label) => {
+                say(`${item.code} 배우명·사이즈 찾는 중 (${label}). Chrome에 사람 확인이 뜨면 눌러 주세요.`);
+                Object.assign(item, { message: '', failed: false, done: true });
+                const notes = [];
+                let actress;
+                try {
+                    if (item.noActress) {
+                        actress = await findActress(item.code);
+                        if (!actress) throw new Error('배우명을 찾지 못함');
+                    }
+                    for (const person of actress ? [actress] : item.noSizes) {
+                        const found = await sizesOf(person.ja, person.sizes)
+                            .catch(err => { notes.push(`${person.ja}: ${err.message}`); return null; });
+                        if (found === '') notes.push(`${person.ja} 쓰리사이즈를 찾지 못함`);
+                    }
+                } catch (err) {
+                    notes.push(err.message);
+                }
+                const known = Object.fromEntries(Object.entries(sizes).filter(([, value]) => value));
+                if (suggest(item, known, actress)) {
+                    done++;
+                    notes.unshift('새 이름을 확인하세요');
+                }
+                Object.assign(item, { message: notes.join(' / '), failed: !item.newName });
+                draw(item);
+            });
+            say(`${list.length}개 중 ${done}개의 빠진 정보를 찾았습니다. 새 이름을 확인한 뒤 변경하세요.`);
+        });
+    }
+
+    async function rename() {
+        const list = ready();
+        let done = 0;
+        await job(async (each) => {
+            await each(list, async (item, label) => {
+                say(`${item.code} 폴더명 변경 중 (${label})`);
+                try {
+                    const { root, folders, missing } = await api('rename', { scanId, index: item.index, name: item.newName, keep: true });
+                    items.forEach(i => { i.folder = folders[i.index]; });
+                    Object.assign(item, missing, { message: '이름 변경 완료', failed: false, done: true });
+                    item.nameBox.hidden = true;
+                    item.field.value = '';
+                    $('path').value = root;
+                    done++;
+                } catch (err) {
+                    Object.assign(item, { message: err.message, failed: true });
+                    item.apply.checked = false;
+                }
+                items.forEach(draw);
+            });
+            say(`폴더 ${list.length}개 중 ${done}개 이름을 변경했습니다.`, done < list.length);
+        });
+    }
+
+    async function saveImages() {
+        const list = targets().filter(item => !item.hasImages);
+        let done = 0;
+        await job(async (each) => {
+            await each(list, async (item, label, index) => {
+                say(`${item.code} 사진 저장 중 (${label})`);
+                const stopWatching = watchProgress(index, list.length);
+                try {
+                    const { cover, screenshots, error } = await apiWithLogin('images', { scanId, index: item.index });
+                    const failed = [...cover.failed, ...(screenshots?.failed || [])];
+                    const count = cover.saved + cover.existing + (screenshots ? screenshots.saved + screenshots.existing : 0);
+                    item.hasImages = count > 0;
+                    if (count) done++;
+                    Object.assign(item, {
+                        message: [count ? `사진 ${count}장` : '저장한 사진 없음', error, failed.length && `${failed.length}장 실패 (${failed[0]})`].filter(Boolean).join(' / '),
+                        failed: !count || failed.length > 0 || Boolean(error),
+                    });
+                } catch (err) {
+                    Object.assign(item, { message: err.message, failed: true });
+                } finally {
+                    stopWatching();
+                }
+                item.done = true;
+                draw(item);
+            });
+            say(`폴더 ${list.length}개 중 ${done}개에 사진을 저장했습니다.`, done < list.length);
+        });
+    }
+
+    $('checkFind').onclick = find;
+    $('checkRename').onclick = rename;
+    $('checkImages').onclick = saveImages;
+    $('checkFilter').onchange = applyFilter;
+    $('checkNoDeleted').onchange = applyFilter;
+    $('checkAll').onchange = ({ target }) => {
+        shown().forEach(item => { item.box.checked = target.checked; });
+        refresh();
+    };
+    // 다른 탭에서 폴더명이 바뀌면 이 목록의 이름은 옛것이므로 다시 읽게 한다.
+    const reset = () => {
+        items = [];
+        $('checkRows').replaceChildren();
+        $('checkResult').hidden = true;
+    };
+    return { scan, refresh, reset };
+}

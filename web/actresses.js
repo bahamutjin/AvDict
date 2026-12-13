@@ -85,7 +85,11 @@ export function createActresses(ownFile, shared) {
         if (!ko) throw new Error('먼저 배우명을 찾으세요.');
         return ko;
     }
-    const findSizes = async (ja, fetchPage) => shared.findSizes(ja, koOf(ja), fetchPage);
+    // 폴더명에서 읽은 배우는 한국어명을 모를 수 있으므로 먼저 찾는다.
+    async function findSizes(ja, fetchPage) {
+        await fillKorean('', { actresses: [ja] }, fetchPage);
+        return shared.findSizes(ja, koOf(ja), fetchPage);
+    }
     const chooseSize = async (ja, site) => shared.chooseSize(ja, koOf(ja), site);
 
     // 사이즈와 선택할 값만 다시 읽는다.
@@ -94,5 +98,7 @@ export function createActresses(ownFile, shared) {
         return { sizes, choices, needsSize: false };
     }
 
-    return { castOf, needsSearch, find, findOnWiki, findSizes, chooseSize, sizeOf };
+    const knownSizes = () => Object.fromEntries(Object.entries(shared.people()).map(([ja, { sizes }]) => [ja, sizes]).filter(([, sizes]) => sizes));
+
+    return { knownSizes, castOf, needsSearch, find, findOnWiki, findSizes, chooseSize, sizeOf };
 }

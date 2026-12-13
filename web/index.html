@@ -40,6 +40,15 @@ td small{display:block;color:var(--soft);white-space:normal}
 .found{color:var(--ok)}.not_found,.error{color:var(--bad)}
 #items th:nth-child(1){width:36px}#items th:nth-child(2){width:144px}#items th:nth-child(3){width:20%}#items th:nth-child(7){width:13%}
 #items tr.picked{background:var(--field)}
+.tabs{display:flex;gap:4px;margin-bottom:18px;border-bottom:1px solid var(--line)}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--soft)}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--main);font-weight:600}
+[role=tabpanel][hidden],#checkResult[hidden]{display:none}
+.bar select{min-height:44px;padding:0 10px;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:8px}
+#checkPicked{margin:0 0 12px;color:var(--soft)}
+#checkItems input{flex:none;width:18px;min-height:18px;margin:3px 0 0;accent-color:var(--main)}
+#checkItems th:nth-child(1){width:36px}#checkItems th:nth-child(2){width:32%}#checkItems th:nth-child(3){width:120px}#checkItems th:nth-child(5){width:20%}
+#checkItems label{display:flex;gap:8px;margin-top:4px;cursor:pointer}
 #picked{margin:0 0 12px;color:var(--soft)}
 #preview{margin:0 0 20px;padding:16px;border:1px solid var(--line);border-radius:8px}
 #preview[hidden]{display:none}
@@ -48,7 +57,7 @@ td small{display:block;color:var(--soft);white-space:normal}
 #preview .scroll{max-height:520px;overflow:auto}
 #preview table{min-width:760px}
 #preview .bar{margin:12px 0 0}
-#preview textarea{display:block;width:100%;min-height:52px;padding:6px 8px;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:6px;resize:vertical;field-sizing:content}
+#preview textarea,#checkItems textarea{display:block;width:100%;min-height:52px;padding:6px 8px;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:6px;resize:vertical;field-sizing:content}
 #preview td button{margin-top:6px}
 #preview th:first-child{width:36px}#preview th:nth-child(2){width:28%}#preview th:nth-child(4){width:64px}#preview th:nth-child(5){width:20%}
 #items input,#preview input{width:18px;min-height:18px;margin:3px 0 0;accent-color:var(--main)}
@@ -62,6 +71,10 @@ li{overflow-wrap:anywhere}
 <body>
 <main>
 <h1>폴더에서 품번 조회</h1>
+<div class="tabs" role="tablist">
+  <button type="button" role="tab" id="tabWork" aria-controls="work" aria-selected="true">새 폴더 정리</button>
+  <button type="button" role="tab" id="tabCheck" aria-controls="check" aria-selected="false">정리한 폴더 점검</button>
+</div>
 <form id="form">
   <button type="button" id="choose" class="main">폴더 선택</button>
   <input id="path" aria-label="폴더 경로" placeholder="또는 폴더 전체 경로 입력" autocomplete="off" spellcheck="false">
@@ -69,6 +82,7 @@ li{overflow-wrap:anywhere}
 </form>
 <p id="message" role="status">폴더를 선택하면 하위 폴더 이름에서 품번을 찾습니다. 품번 폴더 하나만 선택해도 됩니다. 이미지 저장을 누를 때만 해당 품번 폴더에 커버와 스크린샷을 추가합니다.</p>
 <div id="progress" hidden><progress max="1" value="0" aria-label="진행률"></progress><span></span></div>
+<div id="work" role="tabpanel" aria-labelledby="tabWork">
 <section id="result" hidden>
   <div class="bar">
     <button type="button" id="start" class="main">전체 조회</button>
@@ -96,6 +110,24 @@ li{overflow-wrap:anywhere}
   </table></div>
   <details id="skippedBox"><summary></summary><ul id="skipped"></ul></details>
 </section>
+</div>
+<div id="check" role="tabpanel" aria-labelledby="tabCheck" hidden>
+<section id="checkResult" hidden>
+  <div class="bar">
+    <button type="button" id="checkFind" class="main">빠진 배우명·사이즈 찾기</button>
+    <button type="button" id="checkRename">이름 변경</button>
+    <button type="button" id="checkImages">사진만 저장</button>
+    <button type="button" id="checkStop" disabled>중지</button>
+    <select id="checkFilter" aria-label="보기"><option value="all">빠진 것 전체</option><option value="actress">배우명 없음</option><option value="sizes">쓰리사이즈만 없음</option><option value="images">사진 없음</option></select>
+    <label><input type="checkbox" id="checkNoDeleted" checked>[삭제] 폴더 제외</label>
+  </div>
+  <p id="checkPicked"></p>
+  <div class="scroll"><table id="checkItems">
+    <thead><tr><th><input type="checkbox" id="checkAll" aria-label="전체 선택"></th><th>폴더</th><th>빠진 정보</th><th>새 이름</th><th>결과</th></tr></thead>
+    <tbody id="checkRows"></tbody>
+  </table></div>
+</section>
+</div>
 <details id="history" hidden>
   <summary></summary>
   <p></p>
@@ -106,6 +138,7 @@ li{overflow-wrap:anywhere}
 </details>
 </main>
 <script type="module">
+import { createCheck } from '/check.js';
 import { fits, fullName, nameProblem, newName, usage } from '/naming.js';
 
 const $ = (id) => document.getElementById(id);
@@ -164,7 +197,8 @@ function setBusy(busy) {
     $('pickAll').checked = items.length > 0 && chosen.length === items.length;
     $('picked').textContent = chosen.length ? `${chosen.length}개 선택. 선택한 항목만 처리하며, 이미 끝난 작업도 다시 합니다.`
         : '목록에서 항목을 선택하면 그 항목만 다시 작업합니다.';
-    for (const el of document.querySelectorAll('button, input, select, textarea')) el.disabled = busy;
+    for (const el of document.querySelectorAll('button, input, select, textarea')) el.disabled = busy && el.role !== 'tab';
+    check.refresh(busy);
     $('start').disabled = busy || !items.length;
     $('shots').disabled = none(hasImages, hasImages);
     $('titles').disabled = none(needsTitle, hasData);
@@ -349,6 +383,7 @@ async function renameSelected() {
         showProgress(index / targets.length, `${index}/${targets.length}건 완료`);
         try {
             const { root, folders } = await api('rename', { scanId, index: item.index, name });
+            check.reset();
             item.renameError = '';
             items.forEach(i => draw(Object.assign(i, { folder: folders[i.index] })));
             $('path').value = root;
@@ -688,13 +723,50 @@ async function saveAll(targets, skipped = 0) {
         + (skipped ? `, 이미 저장한 폴더 ${skipped}개 건너뜀` : ''), total.failed + total.errors > 0);
 }
 
-$('form').onsubmit = (event) => { event.preventDefault(); scan($('path').value.trim()); };
+// 점검 탭의 작업을 한 번에 하나씩 실행한다. 오류와 중지는 첫 번째 탭과 같은 방식으로 처리한다.
+async function job(work) {
+    running = true;
+    stopping = false;
+    setBusy(true);
+    try {
+        await work(async (list, step) => {
+            for (const [index, item] of list.entries()) {
+                if (stopping) break;
+                showProgress(index / list.length, `${index}/${list.length}건 완료`);
+                await step(item, `${index + 1}/${list.length}`, index);
+            }
+        });
+        if (stopping) say(`중지했습니다. ${$('message').textContent}`);
+    } catch (err) {
+        say(err.message, true);
+    }
+    running = false;
+    $('progress').hidden = true;
+    setBusy(false);
+    loadHistory();
+}
+
+const check = createCheck({ api, apiWithLogin, say, job, watchProgress });
+const onCheckTab = () => !$('check').hidden;
+const scanTab = (path) => (onCheckTab() ? check.scan(path) : scan(path));
+
+function showTab(id) {
+    for (const [tab, panel] of [['tabWork', 'work'], ['tabCheck', 'check']]) {
+        $(tab).ariaSelected = String(tab === id);
+        $(panel).hidden = tab !== id;
+    }
+    if (!running) say(onCheckTab() ? '이미 정리한 폴더를 선택하면 이름에 빠진 배우명·쓰리사이즈와 사진이 없는 폴더를 찾습니다.' : '폴더를 선택하면 하위 폴더 이름에서 품번을 찾습니다.');
+}
+$('tabWork').onclick = () => showTab('tabWork');
+$('tabCheck').onclick = () => showTab('tabCheck');
+
+$('form').onsubmit = (event) => { event.preventDefault(); scanTab($('path').value.trim()); };
 $('choose').onclick = async () => {
     setBusy(true);
     say('폴더 선택 창이 열렸습니다. 안 보이면 다른 창 뒤를 확인하세요.');
     try {
         const { path } = await api('choose');
-        if (path) return scan(path);
+        if (path) return scanTab(path);
         say('폴더 선택을 취소했습니다.');
     } catch (err) {
         say(err.message, true);
@@ -727,7 +799,7 @@ $('shots').onclick = () => {
     if (targets.length) saveAll(targets, found.length - targets.length);
     else say(`조회한 폴더 ${found.length}개 모두 이미 저장했습니다. 다시 확인하려면 건너뛰기를 끄세요.`);
 };
-$('stop').onclick = () => { stopping = true; $('stop').disabled = true; say('현재 품번까지만 처리하고 멈춥니다.'); };
+$('stop').onclick = $('checkStop').onclick = ({ target }) => { stopping = true; target.disabled = true; say('현재 품번까지만 처리하고 멈춥니다.'); };
 loadHistory().then(count => { $('history').open = count > 0; });
 </script>
 </body>

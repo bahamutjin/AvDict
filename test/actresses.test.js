@@ -111,7 +111,9 @@ describe('actresses', () => {
     it('사이즈가 없는 배우는 조회 대상이고, 등록한 값과 다른 사이트 값만 선택지로 준다', async () => {
         const cast = () => actresses.castOf('X-1', { title: '新川空 葵つかさ', actresses: ['新川空', '葵つかさ'] });
         expect(cast().map(a => a.needsSize)).toEqual([false, false]);   // 한국어명을 모르면 아직 조회하지 않는다.
-        await expect(actresses.findSizes('葵つかさ')).rejects.toThrow('먼저 배우명');
+        await expect(actresses.findSizes('葵つかさ', async () => page(''))).rejects.toThrow('먼저 배우명');
+        await actresses.findSizes('葵つかさ', async () => page(person('아오이 츠카사', '葵つかさ')));
+        expect(shared.findSizes.mock.calls[0].slice(0, 2)).toEqual(['葵つかさ', '아오이 츠카사']);
 
         shared.people = () => ({ 葵つかさ: { ko: '아오이 츠카사', sizes: '' } });
         expect(cast()[1].needsSize).toBe(true);
