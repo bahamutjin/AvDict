@@ -1,5 +1,6 @@
-import { readdir } from 'fs/promises';
-import { basename, join, relative, resolve } from 'path';
+import { readdir, stat } from 'fs/promises';
+import { basename, dirname, join, relative, resolve } from 'path';
+import { rootOf, upperDrive } from './paths.js';
 
 // 하이픈이 있는 품번을 우선한다. 예: hhd800.com@SSIS-001 → SSIS-001
 // 하이픈이 없으면 part01 같은 이름을 피하려고 숫자 3자리 이상만 인정한다.
@@ -30,7 +31,7 @@ async function* namesIn(dir) {
     for (const entry of entries) if (entry.isFile()) yield entry.name;
     for (const entry of entries) {
         if (!entry.isDirectory() || entry.name.startsWith('.') || extractCode(entry.name)) continue;
-        yield* await readdir(join(dir, entry.name.normalize('NFC'))).catch(() => []);
+        yield* await readdir(join(dir, entry.name)).catch(() => []);
     }
 }
 
@@ -45,9 +46,35 @@ export async function subtitleFiles(dir) {
     return files;
 }
 
-// 하위 폴더를 재귀적으로 읽는다. 숨김 폴더와 심볼릭 링크는 제외한다.
+// 이력에는 NFC로 적으므로 실제 이름이 NFD인 폴더는 그 경로로 열리지 않는다. 실제 경로를 찾고, 없으면 null을 준다.
+export async function actualPath(path) {
+    try {
+        await stat(path);
+        return path;
+    } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+    }
+    const parent = dirname(path);
+    const dir = parent === path ? null : await actualPath(parent);
+    if (!dir) return null;
+    const name = basename(path).normalize('NFC');
+    const found = (await readdir(dir)).find(entry => entry.normalize('NFC') === name);
+    return found ? join(dir, found) : null;
+}
+
+// 폴더가 없을 때만 true. 드라이브나 공유 폴더 연결이 끊겨 안 보이는 것은 없는 것으로 보지 않는다.
+export async function isGone(path) {
+    const root = rootOf(path);
+    if (!root || !(await readdir(root).catch(() => [])).length) return false;
+    return actualPath(path).then(found => !found, () => false);
+}
+
+const SYSTEM = /^(\$RECYCLE\.BIN|System Volume Information)$/i;
+
+// 하위 폴더를 재귀적으로 읽는다. 숨김 폴더, Windows 시스템 폴더, 심볼릭 링크는 제외한다.
+// path는 파일에 접근할 때 쓰는 실제 이름이고, folder는 화면과 비교에 쓰는 NFC 이름이다.
 export async function scanFolders(path) {
-    const root = resolve(path);   // 폴더 선택 창이 붙이는 끝의 /를 뗀다.
+    const root = upperDrive(resolve(path));   // 끝의 \\를 뗀다.
     const items = [];
     const skipped = [];
     const unreadable = [];
@@ -58,13 +85,12 @@ export async function scanFolders(path) {
             entries = await readdir(dir, { withFileTypes: true });
         } catch (err) {
             if (dir === root) throw err;
-            unreadable.push(relative(root, dir));
+            unreadable.push(relative(root, dir).normalize('NFC'));
             return;
         }
         for (const entry of entries) {
-            if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-            // Mac은 SMB의 긴 한글 이름을 NFD로 돌려주고 그 경로로는 열지 못하므로 NFC로 바꿔 쓴다.
-            const path = join(dir, entry.name.normalize('NFC'));
+            if (!entry.isDirectory() || entry.name.startsWith('.') || SYSTEM.test(entry.name)) continue;
+            const path = join(dir, entry.name);
             const folder = relative(root, path).normalize('NFC');
             const code = extractCode(entry.name);
             if (code) items.push({ folder, code, path });

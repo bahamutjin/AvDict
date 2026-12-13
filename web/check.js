@@ -1,5 +1,6 @@
 // '정리한 폴더 점검' 탭: 폴더명에 빠진 배우명·쓰리사이즈를 채우고, 사진이 없는 폴더에 사진만 저장한다.
 import { completeName, nameProblem, usage } from '/naming.js';
+import { nameOf } from '/paths.js';
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, props) => Object.assign(document.createElement(tag), props);
@@ -28,7 +29,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
     // 선택한 폴더가 있으면 그것만, 없으면 목록에 보이는 폴더 전부
     const targets = () => (picked().length ? picked() : shown());
     const ready = () => shown().filter(item => item.apply.checked);
-    const currentName = (item) => item.folder.split('/').pop();
+    const currentName = (item) => nameOf(item.folder);
 
     // 작업이 끝나거나 선택이 바뀔 때마다 버튼 상태를 맞춘다.
     function refresh(busy = false) {

@@ -214,6 +214,7 @@ import { createSheets } from '/sheets.js';
 import { createSubtitles } from '/subtitles.js';
 import { createUndo } from '/undo.js';
 import { fits, fullName, nameProblem, newName, usage } from '/naming.js';
+import { nameOf } from '/paths.js';
 
 const $ = (id) => document.getElementById(id);
 const LABEL = { waiting: '대기', loading: '조회 중', found: '완료', not_found: '번호 없음', error: '조회 실패' };
@@ -396,7 +397,7 @@ function inputName(id) {
     return text;
 }
 
-const currentName = (item) => item.folder.split('/').pop();
+const currentName = (item) => nameOf(item.folder);
 
 function autoName(item) {
     const { code, titleKo, cast, titleShort } = item;

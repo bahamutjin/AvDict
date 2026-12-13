@@ -38,14 +38,13 @@ vi.mock('child_process', () => ({
 vi.mock('../lib/cache.js', () => ({
     getCache: vi.fn().mockReturnValue(null),
     setCache: vi.fn(),
-    getConfig: vi.fn().mockReturnValue({ session: 'mock_session' }),
 }));
 
 vi.mock('../lib/chrome.js', () => ({ fetchHtmlWithChrome: vi.fn() }));
 
 import { execFileSync } from 'child_process';
 import { fetchHtmlWithChrome } from '../lib/chrome.js';
-import { getCache, setCache, getConfig } from '../lib/cache.js';
+import { getCache, setCache } from '../lib/cache.js';
 import { search } from '../lib/fetcher.js';
 
 // 模拟 curl 输出：正文 + 换行 + HTTP 状态码
@@ -108,17 +107,18 @@ const MOCK_NJAV_HTML = `
 </html>
 `;
 
-const realPlatform = process.platform;
-const setPlatform = (value) => Object.defineProperty(process, 'platform', { value });
 
 describe('fetcher.js', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         getCache.mockReturnValue(null);
-        getConfig.mockReturnValue({});
-        setPlatform('linux');   // 测试结果不依赖运行平台
+        // Chrome 读取默认与 curl 共用同一组模拟响应
+        fetchHtmlWithChrome.mockReset().mockImplementation((url) => {
+            const [, html, status] = execFileSync('chrome', [url]).toString().match(/^([^]*)\n(\d+)$/);
+            if (status >= 400 && status !== '404') throw new Error(`HTTP ${status}`);
+            return html;
+        });
     });
-    afterEach(() => setPlatform(realPlatform));
 
     it('search：正常番号能返回结构完整的对象', async () => {
         execFileSync.mockReturnValue(response(MOCK_JAVBUS_HTML));
@@ -291,7 +291,7 @@ describe('fetcher.js', () => {
         expect(result.tags).toEqual(['独占', '美少女']);
     });
 
-    it('search：只重试访问失败的数据源，JavLibrary 不重试', async () => {
+    it('search：只重试访问失败的数据源，JavLibrary 和 JAVDB 不重试', async () => {
         vi.useFakeTimers();
         const error = vi.spyOn(console, 'error').mockImplementation(() => {});
         execFileSync.mockImplementation((_file, args) =>
@@ -307,13 +307,12 @@ describe('fetcher.js', () => {
         error.mockRestore();
     });
 
-    describe('JavLibrary（macOS 使用 Chrome）', () => {
+    describe('JavLibrary（使用 Chrome）', () => {
         const video = (id, href) => `<div class="video"><a href="${href}"><div class="id">${id}</div></a></div>`;
         const detail = `<div id="video_title"><h3>SSIS-002 标题</h3></div>
             <div id="video_id"><span class="text">SSIS-002</span></div>`;
 
         beforeEach(() => {
-            setPlatform('darwin');
             fetchHtmlWithChrome.mockReset();
         });
 
@@ -369,8 +368,7 @@ describe('fetcher.js', () => {
         afterEach(() => vi.useRealTimers());
 
         async function query(html) {
-            execFileSync.mockReset().mockImplementation((_file, args) =>
-                response(args.at(-1).includes('/search?') ? html : detailPage));
+            fetchHtmlWithChrome.mockReset().mockImplementation(url => (url.includes('/search?') ? html : detailPage));
             const pending = search('SSIS-001', 'zh', 'javdb').catch(e => e);
             await vi.runAllTimersAsync();
             return pending;
@@ -387,7 +385,7 @@ describe('fetcher.js', () => {
                 scoreCount: '2294',
                 coverUrl: 'https://example.com/c.jpg',
             });
-            expect(execFileSync.mock.calls[0][1]).toContain('Cookie: locale=zh; over18=1');
+            expect(fetchHtmlWithChrome.mock.calls.map(([url]) => url)).toEqual(['https://javdb.com/search?q=SSIS-001&f=all', 'https://javdb.com/v/abc']);
         });
 
         it('番号不一致时不返回其他作品', async () => {
@@ -401,7 +399,7 @@ describe('fetcher.js', () => {
 
         it('跳转到登录页时视为访问失败', async () => {
             const err = await query('<title> 登入 | JavDB 成人影片數據庫 </title>');
-            expect(err.message).toContain('login required');
+            expect(err.message).toContain('로그인이 필요합니다');
         });
     });
 });

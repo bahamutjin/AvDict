@@ -82,8 +82,10 @@ AvDict의 웹 UI와 folder-renamer를 **Windows 전용 프로그램 하나**로 
 
 ```
 index.js, lib/          사이트 조회 CLI. 서버가 별도 프로세스로 실행(지금과 같음)
-lib/chrome.js           Chrome 제어 프로세스를 실행해 HTML을 받음(AppleScript 대체)
-lib/chrome-page.js      새 파일. CDP로 탭을 열고 읽는 프로세스
+lib/chrome.js           페이지를 읽는 프로세스를 실행해 HTML을 받음(AppleScript 대체)
+lib/chrome-page.js      새 파일. 서버를 거쳐 확장 프로그램에 읽기를 부탁하는 프로세스
+extension/              새 폴더. 평소 쓰는 Chrome에서 페이지를 읽는 확장 프로그램
+web/bridge.js           새 파일. 서버와 확장 프로그램 연결
 web/server.js           서버와 /api/*
 web/people.js           새 파일. 배우 자료 읽기·수정·묶기 (folder-renamer.js, *_actress.py, common.py 대체)
 web/sizes.js            새 파일. 쓰리사이즈 사이트 목록, 해석, 값 고르기 (actress_size.py 등 대체)
@@ -123,6 +125,14 @@ data/
 
 A로 시작하고, 필요한 사이트 중 하나라도 사람 확인을 직접 눌러도 통과하지 못하면 B로 바꿉니다.
 
+**결정(2026-12-13): B.** Windows 11에서 시험한 결과, A의 전용 창에서는 JavLibrary의 사람 확인을 직접 눌러도 계속 다시 나왔습니다. 평소 쓰는 Chrome에서는 통과했고, 그 뒤 확장 프로그램으로 품번 3개를 사람 확인 없이 읽었습니다. JAVDB는 한국에서 법적으로 차단되어(오류 451) VPN을 켰을 때만 열리고, erodougazo도 VPN을 켰을 때만 열렸습니다.
+
+- `extension/`: 확장 프로그램. 평소 쓰는 Chrome의 새 탭에서 페이지를 읽습니다. 사람 확인과 로그인은 사용자가 직접 합니다.
+- `web/bridge.js`: 서버와 확장 프로그램을 잇습니다. 확장 프로그램이 서버에 할 일을 물어 가져가고 결과를 줍니다. `extension/manifest.json`에 적힌 사이트만 읽습니다.
+- `lib/chrome-page.js`: 조회 CLI가 별도 프로세스로 실행해 서버에 읽기를 부탁합니다. 서버가 꺼져 있으면 JavLibrary와 JAVDB를 조회할 수 없습니다.
+
+아래 A의 조건은 기록으로만 남깁니다.
+
 A의 조건:
 
 - 프로필은 `%LOCALAPPDATA%\AvDict\chrome-profile`에 둡니다. 로그인 정보가 들어 있으므로 저장소 안에 두지 않습니다.
@@ -146,7 +156,7 @@ A의 조건:
 
 - 새 탭에서 열고, 준비 요소가 나타나면 HTML을 읽고 탭을 닫습니다.
 - 사람 확인이 나오면 창을 앞으로 가져와 알리고 최대 30분 기다립니다. 탭을 닫으면 그 품번만 건너뜁니다.
-- 사람 확인이 아닌데 15초 넘게 준비되지 않으면 실패로 처리합니다.
+- 사람 확인이 아닌데 30초 넘게 준비되지 않으면 실패로 처리합니다.
 - 로그인은 최대 4분 기다리며, 비밀번호를 저장하거나 대신 입력하지 않습니다.
 - JavLibrary와 JAVDB는 `curl` 대신 Chrome으로 읽습니다. 지금 `searchJavdb`는 Windows에서 바로 빈 결과를 돌려주므로 이 예외를 없앱니다.
 

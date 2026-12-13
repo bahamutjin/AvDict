@@ -1,27 +1,32 @@
 import { createServer } from 'http';
 import { execFile } from 'child_process';
 import { watchFile } from 'fs';
-import { readFile, readdir, stat } from 'fs/promises';
+import { readFile } from 'fs/promises';
 import { basename, isAbsolute, join, relative } from 'path';
 import { fileURLToPath } from 'url';
-import { hasImages, scanFolders, subtitleFiles } from './scan.js';
+import { actualPath, hasImages, isGone, scanFolders, subtitleFiles } from './scan.js';
 import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
 import { createSheetSync } from './gsheet.js';
 import { createSubtitleStore, searchUrl } from './subtitlecat.js';
 import { waitForLogin } from './login.js';
-import { addHistory, movedOutside, movePath, readHistory, replacePaths, savedImages, undoableRenames } from './history.js';
+import { addHistory, movedOutside, readHistory, replacePaths, savedImages, undoableRenames } from './history.js';
 import { fits, fullName, nameProblem, parsePhrases, peopleIn, skipReason, titleRoom } from './naming.js';
+import { movePath } from './paths.js';
 import { renameFolder } from './rename.js';
+import { checkWritable } from './save.js';
 import { createActresses } from './actresses.js';
 import { createFolderRenamer } from './folder-renamer.js';
 import { agyCli, koreanNameWithAgy, shortenWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { updateWorks, worksIn } from './works.js';
-import { chromeArgs, WAIT_LIMIT } from '../lib/chrome.js';
+import { createBridge } from './bridge.js';
+import { WAIT_LIMIT } from '../lib/chrome.js';
 
 const PORT = Number(process.env.PORT) || 4310;
+process.env.AVDICT_PORT = PORT;   // 조회 CLI가 이 서버를 거쳐 Chrome을 쓴다.
+const bridge = createBridge();
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url));
 const HISTORY = process.env.AVDICT_HISTORY || fileURLToPath(new URL('../history.csv', import.meta.url));
 const WORKS = process.env.AVDICT_WORKS || fileURLToPath(new URL('../works.csv', import.meta.url));
@@ -36,7 +41,7 @@ const subtitleStore = createSubtitleStore(process.env.AVDICT_SUBTITLES || fileUR
 const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS, '배우 정보': join(FOLDER_RENAMER, 'actress_sizes.csv') });
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
-const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
+const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
 
 function run(file, args) {
     return new Promise((resolve) => {
@@ -81,6 +86,9 @@ const scan = (path) => readFolders(path, async () => {
     };
 });
 
+// 비교하고 표시할 폴더 이름
+const nameIn = (path) => basename(path).normalize('NFC');
+
 // 폴더명에 빠진 정보. 사이즈를 이미 아는 배우는 값도 함께 준다.
 // aliases: 대표 이름으로 바꿀 다른 이름 { 일본어명: 대표 배우 }
 function missingIn(name, sizes, aliases) {
@@ -94,28 +102,21 @@ const check = (path) => readFolders(path, async () => {
     const { items, root, unreadable } = await scanFolders(path);
     const historyNote = await syncHistory(items);
     const phrases = parsePhrases(await readFile(IGNORE_PHRASES, 'utf-8'));
-    const worked = items.filter(({ path }) => peopleIn(basename(path)).length || skipReason(basename(path), phrases));
+    const worked = items.filter(({ path }) => peopleIn(nameIn(path)).length || skipReason(nameIn(path), phrases));
     checkScan = { id: ++scanCount, root, items: worked };
     const sizes = actresses.knownSizes();
     const aliases = actresses.aliases();
     const result = [];
     for (const { folder, code, path } of worked) {
-        const missing = missingIn(basename(path), sizes, aliases);
+        const missing = missingIn(nameIn(path), sizes, aliases);
         // 못 읽은 폴더에는 저장하지 않는다.
         result.push({
             folder, code, hasImages: await hasImages(path).catch(() => true), ...missing,
-            known: missing.noActress ? actresses.knownActress(code, basename(path).normalize('NFC').trim()) : null,
+            known: missing.noActress ? actresses.knownActress(code, nameIn(path).trim()) : null,
         });
     }
     return { id: checkScan.id, root, historyNote, subtitleSites: subtitleStore.saved(worked.map(({ code }) => code)), items: result, others: items.length - worked.length, unreadable };
 });
-
-// 폴더가 없을 때만 true. 공유 폴더 연결이 끊겨 안 보이는 것은 없는 것으로 보지 않는다.
-async function isGone(path) {
-    const missing = await stat(path).then(() => false, err => err.code === 'ENOENT');
-    const volume = path.match(/^\/Volumes\/[^/]+/)?.[0];
-    return missing && (!volume || (await readdir(volume).catch(() => [])).length > 0);
-}
 
 // 앱 밖에서 폴더명이 바뀌었으면 이력의 폴더명을 불러온 이름으로 덮어쓴다. 두 탭이 함께 쓰고, 화면에 보여줄 문구를 돌려준다.
 async function syncHistory(items) {
@@ -279,7 +280,7 @@ async function renameItem({ scanId, index, name, keep = false }) {
     if (!data && !keep) throw new Error('먼저 품번을 조회하세요.');
 
     // 전체 이름이 길어서 줄였으면 전체 내용을 폴더 안에 남긴다.
-    const old = basename(item.path).normalize('NFC');
+    const old = nameIn(item.path);
     const titleKo = data ? titleOf(data).titleKo : '';
     const full = keep ? old : fullName(item.code, titleKo, actresses.castOf(item.code, data)[0]);
     const isCut = keep ? !name.startsWith(old.split(/\s*#/)[0].replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim()) : !fits(full);
@@ -294,6 +295,7 @@ async function renameItem({ scanId, index, name, keep = false }) {
 
 // 폴더 이름을 바꾸고 두 탭의 목록과 이력에 반영한다. describeAt(경로)는 이력에 남길 작품 정보를 준다.
 async function moveFolder(before, name, work, describeAt, backup) {
+    await checkWritable(HISTORY);   // 이력을 남기지 못하면 되돌릴 수 없으므로 바꾸지 않는다.
     let after;
     try {
         after = await renameFolder(before, name, backup);
@@ -315,7 +317,7 @@ async function moveFolder(before, name, work, describeAt, backup) {
 // 이력에서 되돌릴 수 있는 이름 변경을 찾는다. 지금 그 경로에 없는 폴더는 개수만 센다.
 async function listRenames() {
     const renames = undoableRenames(await readHistory(HISTORY));
-    const exists = await Promise.all(renames.map(({ path }) => stat(path).then(s => s.isDirectory(), () => false)));
+    const exists = await Promise.all(renames.map(({ path }) => actualPath(path).then(Boolean, () => false)));
     return {
         renames: renames.filter((_, i) => exists[i]).map(({ id, row, path, name }) => ({ id, time: row.일시, code: row.품번, path, name })),
         missing: exists.filter(found => !found).length,
@@ -327,11 +329,13 @@ async function undoRename({ id, name }) {
     const item = undoableRenames(await readHistory(HISTORY)).find(i => i.id === id && i.name === name);
     if (!item) throw new Error('되돌릴 수 있는 변경이 아닙니다. 목록을 다시 여세요.');
     const { 품번, 제목, 배우, 발매일, 출처 } = item.row;
-    await moveFolder(item.path, name, '폴더명 되돌리기', path => ({ 폴더: path.normalize('NFC'), 품번, 제목, 배우, 발매일, 출처 }));
+    const path = await actualPath(item.path);
+    if (!path) throw new Error('폴더를 찾을 수 없습니다. 목록을 다시 여세요.');
+    await moveFolder(path, name, '폴더명 되돌리기', path => ({ 폴더: path.normalize('NFC'), 품번, 제목, 배우, 발매일, 출처 }));
     const sizes = actresses.knownSizes();
     const aliases = actresses.aliases();
     const [work, check] = [lastScan, checkScan].map(scan => ({ id: scan.id, root: scan.root, folders: scan.items.map(i => i.folder) }));
-    return { work, check: { ...check, missing: checkScan.items.map(i => missingIn(basename(i.path), sizes, aliases)) } };
+    return { work, check: { ...check, missing: checkScan.items.map(i => missingIn(nameIn(i.path), sizes, aliases)) } };
 }
 
 async function findActresses({ code, again }) {
@@ -386,12 +390,8 @@ async function chooseSize({ ja, site }) {
     return actresses.sizeOf(ja);
 }
 
-async function fetchPage(url, readySelector) {
-    if (process.platform !== 'darwin') throw new Error('Chrome 조회는 macOS에서만 지원합니다.');
-    const { code, stdout, stderr } = await run('osascript', chromeArgs(url, readySelector));
-    if (code !== 0) throw new Error(`${new URL(url).host} 페이지를 읽지 못했습니다. ${stderr.trim()}`);
-    return stdout;
-}
+// 평소 쓰는 Chrome의 확장 프로그램으로 페이지를 읽는다.
+const fetchPage = (url, readySelector) => bridge.read(url, readySelector);
 
 // 저장 중인 품번의 스크린샷 진행 상황. 페이지를 찾는 동안은 total이 0이다.
 let progress = { done: 0, total: 0 };
@@ -488,14 +488,32 @@ const API = {
     '/api/sheets': () => sheets.report(),
     '/api/sheets-sync': () => sheets.sync(true),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
-    '/api/login': (body) => waitForLogin(body.site, run),
+    '/api/login': (body) => waitForLogin(body.site, bridge.login),
 };
 
-async function readJson(req) {
+// Chrome 확장 프로그램이 부르는 주소. 페이지 HTML을 받으므로 크기 제한이 다르다.
+const FROM_EXTENSION = {
+    '/ext/next': (body, signal) => bridge.next(body, signal),
+    '/ext/result': (body) => bridge.finish(body),
+};
+
+// 조회 CLI가 부르는 주소
+const FROM_CLI = {
+    '/ext/read': ({ url, selector }) => bridge.read(url, selector).then(html => ({ html })),
+};
+
+// 웹사이트와 다른 쪽이 부르지 못하게 Origin으로 구분한다. 웹페이지는 Origin을 바꿀 수 없고, CLI는 보내지 않는다.
+function handlerOf({ method, url, headers }) {
+    if (method !== 'POST') return null;
+    const routes = url.startsWith('/ext/') ? (headers.origin?.startsWith('chrome-extension://') ? FROM_EXTENSION : headers.origin ? {} : FROM_CLI) : API;
+    return Object.hasOwn(routes, url) ? routes[url] : null;
+}
+
+async function readJson(req, limit) {
     let text = '';
     for await (const chunk of req) {
         text += chunk;
-        if (text.length > 10000) throw new Error('요청이 너무 큽니다.');
+        if (text.length > limit) throw new Error('요청이 너무 큽니다.');
     }
     return JSON.parse(text || '{}');
 }
@@ -524,12 +542,15 @@ const server = createServer(async (req, res) => {
         }
     }
 
-    const handler = req.method === 'POST' && Object.hasOwn(API, req.url) && API[req.url];
+    const handler = handlerOf(req);
     if (!handler) return send(404, { error: '없는 주소입니다.' });
     if (req.headers['content-type'] !== 'application/json') return send(415, { error: 'JSON 요청만 받습니다.' });
 
     try {
-        send(200, await handler(await readJson(req)));
+        const body = await readJson(req, req.url === '/ext/result' ? 30_000_000 : 10_000);
+        const aborted = new AbortController();
+        res.on('close', () => aborted.abort());
+        send(200, await handler(body, aborted.signal));
     } catch (err) {
         send(400, { error: err.message, login: err.site });
     }

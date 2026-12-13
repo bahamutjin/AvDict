@@ -76,12 +76,18 @@ describe('findJavdbScreenshots', () => {
         const result = await find(vi.fn().mockResolvedValueOnce('<form><input type="password"></form>'));
         expect(result.site).toBe('javdb');
     });
+
+    it('숨은 로그인 칸이 있어도 작품 정보가 보이면 로그인 없이 찾는다', async () => {
+        const hidden = '<div class="modal"><input type="password"></div>';
+        const fetchPage = vi.fn().mockResolvedValueOnce(hidden + list('LUXU-1927')).mockResolvedValueOnce(hidden + detail);
+        expect(await find(fetchPage)).toHaveLength(2);
+    });
 });
 
 describe('waitForLogin', () => {
     it('로그인 완료, 창 닫힘, 설정에 없는 사이트를 구분한다', async () => {
-        await expect(waitForLogin('javdb', async () => ({ code: 0 }))).resolves.toEqual({ ok: true });
-        await expect(waitForLogin('javdb', async () => ({ code: 1, stderr: 'execution error: LOGIN_CLOSED (-2700)' })))
+        await expect(waitForLogin('javdb', async () => '')).resolves.toEqual({ ok: true });
+        await expect(waitForLogin('javdb', async () => { throw Object.assign(new Error(), { code: 'closed' }); }))
             .rejects.toThrow('창이 닫혀서');
         const run = vi.fn();
         await expect(waitForLogin('constructor', run)).rejects.toThrow('설정에 없는 사이트');

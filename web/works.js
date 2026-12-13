@@ -1,7 +1,9 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { basename } from 'path';
 import { parseCsv, renamedFrom, toCsv, toRows } from './history.js';
 import { peopleIn } from './naming.js';
+import { nameOf } from './paths.js';
+import { replaceFile } from './save.js';
 import { isKorean, titleBody } from './titles.js';
 
 const REQUIRED = ['품번', '한국어 제목', '일본어 제목'];
@@ -43,9 +45,9 @@ export function worksIn(rows, people, translated) {
         work.title = row.제목 || work.title;
         work.date = row.발매일 || work.date;
         if (row.배우) work.casts.push(row.배우);
-        const inFolder = castInFolder(basename(row.폴더), people);
+        const inFolder = castInFolder(nameOf(row.폴더), people);
         if (inFolder) work.inFolders.push(inFolder);
-        for (const path of [row.폴더, renamedFrom(row)]) if (path) work.folders.add(basename(path));
+        for (const path of [row.폴더, renamedFrom(row)]) if (path) work.folders.add(nameOf(path));
     }
     return [...works].map(([code, { title, date, casts, inFolders, folders }]) => {
         const body = title && titleBody({ id: code, title, actresses: Object.keys(people) });
@@ -101,7 +103,6 @@ export function updateWorks(file, works, people) {
         row.쓰리사이즈 = sizes;
     }
     if (!changed) return false;
-    writeFileSync(`${file}.tmp`, toCsv([...header, ...added], rows), 'utf-8');
-    renameSync(`${file}.tmp`, file);
+    replaceFile(file, toCsv([...header, ...added], rows));
     return true;
 }

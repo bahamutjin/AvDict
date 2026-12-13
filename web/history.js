@@ -1,6 +1,7 @@
-import { copyFileSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { copyFileSync, readFileSync } from 'fs';
 import { appendFile, readFile } from 'fs/promises';
-import { basename } from 'path';
+import { movePath, nameOf, upperDrive } from './paths.js';
+import { replaceFile, retry } from './save.js';
 
 const COLUMNS = ['일시', '작업', '폴더', '품번', '결과', '제목', '배우', '발매일', '출처', '저장', '이미 있음', '실패', '메모'];
 
@@ -41,7 +42,7 @@ export const toCsv = (header, rows) =>
     `\uFEFF${[header, ...rows.map(row => header.map(name => row[name]))].map(row => row.map(encode).join(',')).join('\r\n')}\r\n`;
 
 // 매번 파일을 읽으므로 서버를 다시 켜거나 파일을 직접 고쳐도 그대로 반영된다. 오래된 순서.
-export const readHistory = async (file) => toRows(await readText(file));
+export const readHistory = async (file) => toRows(await readText(file)).map(row => ({ ...row, 폴더: upperDrive(row.폴더 ?? '') }));
 
 export async function addHistory(file, entries) {
     if (!entries.length) return;
@@ -50,12 +51,15 @@ export async function addHistory(file, entries) {
     const text = await readText(file);
     // BOM이 있어야 엑셀에서 한글이 깨지지 않는다.
     const prefix = !text ? `\uFEFF${COLUMNS.join(',')}\r\n` : text.endsWith('\n') ? '' : '\r\n';
-    await appendFile(file, `${prefix}${lines.join('\r\n')}\r\n`);
+    await retry(file, () => appendFile(file, `${prefix}${lines.join('\r\n')}\r\n`));
 }
 
 // 폴더명을 바꾸거나 되돌린 기록이면 이전 경로
-export const renamedFrom = (row) => (['폴더명 변경', '폴더명 되돌리기'].includes(row.작업) && row.결과 === '완료'
-    && row.메모.match(/^이전 경로: ([^\r\n]*)/)?.[1]);
+export function renamedFrom(row) {
+    if (!['폴더명 변경', '폴더명 되돌리기'].includes(row.작업) || row.결과 !== '완료') return undefined;
+    const before = row.메모.match(/^이전 경로: ([^\r\n]*)/)?.[1];
+    return before && upperDrive(before);
+}
 
 // 폴더별로 마지막으로 이미지를 저장한 기록. 나중에 바뀐 폴더명(상위 폴더 포함)을 따라간다.
 export function savedImages(rows) {
@@ -73,11 +77,11 @@ export function undoableRenames(rows) {
     const renames = [];
     for (const [id, row] of rows.entries()) {
         const before = renamedFrom(row);
-        if (!before || basename(before) === basename(row.폴더)) continue;   // 덮어쓴 이력에서는 앞뒤 이름이 같을 수 있다.
+        if (!before || nameOf(before) === nameOf(row.폴더)) continue;   // 덮어쓴 이력에서는 앞뒤 이름이 같을 수 있다.
         const undone = row.작업 === '폴더명 되돌리기' ? renames.findLastIndex(({ path }) => path === before) : -1;
         if (undone >= 0) renames.splice(undone, 1);
         for (const item of renames) item.path = movePath(item.path, before, row.폴더);
-        if (row.작업 === '폴더명 변경') renames.push({ id, row, path: row.폴더, name: basename(before) });
+        if (row.작업 === '폴더명 변경') renames.push({ id, row, path: row.폴더, name: nameOf(before) });
     }
     return [...new Map(renames.map(item => [item.path, item])).values()].sort((a, b) => b.id - a.id);
 }
@@ -124,9 +128,5 @@ export function replacePaths(file, moves) {
     }
     const stamp = new Date().toLocaleString('sv-SE').replace(/\D/g, '');
     copyFileSync(file, file.replace(/(\.\w+)?$/, `.backup-${stamp}$1`));
-    writeFileSync(`${file}.tmp`, toCsv(Object.keys(rows[0]), rows), 'utf-8');
-    renameSync(`${file}.tmp`, file);
+    replaceFile(file, toCsv(Object.keys(rows[0]), rows));
 }
-
-export const movePath = (path, before, after) =>
-    (path === before || path.startsWith(`${before}/`) ? after + path.slice(before.length) : path);

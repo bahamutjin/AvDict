@@ -8,7 +8,9 @@ const normalize = (code) => code.trim().toUpperCase().replace(/^\d+(?=[A-Z])/, '
 
 function load(html) {
     const $ = cheerio.load(html);
-    if ($('input[type="password"]').length) throw new LoginRequired('javdb');
+    // 로그인하지 않아도 되는 페이지에도 숨은 로그인 칸이 있으므로, 작품 정보가 없을 때만 로그인이 필요하다고 본다.
+    const hasContent = $('.movie-list, .empty-message, .video-detail, .preview-images').length;
+    if (!hasContent && $('input[type="password"]').length) throw new LoginRequired('javdb');
     return $;
 }
 

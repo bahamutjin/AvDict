@@ -1,4 +1,6 @@
 // 이름 변경 되돌리기 창. 두 탭이 함께 쓴다.
+import { nameOf, parentOf } from '/paths.js';
+
 const $ = (id) => document.getElementById(id);
 const make = (tag, props) => Object.assign(document.createElement(tag), props);
 
@@ -16,8 +18,8 @@ export function createUndo({ api, say, job, onUndone }) {
 
     function addRow(item) {
         item.box = make('input', { type: 'checkbox', onchange: count });
-        const text = make('span', { textContent: item.path.split('/').pop() });
-        text.append(make('small', { textContent: `→ ${item.name}` }), make('small', { textContent: `${item.time} · ${item.path.split('/').slice(0, -1).join('/')}` }));
+        const text = make('span', { textContent: nameOf(item.path) });
+        text.append(make('small', { textContent: `→ ${item.name}` }), make('small', { textContent: `${item.time} · ${parentOf(item.path)}` }));
         const label = document.createElement('label');
         label.append(item.box, text);
         const row = document.createElement('li');

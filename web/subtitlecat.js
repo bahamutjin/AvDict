@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio';
-import { readFileSync, renameSync, writeFileSync } from 'fs';
+import { readFileSync } from 'fs';
+import { replaceFile } from './save.js';
 
 const RECHECK_DAYS = 7;   // 자막이 없던 품번을 다시 찾기까지의 날수
 
@@ -40,8 +41,7 @@ export function createSubtitleStore(file) {
         const old = load()[code];
         if (old && !again && (old.names.length || Date.now() - Date.parse(old.checked) < RECHECK_DAYS * 86400000)) return toSite(code, old);
         const result = { names: await findSubtitles(code), checked: new Date().toLocaleDateString('sv-SE') };
-        writeFileSync(`${file}.tmp`, JSON.stringify({ ...load(), [code]: result }, null, 2), 'utf-8');
-        renameSync(`${file}.tmp`, file);
+        replaceFile(file, JSON.stringify({ ...load(), [code]: result }, null, 2));
         return toSite(code, result);
     }
 
