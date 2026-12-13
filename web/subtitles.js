@@ -2,7 +2,7 @@
 // 폴더 검사 결과는 각 탭이 item.subtitles에 { files } 또는 { error }로 보관한다.
 // onChecked(품번, 서버 응답): 두 탭이 폴더 검사 결과를 받아 그 품번의 줄을 다시 그린다.
 export function createSubtitles({ api, say, job, onChecked }) {
-    const sites = new Map();   // 품번 → { url, names(검색했을 때만), error }
+    const sites = new Map();   // 품번 → { url, names(검색했을 때만), checked: 검색한 날짜, error }
     const make = (tag, props) => Object.assign(document.createElement(tag), props);
 
     const isDone = ({ code, subtitles }) => Boolean(subtitles?.files && (subtitles.files.length || sites.get(code)?.names));
@@ -15,12 +15,13 @@ export function createSubtitles({ api, say, job, onChecked }) {
         });
     }
 
-    function siteNote({ url, names, error }) {
+    function siteNote({ url, names, checked, error }) {
         if (error) return make('span', { className: 'error', textContent: `사이트 검사 실패: ${error}` });
         return make('a', {
             href: url, target: '_blank', rel: 'noreferrer', title: (names || []).join('\n'),
             className: names?.length ? 'found' : '',
-            textContent: !names ? '사이트에서 찾기' : names.length ? `사이트에 자막 ${names.length}개` : '사이트에 자막 없음',
+            textContent: !names ? '사이트에서 찾기'
+                : `${names.length ? `사이트에 자막 ${names.length}개` : '사이트에 자막 없음'} (${checked.slice(5)} 검사)`,
         });
     }
 
@@ -45,9 +46,8 @@ export function createSubtitles({ api, say, job, onChecked }) {
             await each(first, async ({ code, index }, label) => {
                 say(`${code} 자막 검사 중 (${label})`);
                 try {
-                    const { site, ...folders } = await api('subtitles', { scanId, index });
-                    // 이번에 사이트를 검색하지 않았으면 전에 찾은 결과를 남겨 둔다.
-                    sites.set(code, site.names || site.error || !sites.get(code)?.names ? site : sites.get(code));
+                    const { site, ...folders } = await api('subtitles', { scanId, index, again });
+                    sites.set(code, site);
                     onChecked(code, folders);
                 } catch (err) {
                     sites.set(code, { error: err.message });
@@ -65,5 +65,8 @@ export function createSubtitles({ api, say, job, onChecked }) {
         });
     }
 
-    return { note, check };
+    // 폴더를 불러올 때 서버가 준, 전에 저장한 검색 결과를 쓴다.
+    const load = (saved) => Object.entries(saved).forEach(([code, site]) => sites.set(code, site));
+
+    return { note, check, load };
 }

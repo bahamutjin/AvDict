@@ -5,6 +5,7 @@ coverage/
 .idea/
 *.iml
 /history.csv
+/subtitles.json
 /history.backup-*.csv
 /.env
 /actress_names.json

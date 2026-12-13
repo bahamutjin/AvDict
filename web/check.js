@@ -123,6 +123,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
             const result = await api('check', { path });
             $('path').value = result.root;
             scanId = result.id;
+            subtitles.load(result.subtitleSites);
             items = result.items.map((item, index) => ({ ...item, index }));
             $('checkRows').replaceChildren(...items.map(addRow));
             $('checkResult').hidden = false;

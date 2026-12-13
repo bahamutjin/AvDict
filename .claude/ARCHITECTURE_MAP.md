@@ -20,7 +20,7 @@ test/                Vitest
 
 - 배우 자료: `../folder-renamer/actress_sizes.csv` 하나를 두 프로젝트가 함께 씁니다. 키는 일본어명, `main`은 대표 이름입니다.
 - 번역: `../folder-renamer/translation_cache.json`
-- git에 올리지 않는 파일: `actress_names.json`(품번별 배우), `history.csv`(이력, 백업은 `history.backup-*.csv`), `.env`
+- git에 올리지 않는 파일: `actress_names.json`(품번별 배우), `history.csv`(이력, 백업은 `history.backup-*.csv`), `subtitles.json`(자막 사이트 검색 결과), `.env`
 
 ## Flows
 

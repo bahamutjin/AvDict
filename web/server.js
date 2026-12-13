@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 import { hasImages, scanFolders, subtitleFiles } from './scan.js';
 import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
-import { findSubtitles, searchUrl } from './subtitlecat.js';
+import { createSubtitleStore, searchUrl } from './subtitlecat.js';
 import { waitForLogin } from './login.js';
 import { addHistory, movedOutside, movePath, readHistory, replacePaths, savedImages, undoableRenames } from './history.js';
 import { fits, fullName, nameProblem, parsePhrases, peopleIn, skipReason, titleRoom } from './naming.js';
@@ -27,6 +27,7 @@ const actresses = createActresses(
     folderRenamer,
 );
 const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
+const subtitleStore = createSubtitleStore(process.env.AVDICT_SUBTITLES || fileURLToPath(new URL('../subtitles.json', import.meta.url)));
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
 const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url) };
@@ -67,6 +68,7 @@ const scan = (path) => readFolders(path, async () => {
         ...rest,
         id: lastScan.id,
         historyNote,
+        subtitleSites: subtitleStore.saved(items.map(({ code }) => code)),
         items: items.map(({ folder, code, path }) => ({
             folder, code, last: saved.get(path.normalize('NFC')), skip: skipReason(basename(folder), phrases),
         })),
@@ -99,7 +101,7 @@ const check = (path) => readFolders(path, async () => {
             known: missing.noActress ? actresses.knownActress(code, basename(path).normalize('NFC').trim()) : null,
         });
     }
-    return { id: checkScan.id, root, historyNote, items: result, others: items.length - worked.length, unreadable };
+    return { id: checkScan.id, root, historyNote, subtitleSites: subtitleStore.saved(worked.map(({ code }) => code)), items: result, others: items.length - worked.length, unreadable };
 });
 
 // 폴더가 없을 때만 true. 공유 폴더 연결이 끊겨 안 보이는 것은 없는 것으로 보지 않는다.
@@ -140,18 +142,19 @@ async function readFolders(path, read) {
 }
 
 // 품번이 같은 폴더를 두 탭의 목록에서 모두 확인하고, 자막 파일이 없는 폴더가 있을 때만 사이트에서 찾는다.
-async function subtitles({ scanId, index }) {
+// again: 저장된 사이트 검색 결과를 쓰지 않는다.
+async function subtitles({ scanId, index, again }) {
     const { code } = itemOf(scanId, index);
     const found = new Map();
     for (const { path } of itemsOf(code)) {
         found.set(path, await subtitleFiles(path).then(files => ({ files }), err => ({ error: err.code || err.message })));
     }
-    const site = { url: searchUrl(code) };
+    let site = subtitleStore.saved([code])[code] || { url: searchUrl(code) };
     if ([...found.values()].some(({ files }) => !files?.length)) {
         try {
-            site.names = await findSubtitles(code);
+            site = await subtitleStore.find(code, again);
         } catch (err) {
-            site.error = err.message;
+            site = { url: searchUrl(code), error: err.message };
         }
     }
     // folders: { 목록 번호: { files } 또는 { error } }

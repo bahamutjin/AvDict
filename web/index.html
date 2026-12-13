@@ -591,6 +591,7 @@ async function scan(path) {
         const result = await api('scan', { path });
         $('path').value = result.root;
         scanId = result.id;
+        subtitles.load(result.subtitleSites);
         items = result.items.map((i, index) => ({
             ...i, index, status: 'waiting',
             shots: i.last && lastSaved(i.last),
