@@ -37,7 +37,8 @@ export async function scanFolders(root) {
         }
         for (const entry of entries) {
             if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-            const path = join(dir, entry.name);
+            // Mac은 SMB의 긴 한글 이름을 NFD로 돌려주고 그 경로로는 열지 못하므로 NFC로 바꿔 쓴다.
+            const path = join(dir, entry.name.normalize('NFC'));
             const folder = relative(root, path).normalize('NFC');
             const code = extractCode(entry.name);
             if (code) items.push({ folder, code, path });

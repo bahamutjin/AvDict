@@ -44,3 +44,17 @@ export async function addHistory(file, entries) {
     const prefix = !text ? `\uFEFF${COLUMNS.join(',')}\r\n` : text.endsWith('\n') ? '' : '\r\n';
     await appendFile(file, `${prefix}${lines.join('\r\n')}\r\n`);
 }
+
+// 폴더별로 마지막으로 이미지를 저장한 기록. 나중에 바뀐 폴더명(상위 폴더 포함)을 따라간다.
+export function savedImages(rows) {
+    let saved = new Map();
+    for (const row of rows) {
+        if (row.작업 === '이미지 저장') saved.set(row.폴더, row);
+        const before = row.작업 === '폴더명 변경' && row.결과 === '완료' && row.메모.match(/^이전 경로: ([^\r\n]*)/)?.[1];
+        if (before) saved = new Map([...saved].map(([path, value]) => [movePath(path, before, row.폴더), value]));
+    }
+    return saved;
+}
+
+export const movePath = (path, before, after) =>
+    (path === before || path.startsWith(`${before}/`) ? after + path.slice(before.length) : path);

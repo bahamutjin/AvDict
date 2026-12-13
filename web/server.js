@@ -1,16 +1,18 @@
 import { createServer } from 'http';
 import { execFile } from 'child_process';
 import { readFile } from 'fs/promises';
-import { basename, isAbsolute } from 'path';
+import { basename, isAbsolute, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { scanFolders } from './scan.js';
 import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
 import { waitForLogin } from './login.js';
-import { addHistory, readHistory } from './history.js';
+import { addHistory, movePath, readHistory, savedImages } from './history.js';
+import { fullName, isValidName, titleRoom } from './naming.js';
+import { renameFolder } from './rename.js';
 import { createActresses } from './actresses.js';
 import { createFolderRenamer } from './folder-renamer.js';
-import { agyCli, translateWithAgy } from './agy.js';
+import { agyCli, shortenWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { chromeArgs, WAIT_LIMIT } from '../lib/chrome.js';
@@ -47,15 +49,15 @@ async function chooseFolder() {
 }
 
 // 저장 위치는 요청값이 아니라 마지막으로 읽은 목록에서만 고른다.
-let lastScan = { id: 0, items: [] };
+let lastScan = { id: 0, root: '', items: [] };
 
 async function scan(path) {
     if (!path || !isAbsolute(path)) throw new Error('폴더의 전체 경로를 입력하세요.');
     try {
         const { items, ...rest } = await scanFolders(path);
-        lastScan = { id: lastScan.id + 1, items };
+        lastScan = { id: lastScan.id + 1, root: rest.root, items };
         // 같은 폴더에 마지막으로 이미지를 저장한 기록을 함께 보여준다.
-        const saved = new Map((await readHistory(HISTORY)).filter(h => h.작업 === '이미지 저장').map(h => [h.폴더, h]));
+        const saved = savedImages(await readHistory(HISTORY));
         return {
             ...rest,
             id: lastScan.id,
@@ -146,6 +148,47 @@ async function translateTitle(code) {
     return { ...titleOf(result.data), translator };
 }
 
+// 폴더명에 넣기에 긴 번역 제목을 줄인다.
+async function shortenTitle(code) {
+    const agy = agyCli();
+    if (!agy) throw new Error('제목을 줄이려면 agy가 필요합니다.');
+    const { data } = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
+    const titleKo = data && titleOf(data).titleKo;
+    if (!titleKo) throw new Error('먼저 제목을 번역하세요.');
+    return { titleShort: await shortenWithAgy(titleKo, agy, titleRoom(code, actresses.castOf(code, data)[0])) };
+}
+
+// 미리보기에서 확인한 이름으로 실제 폴더명을 바꾼다.
+async function renameItem({ scanId, index, name }) {
+    const item = itemOf(scanId, index);
+    if (!isValidName(item.code, name)) throw new Error('폴더명으로 쓸 수 없는 이름입니다.');
+    const { data } = await lookup(item.code);   // 이미 조회한 품번은 캐시에서 읽는다.
+    if (!data) throw new Error('먼저 품번을 조회하세요.');
+
+    // 제목을 줄였으면 전체 내용을 폴더 안에 남긴다.
+    const full = fullName(item.code, titleOf(data).titleKo, actresses.castOf(item.code, data)[0]);
+    const backup = full !== name && {
+        file: `${item.code}_title.txt`,
+        text: `전체 폴더명: ${full}\n번역 제목: ${titleOf(data).titleKo}\n원제: ${data.title}\n이전 폴더명: ${basename(item.path).normalize('NFC')}\n\n`,
+    };
+    const before = item.path;
+    let after;
+    try {
+        after = await renameFolder(before, name, backup);
+    } catch (err) {
+        await record([{ ...describe(item, data), 작업: '폴더명 변경', 결과: '실패', 메모: err.message }]);
+        throw err;
+    }
+    // 이름이 바뀐 폴더와 그 하위 폴더의 경로를 맞춘다.
+    lastScan.root = movePath(lastScan.root, before, after);
+    for (const i of lastScan.items) {
+        i.path = movePath(i.path, before, after);
+        i.folder = (relative(lastScan.root, i.path) || basename(i.path)).normalize('NFC');
+    }
+    await record([{ ...describe(item, data), 작업: '폴더명 변경', 결과: '완료', 메모: `이전 경로: ${before.normalize('NFC')}` }]);
+    return { root: lastScan.root, folders: lastScan.items.map(i => i.folder) };
+}
+
 async function findActresses(code) {
     const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
@@ -208,9 +251,14 @@ async function saveScreenshots({ code, path }) {
     return { source: 'JAVDB', ...await saveImages(path, images, onProgress) };
 }
 
-async function images({ scanId, index }) {
+function itemOf(scanId, index) {
     const item = scanId === lastScan.id && Number.isInteger(index) ? lastScan.items[index] : null;
     if (!item) throw new Error('폴더 목록이 바뀌었습니다. 품번을 다시 읽어 주세요.');
+    return item;
+}
+
+async function images({ scanId, index }) {
+    const item = itemOf(scanId, index);
 
     onProgress(0, 0);
     const { data } = await lookup(item.code);   // 이미 조회한 품번은 캐시에서 읽는다.
@@ -256,6 +304,8 @@ const API = {
     '/api/progress': () => progress,
     '/api/actresses': (body) => findActresses(body.code),
     '/api/translate': (body) => translateTitle(body.code),
+    '/api/shorten': (body) => shortenTitle(body.code),
+    '/api/rename': (body) => renameItem(body),
     '/api/wiki': (body) => findOnWiki(body.code),
     '/api/sizes': (body) => findSizes(body.ja),
     '/api/size': (body) => chooseSize(body),

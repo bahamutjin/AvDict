@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { newName, skipReason } from '../web/naming.js';
+import { fullName, isValidName, newName, skipReason, titleRoom } from '../web/naming.js';
 import { isKorean, titleBody } from '../web/titles.js';
 
 describe('skipReason', () => {
@@ -28,10 +28,33 @@ describe('newName', () => {
         expect(newName('START-389', '', undefined)).toBe('');
     });
 
-    it('240바이트를 넘으면 제목만 줄인다', () => {
-        const name = newName('START-389', '아주긴제목'.repeat(40), actress);
-        expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(240);
-        expect(name).toMatch(/^START-389 아주긴제목.* 아라카와 소라#新川空\(B87\(F컵\)-W57-H86\)$/);
+    const isSafe = (name) => name.length <= 250 && Buffer.byteLength(name) <= 500 && Buffer.byteLength(name.normalize('NFD')) <= 1000;
+
+    it('제한 안에서는 제목을 줄이지 않는다', () => {
+        const title = '긴 제목 '.repeat(25).trim();
+        expect(newName('START-389', title, actress)).toContain(title);
+    });
+
+    it.each(['아주긴제목', '각', 'a', 'が'])('제한을 넘으면 제목만 줄인다: %s', (unit) => {
+        const name = newName('START-389', unit.repeat(400), actress);
+        expect(isSafe(name)).toBe(true);
+        expect(name.startsWith(`START-389 ${unit}`)).toBe(true);
+        expect(name.endsWith(' 아라카와 소라#新川空(B87(F컵)-W57-H86)')).toBe(true);
+    });
+
+    it('간략한 제목은 제한을 넘을 때만 쓴다', () => {
+        expect(newName('START-389', '가'.repeat(400), actress, '짧은 제목')).toBe('START-389 짧은 제목 아라카와 소라#新川空(B87(F컵)-W57-H86)');
+        expect(newName('START-389', '여행', actress, '짧은 제목')).toBe(fullName('START-389', '여행', actress));
+        expect(isSafe(newName('START-389', '가'.repeat(400), actress, '나'.repeat(400)))).toBe(true);
+        expect(newName('START-389', '가'.repeat(400), actress, '나'.repeat(titleRoom('START-389', actress)))).toContain('나'.repeat(titleRoom('START-389', actress)));
+    });
+
+    it('폴더명으로 쓸 수 없는 이름을 거른다', () => {
+        expect(newName('START-389', '여행...', undefined)).toBe('START-389 여행');
+        expect(isValidName('START-389', 'START-389 여행')).toBe(true);
+        for (const name of [undefined, 'START-389', '../START-389 여행', 'START-389 ../../여행', 'START-389 여행.', 'START-389 여행?', `START-389 ${'가'.repeat(200)}`]) {
+            expect(isValidName('START-389', name)).toBe(false);
+        }
     });
 });
 

@@ -28,10 +28,10 @@ function run(cli, args, timeout) {
 }
 
 // 로그인한 Google AI Pro 계정의 사용량을 쓴다.
-export async function translateWithAgy(title, cli) {
-    // 로그인하지 않은 채 번역을 시키면 제목마다 로그인 창을 띄우고 멈추므로 먼저 확인한다.
+async function ask(prompt, cli) {
+    // 로그인하지 않은 채 실행하면 제목마다 로그인 창을 띄우고 멈추므로 먼저 확인한다.
     if ((await run(cli, ['login', '--status'], 15000)).failed) throw new Error('Gemini AI Pro 번역 실패: 터미널에서 agy login으로 로그인하세요.');
-    const { stdout, stderr } = await run(cli, ['--print', PROMPT + title, ...CLI_ARGS], 70000);
+    const { stdout, stderr } = await run(cli, ['--print', prompt, ...CLI_ARGS], 70000);
     let data;
     try {
         data = JSON.parse(stdout);
@@ -41,3 +41,10 @@ export async function translateWithAgy(title, cli) {
     if (data.status !== 'SUCCESS') throw new Error(`Gemini AI Pro 번역 실패: ${data.error || data.response || data.status}`);
     return checked(data.structured_output?.ko, 'Gemini AI Pro');
 }
+
+export const translateWithAgy = (title, cli) => ask(PROMPT + title, cli);
+
+// 폴더명에 들어가게 번역 제목을 줄인다.
+export const shortenWithAgy = (titleKo, cli, length) => ask(
+    `다음 작품 제목을 핵심 내용만 남겨 공백 포함 ${length}자 이내의 자연스러운 한국어 제목으로 줄여줘.\n`
+    + `원문에 없는 내용은 넣지 말고, 설명 없이 줄인 제목만 한 줄로 답해.\n제목: ${titleKo}`, cli);

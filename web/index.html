@@ -39,6 +39,15 @@ td select{display:block;width:100%;min-height:32px;margin-top:4px;font-size:14px
 td small{display:block;color:var(--soft);white-space:normal}
 .found{color:var(--ok)}.not_found,.error{color:var(--bad)}
 #items th:nth-child(1){width:144px}#items th:nth-child(2){width:20%}#items th:nth-child(6){width:13%}
+#preview{margin:0 0 20px;padding:16px;border:1px solid var(--line);border-radius:8px}
+#preview[hidden]{display:none}
+#preview h2{font-size:20px;margin:0 0 4px}
+#preview p{margin:0 0 12px;color:var(--soft)}
+#preview .scroll{max-height:520px;overflow:auto}
+#preview table{min-width:760px}
+#preview .bar{margin:12px 0 0}
+#preview th:first-child{width:36px}#preview th:nth-child(2){width:28%}#preview th:nth-child(4){width:64px}#preview th:nth-child(5){width:20%}
+#preview input{width:18px;min-height:18px;margin:3px 0 0;accent-color:var(--main)}
 #history td:nth-child(-n+3){white-space:nowrap}#history th:nth-child(4){width:16%}
 #history .scroll{max-height:420px;overflow:auto;color:var(--ink)}
 td button{white-space:nowrap;min-height:32px;padding:0 10px;font-size:14px}
@@ -63,9 +72,19 @@ li{overflow-wrap:anywhere}
     <button type="button" id="names" disabled>배우명·사이즈 찾기</button>
     <button type="button" id="wiki" disabled title="배우명을 못 찾은 품번만 av-wiki.net에서 찾습니다">못 찾은 배우명 다시 찾기 (av-wiki)</button>
     <button type="button" id="shots" disabled>이미지 전체 저장</button>
+    <button type="button" id="previewNames" disabled>폴더명 미리보기</button>
     <button type="button" id="stop" disabled>중지</button>
     <label><input type="checkbox" id="skipSaved" checked>이미 저장한 폴더 건너뛰기</label>
   </div>
+  <section id="preview" hidden>
+    <h2>새 폴더명 미리보기</h2>
+    <p></p>
+    <div class="scroll"><table>
+      <thead><tr><th><input type="checkbox" aria-label="전체 선택"></th><th>현재 폴더</th><th>새 이름</th><th>글자 수</th><th>비고</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="bar"><button type="button" id="rename" class="main">선택한 폴더 이름 변경</button><button type="button" id="closePreview">닫기</button></div>
+  </section>
   <div class="scroll"><table id="items">
     <thead><tr><th>커버</th><th>폴더</th><th>품번</th><th>상태</th><th>제목</th><th>배우</th><th>발매일</th><th>출처</th><th>이미지</th></tr></thead>
     <tbody id="rows"></tbody>
@@ -82,7 +101,7 @@ li{overflow-wrap:anywhere}
 </details>
 </main>
 <script type="module">
-import { newName, skipReason } from '/naming.js';
+import { fullName, newName, skipReason } from '/naming.js';
 
 const $ = (id) => document.getElementById(id);
 const LABEL = { waiting: '대기', loading: '조회 중', found: '완료', not_found: '번호 없음', error: '조회 실패' };
@@ -117,6 +136,8 @@ function setBusy(busy) {
     $('shots').disabled = busy || !items.some(hasImages);
     $('titles').disabled = busy || !items.some(needsTitle);
     $('names').disabled = busy || !items.some(needsActress);
+    $('previewNames').disabled = busy || !items.some(renameTo);
+    if (busy) $('preview').hidden = true;   // 내용이 바뀔 수 있으므로 다시 열게 한다.
     $('wiki').disabled = busy || !items.some(i => i.needsName);
     $('stop').disabled = !running;
 }
@@ -163,12 +184,112 @@ function updateActress(ja, values) {
     }
 }
 
-// 새 폴더명은 보여주기만 하고 실제로 바꾸지 않는다.
-function renameNote({ folder, code, skip, titleKo, cast }) {
-    if (skip) return `이름 변경 제외: ${skip}`;
-    const name = titleKo && newName(code, titleKo, cast?.[0]);
-    if (!name) return '';
-    return name === folder.split('/').pop() ? '이름 변경 없음' : `→ ${name}`;
+const currentName = (item) => item.folder.split('/').pop();
+
+// 바꿀 새 폴더명. 바꿀 것이 없으면 빈 문자열.
+function renameTo(item) {
+    const { code, skip, titleKo, cast, titleShort } = item;
+    const name = !skip && titleKo ? newName(code, titleKo, cast?.[0], titleShort) : '';
+    return name === currentName(item) ? '' : name;
+}
+
+const isShortened = ({ code, titleKo, cast, titleShort }) => newName(code, titleKo, cast?.[0], titleShort) !== fullName(code, titleKo, cast?.[0]);
+
+function renameNote(item) {
+    if (item.skip) return `이름 변경 제외: ${item.skip}`;
+    const name = renameTo(item);
+    return name ? `→ ${name}` : item.titleKo ? '이름 변경 없음' : '';
+}
+
+// 긴 제목은 먼저 줄인 뒤 보여준다. 줄이지 못하면 끝을 자른 이름을 보여준다.
+async function openPreview() {
+    const codes = [...new Set(items.filter(i => renameTo(i) && !i.titleShort && isShortened(i)).map(i => i.code))];
+    running = true;
+    stopping = false;
+    setBusy(true);
+    const errors = [];
+    for (const [index, code] of codes.entries()) {
+        if (stopping) break;
+        say(`${code} 긴 제목 줄이는 중 (${index + 1}/${codes.length})`);
+        showProgress(index / codes.length, `${index}/${codes.length}건 완료`);
+        try {
+            const { titleShort } = await api('shorten', { code });
+            items.filter(i => i.code === code).forEach(i => draw(Object.assign(i, { titleShort })));
+        } catch (err) {
+            errors.push(`${code}: ${err.message}`);
+        }
+    }
+    running = false;
+    $('progress').hidden = true;
+    setBusy(false);
+    showPreview();
+    say(errors.length ? `제목 ${errors.length}건은 줄이지 못해 끝을 잘랐습니다. (${errors[0]})` : '새 폴더명을 확인하고 바꿀 폴더를 선택하세요.', errors.length > 0);
+}
+
+function showPreview() {
+    const targets = items.filter(renameTo);
+    $('preview').querySelector('tbody').replaceChildren(...targets.map(item => {
+        const name = renameTo(item);
+        const row = document.createElement('tr');
+        const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: Boolean(item.cast?.[0]?.ko) && !item.renameError, ariaLabel: `${item.folder} 선택` });
+        box.item = item;
+        box.newName = name;
+        row.insertCell().append(box);
+        row.insertCell().textContent = item.folder;
+        row.insertCell().textContent = name;
+        row.insertCell().textContent = name.length;
+        const notes = [item.renameError, !item.cast?.[0]?.ko ? '한국어 배우명 없음' : !item.cast[0].sizes && '사이즈 없음',
+            isShortened(item) && `제목 줄임. 전체 내용은 ${item.code}_title.txt에 저장`];
+        const note = row.insertCell();
+        note.textContent = notes.filter(Boolean).join(' / ');
+        if (item.renameError) note.className = 'error';
+        return row;
+    }));
+    $('preview').hidden = !targets.length;
+    countSelected();
+}
+
+const previewBoxes = () => [...$('preview').querySelectorAll('tbody input')];
+
+function countSelected() {
+    const boxes = previewBoxes();
+    const count = boxes.filter(box => box.checked).length;
+    $('preview').querySelector('p').textContent = `${boxes.length}개 중 ${count}개 선택. 배우명을 모르는 폴더는 처음에 선택하지 않습니다.`;
+    $('preview').querySelector('thead input').checked = count === boxes.length;
+    $('rename').textContent = `선택한 폴더 ${count}개 이름 변경`;
+    $('rename').disabled = !count;
+}
+
+// 미리보기에 보이는 이름 그대로 바꾼다.
+async function renameSelected() {
+    const targets = previewBoxes().filter(box => box.checked);
+    running = true;
+    stopping = false;
+    setBusy(true);
+    let done = 0;
+    const errors = [];
+    for (const [index, { item, newName: name }] of targets.entries()) {
+        if (stopping) break;
+        say(`${item.code} 폴더명 변경 중 (${index + 1}/${targets.length})`);
+        showProgress(index / targets.length, `${index}/${targets.length}건 완료`);
+        try {
+            const { root, folders } = await api('rename', { scanId, index: item.index, name });
+            item.renameError = '';
+            items.forEach(i => draw(Object.assign(i, { folder: folders[i.index] })));
+            $('path').value = root;
+            done++;
+        } catch (err) {
+            item.renameError = err.message;
+            errors.push(`${item.code}: ${err.message}`);
+        }
+    }
+    running = false;
+    $('progress').hidden = true;
+    items.forEach(draw);
+    setBusy(false);
+    showPreview();
+    loadHistory();
+    say(`${stopping ? '중지했습니다. ' : ''}폴더 ${targets.length}개 중 ${done}개 이름 변경` + (errors.length ? `, 실패 ${errors.length}개 (${errors[0]})` : ''), errors.length > 0);
 }
 
 function draw(item) {
@@ -278,7 +399,7 @@ async function lookupAll(codes) {
     stopping = false;
     setBusy(true);
     const update = (code, values) => items.filter(i => i.code === code)
-        .forEach(i => draw(Object.assign(i, { data: null, cast: [], needsName: false, titleKo: '', needsTitle: false, message: '' }, values)));
+        .forEach(i => draw(Object.assign(i, { data: null, cast: [], needsName: false, titleKo: '', titleShort: '', renameError: '', needsTitle: false, message: '' }, values)));
 
     for (const [index, code] of codes.entries()) {
         if (stopping) break;
@@ -503,6 +624,13 @@ $('start').onclick = () => {
     const codes = items.filter(i => i.status !== 'found').map(i => i.code);
     if (codes.length) lookupAll([...new Set(codes)]);
     else say('이미 모두 조회했습니다.');
+};
+$('previewNames').onclick = openPreview;
+$('rename').onclick = renameSelected;
+$('closePreview').onclick = () => { $('preview').hidden = true; };
+$('preview').querySelector('table').onchange = ({ target }) => {
+    if (target.closest('thead')) previewBoxes().forEach(box => { box.checked = target.checked; });
+    countSelected();
 };
 $('titles').onclick = () => translateTitles(items);
 $('names').onclick = () => findNames(items);

@@ -1,0 +1,18 @@
+import { appendFile, readdir, rename, stat } from 'fs/promises';
+import { basename, dirname, join } from 'path';
+
+// 같은 상위 폴더 안에서 이름만 바꾸고 새 경로를 돌려준다. backup이 있으면 바꾸기 전에 폴더 안에 저장한다.
+export async function renameFolder(path, name, backup) {
+    const parent = dirname(path);
+    const old = basename(path).normalize('NFC');
+    // rename은 비어 있는 폴더를 덮어쓰므로 먼저 확인한다. Windows는 대소문자를 구분하지 않는다.
+    const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+    const names = (await readdir(parent)).map(entry => entry.normalize('NFC'));
+    if (names.some(entry => same(entry, name) && entry !== old)) throw new Error('같은 이름의 폴더가 이미 있습니다.');
+
+    if (backup) await appendFile(join(path, backup.file), backup.text);
+    const target = join(parent, name);
+    await rename(path, target);
+    await stat(target);
+    return target;
+}
