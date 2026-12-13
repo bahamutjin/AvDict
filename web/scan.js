@@ -1,5 +1,5 @@
 import { readdir } from 'fs/promises';
-import { join, relative } from 'path';
+import { basename, join, relative } from 'path';
 
 // 하이픈이 있는 품번을 우선한다. 예: hhd800.com@SSIS-001 → SSIS-001
 // 하이픈이 없으면 part01 같은 이름을 피하려고 숫자 3자리 이상만 인정한다.
@@ -44,6 +44,12 @@ export async function scanFolders(root) {
     }
 
     await walk(root);
+    // 하위에 품번 폴더가 없으면 선택한 폴더 자신을 품번 폴더로 본다.
+    if (!items.length) {
+        const name = basename(root);
+        const code = extractCode(name);
+        if (code) items.push({ folder: name.normalize('NFC'), code, path: root });
+    }
     items.sort((a, b) => a.folder.localeCompare(b.folder, 'ko', { numeric: true }));
     return { root, items, skipped, unreadable };
 }

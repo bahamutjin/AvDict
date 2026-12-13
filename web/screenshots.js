@@ -24,11 +24,12 @@ async function download(url, headers) {
 }
 
 // 이미 있는 파일은 덮어쓰지 않는다.
-export async function saveImages(dir, images) {
+export async function saveImages(dir, images, onProgress = () => {}) {
     if (!existsSync(dir)) throw new Error('저장할 폴더가 없습니다. 품번을 다시 읽어 주세요.');
     const result = { total: images.length, saved: 0, existing: 0, failed: [] };
 
-    for (const { url, name, headers } of images) {
+    for (const [index, { url, name, headers }] of images.entries()) {
+        onProgress(index, images.length);
         const path = join(dir, name);
         if (existsSync(path)) {
             result.existing++;
@@ -47,5 +48,6 @@ export async function saveImages(dir, images) {
             result.failed.push(`${name}: ${err.message}`);
         }
     }
+    onProgress(images.length, images.length);
     return result;
 }

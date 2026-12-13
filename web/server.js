@@ -7,10 +7,12 @@ import { scanFolders } from './scan.js';
 import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
 import { waitForLogin } from './login.js';
+import { addHistory, readHistory } from './history.js';
 import { chromeArgs } from '../lib/chrome.js';
 
 const PORT = Number(process.env.PORT) || 4310;
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url));
+const HISTORY = process.env.AVDICT_HISTORY || fileURLToPath(new URL('../history.csv', import.meta.url));
 const PAGE = new URL('./index.html', import.meta.url);
 
 function run(file, args) {
@@ -40,7 +42,13 @@ async function scan(path) {
     try {
         const { items, ...rest } = await scanFolders(path);
         lastScan = { id: lastScan.id + 1, items };
-        return { ...rest, id: lastScan.id, items: items.map(({ folder, code }) => ({ folder, code })) };
+        // 같은 폴더에 마지막으로 이미지를 저장한 기록을 함께 보여준다.
+        const saved = new Map((await readHistory(HISTORY)).filter(h => h.작업 === '이미지 저장').map(h => [h.폴더, h]));
+        return {
+            ...rest,
+            id: lastScan.id,
+            items: items.map(({ folder, code, path }) => ({ folder, code, last: saved.get(path.normalize('NFC')) })),
+        };
     } catch (err) {
         const reasons = {
             ENOENT: '폴더를 찾을 수 없습니다.',
@@ -63,6 +71,28 @@ async function lookup(code, source = 'auto') {
     return { status: result.code === 1 ? 'not_found' : 'error', message };
 }
 
+// 이력을 쓰지 못해도 작업 결과는 그대로 돌려준다.
+async function record(entries) {
+    try {
+        await addHistory(HISTORY, entries);
+    } catch (err) {
+        console.error(`이력 저장 실패: ${err.message}`);
+    }
+}
+
+const describe = (item, data) => ({
+    폴더: item.path.normalize('NFC'), 품번: item.code, 제목: data?.title,
+    배우: data?.actresses.join(', '), 발매일: data?.releaseDate, 출처: data?.source,
+});
+
+async function lookupAndRecord(code) {
+    const result = await lookup(code);
+    const status = { found: '완료', not_found: '번호 없음', error: '조회 실패' }[result.status];
+    await record(lastScan.items.filter(item => item.code === code).map(item =>
+        ({ ...describe(item, result.data), 작업: '조회', 결과: status, 메모: result.message })));
+    return result;
+}
+
 async function fetchJavdbPage(url) {
     if (process.platform !== 'darwin') throw new Error('JAVDB 스크린샷은 macOS에서만 지원합니다.');
     const { code, stdout, stderr } = await run('osascript', chromeArgs(url, 'nav.navbar'));
@@ -70,9 +100,12 @@ async function fetchJavdbPage(url) {
     return stdout;
 }
 
-async function saveCover({ code, path }) {
-    const { data } = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
-    const cover = coverImage(code, data?.coverUrl);
+// 저장 중인 품번의 스크린샷 진행 상황. 페이지를 찾는 동안은 total이 0이다.
+let progress = { done: 0, total: 0 };
+const onProgress = (done, total) => { progress = { done, total }; };
+
+async function saveCover({ code, path }, coverUrl) {
+    const cover = coverImage(code, coverUrl);
     return saveImages(path, cover ? [cover] : []);
 }
 
@@ -81,26 +114,41 @@ async function saveScreenshots({ code, path }) {
     if (result.status === 'error') throw new Error(result.message);
     if (result.data?.screenshots.length) {
         const images = result.data.screenshots.map(url => ({ url, name: basename(url) }));
-        return { source: 'JavLibrary', ...await saveImages(path, images) };
+        return { source: 'JavLibrary', ...await saveImages(path, images, onProgress) };
     }
 
     // JavLibrary에 품번이나 스크린샷이 없으면 JAVDB에서 찾는다.
     const images = await findJavdbScreenshots(code, fetchJavdbPage);
     if (!images) throw new Error('JavLibrary와 JAVDB에 스크린샷이 없습니다.');
-    return { source: 'JAVDB', ...await saveImages(path, images) };
+    return { source: 'JAVDB', ...await saveImages(path, images, onProgress) };
 }
 
 async function images({ scanId, index }) {
     const item = scanId === lastScan.id && Number.isInteger(index) ? lastScan.items[index] : null;
     if (!item) throw new Error('폴더 목록이 바뀌었습니다. 품번을 다시 읽어 주세요.');
 
-    const cover = await saveCover(item);
+    onProgress(0, 0);
+    const { data } = await lookup(item.code);   // 이미 조회한 품번은 캐시에서 읽는다.
+    const result = { cover: await saveCover(item, data?.coverUrl) };
     try {
-        return { cover, screenshots: await saveScreenshots(item) };
+        result.screenshots = await saveScreenshots(item);
     } catch (err) {
         if (err.site) throw err;   // 로그인 후 다시 시도한다.
-        return { cover, error: err.message };
+        result.error = err.message;
     }
+
+    const { cover, screenshots, error } = result;
+    const failed = [...cover.failed, ...(screenshots?.failed || [])];
+    await record([{
+        ...describe(item, data),
+        작업: '이미지 저장',
+        결과: error ? '스크린샷 없음 또는 실패' : failed.length ? '일부 실패' : '완료',
+        저장: cover.saved + (screenshots?.saved || 0),
+        '이미 있음': cover.existing + (screenshots?.existing || 0),
+        실패: failed.length,
+        메모: [screenshots && `스크린샷 출처 ${screenshots.source}`, error, ...failed].filter(Boolean).join(' / '),
+    }]);
+    return result;
 }
 
 // JAVBUS 커버는 Referer가 없으면 403이라 서버가 대신 받아 전달한다.
@@ -118,8 +166,10 @@ async function fetchJavbusCover(path) {
 const API = {
     '/api/choose': () => chooseFolder(),
     '/api/scan': (body) => scan(body.path),
-    '/api/lookup': (body) => lookup(body.code),
+    '/api/lookup': (body) => lookupAndRecord(body.code),
     '/api/images': (body) => images(body),
+    '/api/progress': () => progress,
+    '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
     '/api/login': (body) => waitForLogin(body.site, run),
 };
 

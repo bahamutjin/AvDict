@@ -32,6 +32,18 @@ describe('scanFolders', () => {
         expect(result.skipped).toEqual(['배우별']);
     });
 
+    it('하위에 품번 폴더가 없으면 선택한 폴더의 품번 1건만 처리한다', async () => {
+        const path = join(root, 'SSIS-001');
+        expect((await scanFolders(path)).items).toEqual([{ folder: 'SSIS-001', code: 'SSIS-001', path }]);
+    });
+
+    it('품번 폴더가 하위에 있으면 선택한 폴더는 포함하지 않는다', async () => {
+        const parent = join(root, 'ABP-100');
+        mkdirSync(join(parent, 'ABP-101'), { recursive: true });
+        expect((await scanFolders(parent)).items.map(i => i.code)).toEqual(['ABP-101']);
+        rmSync(parent, { recursive: true });
+    });
+
     it('없는 폴더는 오류로 처리한다', async () => {
         await expect(scanFolders(join(root, 'none'))).rejects.toThrow('ENOENT');
     });

@@ -24,7 +24,11 @@ describe('saveImages', () => {
     it('새 이미지만 저장하고 기존 파일과 실패를 구분한다', async () => {
         writeFileSync(join(dir, 'gvh00905jp-1.jpg'), 'old');
 
-        const result = await saveImages(dir, [image(1), image(2), image(3)]);
+        const onProgress = vi.fn();
+
+        const result = await saveImages(dir, [image(1), image(2), image(3)], onProgress);
+
+        expect(onProgress.mock.calls).toEqual([[0, 3], [1, 3], [2, 3], [3, 3]]);
 
         expect(result).toEqual({ total: 3, saved: 1, existing: 1, failed: ['gvh00905jp-3.jpg: HTTP 302'] });
         expect(readFileSync(join(dir, 'gvh00905jp-1.jpg'), 'utf-8')).toBe('old');
