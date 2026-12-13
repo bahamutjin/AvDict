@@ -3,10 +3,10 @@ import { execFile } from 'child_process';
 import { readFile, stat } from 'fs/promises';
 import { basename, isAbsolute, relative } from 'path';
 import { fileURLToPath } from 'url';
-import { hasImages, scanFolders } from './scan.js';
+import { hasImages, scanFolders, subtitleFiles } from './scan.js';
 import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
-import { findSubtitles } from './subtitlecat.js';
+import { findSubtitles, searchUrl } from './subtitlecat.js';
 import { waitForLogin } from './login.js';
 import { addHistory, movePath, readHistory, savedImages, undoableRenames } from './history.js';
 import { fits, fullName, nameProblem, parsePhrases, peopleIn, skipReason, titleRoom } from './naming.js';
@@ -114,18 +114,31 @@ async function readFolders(path, read) {
     }
 }
 
-function checkCode(code) {
-    if (!/^([A-Z]{2,}-\d{2,}|FC2-PPV-\d{5,})$/.test(code || '')) throw new Error('품번 형식이 아닙니다.');
-}
-
-async function subtitles({ code }) {
-    checkCode(code);
-    return findSubtitles(code);
+// 품번이 같은 폴더를 두 탭의 목록에서 모두 확인하고, 자막 파일이 없는 폴더가 있을 때만 사이트에서 찾는다.
+async function subtitles({ scanId, index }) {
+    const { code } = itemOf(scanId, index);
+    const found = new Map();
+    for (const { path } of itemsOf(code)) {
+        found.set(path, await subtitleFiles(path).then(files => ({ files }), err => ({ error: err.code || err.message })));
+    }
+    const site = { url: searchUrl(code) };
+    if ([...found.values()].some(({ files }) => !files?.length)) {
+        try {
+            site.names = await findSubtitles(code);
+        } catch (err) {
+            site.error = err.message;
+        }
+    }
+    // folders: { 목록 번호: { files } 또는 { error } }
+    const [work, check] = [lastScan, checkScan].map(({ id, items }) => ({
+        id, folders: Object.fromEntries(items.flatMap((item, i) => (item.code === code ? [[i, found.get(item.path)]] : []))),
+    }));
+    return { site, work, check };
 }
 
 // 조회는 동기 방식(curl)이라 서버가 멈추지 않도록 CLI를 별도 프로세스로 실행한다.
 async function lookup(code, source = 'auto', again = false) {
-    checkCode(code);
+    if (!/^([A-Z]{2,}-\d{2,}|FC2-PPV-\d{5,})$/.test(code || '')) throw new Error('품번 형식이 아닙니다.');
     const result = await run(process.execPath, [CLI, code, '--json', '--lang', 'kr', '--source', source, ...(again ? ['--refresh'] : [])]);
     if (result.code === 0) return { status: 'found', data: JSON.parse(result.stdout) };
 

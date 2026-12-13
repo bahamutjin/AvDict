@@ -115,7 +115,7 @@ li{overflow-wrap:anywhere}
     <button type="button" id="names" disabled>배우명·사이즈 찾기</button>
     <button type="button" id="wiki" disabled title="배우명을 못 찾은 품번만 av-wiki.net에서 찾습니다">못 찾은 배우명 다시 찾기 (av-wiki)</button>
     <button type="button" id="shots" disabled>이미지 전체 저장</button>
-    <button type="button" id="subtitles" disabled title="subtitlecat.com에 품번이 같은 자막이 있는지 찾습니다">자막 검사</button>
+    <button type="button" id="subtitles" disabled title="폴더에 자막 파일이 있는지 보고, 없으면 subtitlecat.com에서 품번이 같은 자막을 찾습니다">자막 검사</button>
     <button type="button" id="previewNames" disabled>폴더명 미리보기</button>
     <button type="button" id="stop" disabled>중지</button>
     <label><input type="checkbox" id="skipSaved" checked>이미 저장한 폴더 건너뛰기</label>
@@ -143,9 +143,9 @@ li{overflow-wrap:anywhere}
     <button type="button" id="checkFind" class="main">빠진 배우명·사이즈 찾기</button>
     <button type="button" id="checkRename">이름 변경</button>
     <button type="button" id="checkImages">사진만 저장</button>
-    <button type="button" id="checkSubtitles" title="subtitlecat.com에 품번이 같은 자막이 있는지 찾습니다">자막 검사</button>
+    <button type="button" id="checkSubtitles" title="폴더에 자막 파일이 있는지 보고, 없으면 subtitlecat.com에서 품번이 같은 자막을 찾습니다">자막 검사</button>
     <button type="button" id="checkStop" disabled>중지</button>
-    <select id="checkFilter" aria-label="보기"><option value="all">빠진 것 전체</option><option value="actress">배우명 없음</option><option value="sizes">쓰리사이즈만 없음</option><option value="alias">대표 이름 아님</option><option value="images">사진 없음</option></select>
+    <select id="checkFilter" aria-label="보기"><option value="all">빠진 것 전체</option><option value="actress">배우명 없음</option><option value="sizes">쓰리사이즈만 없음</option><option value="alias">대표 이름 아님</option><option value="images">사진 없음</option><option value="subtitles">자막 없음·검사 전</option></select>
     <label><input type="checkbox" id="checkNoDeleted" checked>[삭제] 폴더 제외</label>
   </div>
   <p id="checkPicked"></p>
@@ -530,7 +530,7 @@ function draw(item) {
     cover.replaceChildren(data ? coverLink(data) : '');
     folder.textContent = item.folder;
     if (data) folder.append(Object.assign(document.createElement('small'), { textContent: renameNote(item) }));
-    code.replaceChildren(item.code, subtitles.note(item.code));
+    code.replaceChildren(item.code, subtitles.note(item));
     status.textContent = LABEL[item.status];
     status.className = item.status;
     title.textContent = item.titleKo || data?.title || '';
@@ -875,9 +875,9 @@ async function job(work) {
 
 const subtitles = createSubtitles({
     api, say, job,
-    onChecked(code) {
-        items.filter(i => i.code === code).forEach(draw);
-        check.redraw(code);
+    onChecked(code, { work, check: checked }) {
+        items.filter(i => i.code === code).forEach(i => draw(work?.id === scanId ? Object.assign(i, { subtitles: work.folders[i.index] }) : i));
+        check.subtitlesChecked(code, checked);
     },
 });
 const check = createCheck({ api, apiWithLogin, say, job, watchProgress, subtitles });
@@ -948,7 +948,7 @@ $('preview').querySelector('table').onchange = ({ target }) => {
 $('titles').onclick = () => (picked().length ? translateTitles(picked(), '', true) : translateTitles(items));
 $('names').onclick = () => (picked().length ? findNames(picked(), '', true) : findNames(items));
 $('wiki').onclick = findOnWiki;
-$('subtitles').onclick = () => subtitles.check(picked().length ? picked() : items, picked().length > 0);
+$('subtitles').onclick = () => subtitles.check(picked().length ? picked() : items, scanId, picked().length > 0);
 $('shots').onclick = () => {
     if (picked().length) return saveAll(picked().filter(hasImages));
     const found = items.filter(hasImages);

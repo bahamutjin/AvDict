@@ -15,6 +15,8 @@ const FILTERS = {
     sizes: (item) => item.noSizes.length > 0,
     alias: hasAlias,
     images: (item) => !item.hasImages,
+    // 자막은 검사해야 알 수 있으므로 검사하지 않은 폴더도 보여 준다.
+    subtitles: (item) => !item.subtitles?.files?.length,
 };
 
 export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtitles }) {
@@ -72,7 +74,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
     }
 
     function draw(item) {
-        item.folderCell.replaceChildren(item.folder, subtitles.note(item.code));
+        item.folderCell.replaceChildren(item.folder, subtitles.note(item));
         const missing = [item.noActress && '배우명', (item.noActress || item.noSizes.length > 0) && '쓰리사이즈', hasAlias(item) && '대표 이름 아님', !item.hasImages && '사진'].filter(Boolean);
         item.missing.textContent = missing.join(', ') || '없음';
         item.missing.className = missing.length ? 'error' : 'found';
@@ -250,7 +252,10 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
     $('checkFind').onclick = find;
     $('checkRename').onclick = rename;
     $('checkImages').onclick = saveImages;
-    $('checkSubtitles').onclick = () => subtitles.check(targets(), picked().length > 0);
+    $('checkSubtitles').onclick = async () => {
+        await subtitles.check(targets(), scanId, picked().length > 0);
+        applyFilter();
+    };
     $('checkFilter').onchange = applyFilter;
     $('checkNoDeleted').onchange = applyFilter;
     $('checkAll').onchange = ({ target }) => {
@@ -275,6 +280,9 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
         }
         applyFilter();
     };
-    const redraw = (code) => items.filter(item => item.code === code).forEach(draw);
-    return { scan, refresh, reset, undone, redraw };
+    const subtitlesChecked = (code, { id, folders } = {}) => items.filter(item => item.code === code).forEach((item) => {
+        if (id === scanId) item.subtitles = folders[item.index];
+        draw(item);
+    });
+    return { scan, refresh, reset, undone, subtitlesChecked };
 }

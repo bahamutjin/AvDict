@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { extractCode, hasImages, scanFolders } from '../web/scan.js';
+import { extractCode, hasImages, scanFolders, subtitleFiles } from '../web/scan.js';
 
 describe('extractCode', () => {
     it.each([
@@ -58,6 +58,17 @@ describe('scanFolders', () => {
         writeFileSync(join(dir, '사진/c.PNG'), '');
         expect(await hasImages(dir)).toBe(true);
         rmSync(dir, { recursive: true });
+    });
+
+    it('폴더와 품번이 없는 하위 폴더에서 자막 파일을 찾는다', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'avdict-subs-'));
+        for (const sub of ['Subs', 'SSIS-002']) mkdirSync(join(dir, sub));
+        for (const name of ['a.mp4', 'a.txt', '._a.srt', 'SSIS-002/b.srt']) writeFileSync(join(dir, name), '');
+        expect(await subtitleFiles(dir)).toEqual([]);
+        for (const name of ['한글.ko.SRT', 'Subs/c.smi']) writeFileSync(join(dir, name), '');
+        expect(await subtitleFiles(dir)).toEqual(['한글.ko.SRT', 'c.smi']);
+        rmSync(dir, { recursive: true });
+        await expect(subtitleFiles(dir)).rejects.toThrow('ENOENT');
     });
 
     it('없는 폴더는 오류로 처리한다', async () => {
