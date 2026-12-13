@@ -29,8 +29,12 @@ const personOf = (actress) => (actress?.ko ? `${actress.ko}#${actress.ja}${actre
 
 // 번역 제목 끝에 배우명이 또 있으면 뗀다.
 function titleOnly(titleKo, actress) {
-    const title = sanitize(titleKo || '');
-    return actress?.ko && title.endsWith(actress.ko) ? title.slice(0, -actress.ko.length).replace(/[\s\-–—·,~|/]+$/, '') : title;
+    let title = sanitize(titleKo || '');
+    // 번역 끝에 'AIKA 아이카'처럼 두 이름이 함께 남기도 한다.
+    for (const name of actress?.ko ? [actress.ko, actress.ja] : []) {
+        if (name && title.endsWith(name)) title = title.slice(0, -name.length).replace(/[\s\-–—·,~|/]+$/, '');
+    }
+    return title;
 }
 
 // 길이 제한을 적용하지 않은 이름
@@ -134,15 +138,19 @@ export function titleInFolder(folder, code, names) {
 }
 
 // 다시 조회한 정보로 정리한 폴더명을 고친다: { name, notes: 고치지 못한 이유 }. 품번과 평가는 그대로 둔다.
-// titleKo: 새 제목(없으면 제목을 그대로 둔다), actress: 다시 찾은 배우, people: 아는 배우 [{ ja, ko, sizes }]
+// titleKo: 새 제목(없으면 제목을 그대로 둔다), actress: 다시 찾은 배우(주지 않으면 배우 정보를 그대로 둔다), people: 아는 배우 [{ ja, ko, sizes }]
 export function refreshName(folder, code, { titleKo, actress, people }) {
     let name = sanitize(folder);
     const notes = [];
     if (titleKo) {
-        const title = titleOnly(titleKo, actress);
+        const title = titleOnly(titleKo, actress ?? people.find(({ ja }) => ja === peopleIn(name)[0]?.ja));
         const old = titleInFolder(name, code, people.flatMap(({ ja, ko }) => [ja, ko]));
         const at = old ? name.indexOf(old) : -1;
-        if (at >= 0) name = name.slice(0, at) + title + name.slice(at + old.length);
+        // 배우의 한국어명을 모르면 어디까지 제목인지 알 수 없다.
+        const [lead] = peopleIn(name);
+        const written = lead && name.slice(lead.start, lead.end).replace(/\s*#.*$/, '');
+        if (lead && !people.some(({ ja, ko }) => ja === lead.ja && ko && written.endsWith(ko))) notes.push(`배우 자료에 ${lead.ja}의 한국어명이 없거나 달라 제목은 그대로 둠`);
+        else if (at >= 0) name = name.slice(0, at) + title + name.slice(at + old.length);
         else if (old) notes.push('제목 사이에 평가가 있어 제목은 그대로 둠');
         else {
             const start = peopleIn(name)[0]?.start ?? name.length;
@@ -150,7 +158,7 @@ export function refreshName(folder, code, { titleKo, actress, people }) {
         }
     }
     const found = peopleIn(name);
-    for (const { ja, start, end, hasSizes } of [...found].reverse()) {
+    for (const { ja, start, end, hasSizes } of actress === undefined ? [] : [...found].reverse()) {
         const written = name.slice(start, end).replace(/\s*#.*$/, '');
         // 배우가 여럿이면 누구를 바꿀지 알 수 없으므로 각자의 쓰리사이즈만 맞춘다.
         const person = (found.length === 1 && actress?.ko && actress) || people.find(p => p.ja === ja);

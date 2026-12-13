@@ -14,8 +14,18 @@ export const restore = (title, words) => words.reduce((text, [masked, word]) => 
 // 글자 사이나 앞뒤에 붙은 것만 가린 글자로 본다. '5月○日'이나 따로 떨어진 장식은 제외한다.
 const isMasked = (title) => new RegExp(`[\\p{L}ー]${MASK}|${MASK}[\\p{L}ー]`, 'u').test(title.replace(/[年月]\S日/g, ''));
 
-// 번역을 부탁할 글. 목록에 없는 단어가 남아 있으면 문맥에 맞는 단어로 번역하게 한다.
+// 미성년자를 가리키는 말이 있는 제목은 가린 단어를 되살리지 않는다.
+const MINOR = new RegExp(`小学|中学生|高校生|校生|学生服|幼女|幼児|児童|園児|ロリ|少女|未成年|[JＪ][SCKＳＣＫ](?![A-Za-z])`
+    + `|女子${MASK}|${MASK}(学|校)?生|学${MASK}|[小中高]${MASK}|${MASK}[校学]|幼${MASK}|少${MASK}|ロ${MASK}|${MASK}リ(?!ー)|[JＪ]${MASK}|${MASK}[CKＣＫ](?![A-Za-z])`
+    + `|초등|중학생|고등학생|고교생|여학생|여고생|여중생|소녀|로리|미성년|${MASK}등|${MASK}학생|[여초중고]${MASK}|${MASK}생`);
+
+// 가린 단어를 되살려 번역할 제목인지
+export const isCensored = (title) => isMasked(title) && !MINOR.test(title);
+
+// 번역을 부탁할 글. 가린 단어를 원래 단어로 바꾸고, 목록에 없어 남은 단어는 문맥에 맞게 번역하게 한다.
 export function toTranslate(title, words) {
+    if (!isCensored(title)) return title;
     const restored = restore(title, words);
-    return isMasked(restored) ? `${restored}\n(참고: ●, ○, * 등은 사이트가 단어를 가린 글자다. 문맥에 맞는 원래 단어로 보고 번역하고, 가린 글자를 번역에 남기지 마. 단, 미성년자를 가리키는 말이면 가린 그대로 둬.)` : restored;
+    const rest = isMasked(restored) ? ' ●, ○, * 등은 사이트가 단어를 가린 글자이니 문맥에 맞는 원래 단어로 보고 번역해. 단, 미성년자를 가리키는 말이면 가린 그대로 둬.' : '';
+    return `${restored}\n(참고: 단어를 순화하거나 ●, ○, *로 가리지 말고 뜻 그대로 번역해.${rest} 이 참고는 번역하지 마.)`;
 }

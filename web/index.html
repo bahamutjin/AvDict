@@ -155,11 +155,12 @@ li{overflow-wrap:anywhere}
   <div class="bar">
     <button type="button" id="checkFind" class="main">빠진 배우명·사이즈 찾기</button>
     <button type="button" id="checkAgain" title="선택한 폴더는 빠진 정보가 없거나 이미 작업했어도 저장된 결과를 쓰지 않고 사이트에서 다시 찾습니다"></button>
+    <button type="button" id="checkCensored" title="제목에서 ●로 가린 단어를 원래 단어로 바꿔 다시 번역합니다. 폴더를 선택하면 그 폴더만 합니다"></button>
     <button type="button" id="checkRename">이름 변경</button>
     <button type="button" id="checkImages">사진만 저장</button>
     <button type="button" id="checkSubtitles" title="폴더에 자막 파일이 있는지 보고, 없으면 subtitlecat.com에서 품번이 같은 자막을 찾습니다">자막 검사</button>
     <button type="button" id="checkStop" disabled>중지</button>
-    <select id="checkFilter" aria-label="보기"><option value="all">빠진 것 전체</option><option value="every">정리한 폴더 모두</option><option value="actress">배우명 없음</option><option value="sizes">쓰리사이즈만 없음</option><option value="alias">대표 이름 아님</option><option value="images">사진 없음</option><option value="subtitles">자막 없음·검사 전</option></select>
+    <select id="checkFilter" aria-label="보기"><option value="all">빠진 것 전체</option><option value="every">정리한 폴더 모두</option><option value="actress">배우명 없음</option><option value="sizes">쓰리사이즈만 없음</option><option value="alias">대표 이름 아님</option><option value="censored">검열된 제목</option><option value="images">사진 없음</option><option value="subtitles">자막 없음·검사 전</option></select>
     <label><input type="checkbox" id="checkNoDeleted" checked>[삭제] 폴더 제외</label>
     <label title="끄면 다시 조회해도 폴더명의 제목은 그대로 둡니다"><input type="checkbox" id="checkTitle">다시 조회할 때 제목도 새로 번역</label>
   </div>

@@ -11,7 +11,7 @@ import { dialogs } from './dialog.mjs';
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const OFFLINE = process.argv.includes('--offline');
 const PORT = process.env.PORT || 4310;
-const ONLY = process.argv.find(arg => arg.startsWith('--only='))?.slice(7) || '';   // 예: --only=1.
+const ONLY = process.argv.find(arg => arg.startsWith('--only='))?.slice(7) || '';   // 예: --only=1. 또는 --only=9.8
 const PAGE = `http://localhost:${PORT}/`;
 
 if (await fetch(PAGE).then(() => true, () => false)) {
@@ -42,7 +42,7 @@ async function site(id, name, work) {
 }
 
 // ---- 시험용 자료와 폴더 ----
-const PEOPLE = '﻿ja,ko,sizes,used,source,original,updated,main\r\n新川空,아라카와 소라,B87(F컵)-W57-H86,,,,,\r\n葵つかさ,아오이 츠카사,B88(E컵)-W58-H86,,,,,\r\n';
+const PEOPLE = '﻿ja,ko,sizes,used,source,original,updated,main\r\n新川空,아라카와 소라,B87(F컵)-W57-H86,,,,,\r\n葵つかさ,아오이 츠카사,B88(E컵)-W58-H86,,,,,\r\nAIKA,아이카,B79(G컵)-W52-H78,,,,,\r\n';
 const make = (...path) => { mkdirSync(join(TEMP, ...path), { recursive: true }); return join(TEMP, ...path); };
 make('data');
 writeFileSync(join(DATA, 'actress_sizes.csv'), PEOPLE);
@@ -407,6 +407,30 @@ try {
         await c.click('#checkRename');
         await finish();
         check(existsSync(join(TEMP, '다시 조회', name)), await message());
+        return name;
+    });
+    const MASKED = 'SORA-632 AAA 더블 갸루 강● 약물 아이카#AIKA(B79(G컵)-W52-H78)';
+    make('검열', MASKED);
+    make('검열', 'START-389 여행 이야기 아라카와 소라#新川空(B87(F컵)-W57-H86)');
+    make('검열', 'SSIS-002 소녀 ●생 이야기 아오이 츠카사#葵つかさ(B88(E컵)-W58-H86)');
+    await c.click('#tabCheck');
+    await read(join(TEMP, '검열'), '검열된 제목 1');
+    await finish();
+    await filter('censored');
+    await test('9.8', '검열된 제목을 따로 모아 보여준다', async () => {
+        same(await checks(), [[MASKED, '검열된 제목, 사진']]);
+        same(await c.js(`document.getElementById('checkCensored').textContent`), '검열된 제목 다시 번역 (1)');
+    });
+    await site('9.9', '검열된 제목을 다시 번역한다', async () => {
+        await c.click('#checkCensored');
+        await finish();
+        const [name, note] = await c.js(`(()=>{const r=document.querySelector('#checkRows tr:not([hidden])');return [r.querySelector('textarea').value,r.cells[4].innerText]})()`);
+        check(/^SORA-632 AAA .*[가-힣].* 아이카#AIKA\(B79\(G컵\)-W52-H78\)$/.test(name) && !/[●○＊*]/.test(name), `${name} / ${note} / ${await message()}`);
+        check(existsSync(join(TEMP, '검열', MASKED)), '확인 전에 폴더가 바뀜');
+        await c.click('#checkRename');
+        await finish();
+        check(existsSync(join(TEMP, '검열', name)), await message());
+        await read(join(TEMP, '검열'), '검열된 제목 0');
         return name;
     });
     await read(CHECK, '');

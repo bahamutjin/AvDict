@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { parseWords, restore, toTranslate } from '../web/uncensor.js';
+import { isCensored, parseWords, restore, toTranslate } from '../web/uncensor.js';
 
 const words = parseWords(readFileSync(new URL('../web/censored_words.txt', import.meta.url), 'utf-8'));
 
@@ -14,10 +14,18 @@ describe('가린 단어', () => {
         ['調教×催淫三角木馬×危険日', '調教×催淫三角木馬×危険日'],
     ])('%s → %s', (title, expected) => expect(restore(title, words)).toBe(expected));
 
-    it('목록에 없는 가린 단어가 남았을 때만 AI에 문맥으로 번역하게 한다', () => {
-        expect(toTranslate('痴●電車', words)).toBe('痴漢電車');
-        expect(toTranslate('強●クスリ漬け', words)).toMatch(/^強●クスリ漬け\n\(참고: /);
-        expect(toTranslate('5月○日の旅行 ■ 総集編', words)).not.toContain('참고');
+    it('가린 제목만 원래 단어로 바꿔 부탁하고, 목록에 없으면 문맥으로 번역하게 한다', () => {
+        expect(toTranslate('痴●電車', words)).toMatch(/^痴漢電車\n\(참고: (?!.*문맥)/);
+        expect(toTranslate('強●クスリ漬け', words)).toMatch(/^強●クスリ漬け\n\(참고: .*문맥/);
+        for (const title of ['いいなり温泉旅行', '5月○日の旅行 ■ 総集編']) expect(toTranslate(title, words)).toBe(title);
+    });
+
+    it('미성년자를 가리키는 말이 있는 제목은 그대로 둔다', () => {
+        for (const title of ['女子●生のレ●プ', '女子校生 痴●電車', 'ロ●ータ', 'J● 中●し', '소녀 ●생 이야기', '여●생의 감●']) {
+            expect(isCensored(title)).toBe(false);
+            expect(toTranslate(title, words)).toBe(title);
+        }
+        for (const title of ['監●された人妻', '女●師の調●', '유부녀를 감● 조●']) expect(isCensored(title)).toBe(true);
     });
 
     it('직접 추가한 단어를 긴 것부터 쓰고, 설명과 잘못된 줄은 무시한다', () => {

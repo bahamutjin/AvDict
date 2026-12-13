@@ -1,6 +1,6 @@
 import { createServer } from 'http';
 import { execFile } from 'child_process';
-import { mkdirSync, watchFile } from 'fs';
+import { existsSync, mkdirSync, readFileSync, watchFile } from 'fs';
 import { readFile } from 'fs/promises';
 import { basename, isAbsolute, join, relative } from 'path';
 import { fileURLToPath } from 'url';
@@ -14,14 +14,14 @@ import { addHistory, movedOutside, readHistory, replacePaths, savedImages, undoa
 import { fits, fullName, nameProblem, parsePhrases, peopleIn, skipReason, titleRoom } from './naming.js';
 import { movePath } from './paths.js';
 import { renameFolder } from './rename.js';
-import { checkWritable } from './save.js';
+import { checkWritable, replaceFile } from './save.js';
 import { createActresses } from './actresses.js';
 import { createPeople } from './people.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
 import { agyCli, koreanNameWithAgy, shortenWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
-import { parseWords, toTranslate } from './uncensor.js';
+import { isCensored, parseWords, toTranslate } from './uncensor.js';
 import { watchVersion } from './version.js';
 import { updateWorks, worksIn } from './works.js';
 import { createBridge } from './bridge.js';
@@ -39,6 +39,7 @@ mkdirSync(DATA, { recursive: true });
 const HISTORY = join(DATA, 'history.csv');
 const WORKS = join(DATA, 'works.csv');
 const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
+const UNCENSORED = join(DATA, 'uncensored.json');
 const store = createPeople(DATA);
 const actresses = createActresses(join(DATA, 'actress_names.json'), store);
 const subtitleStore = createSubtitleStore(join(DATA, 'subtitles.json'));
@@ -85,10 +86,21 @@ const nameIn = (path) => basename(path).normalize('NFC');
 
 // 폴더명에 빠진 정보. 사이즈를 이미 아는 배우는 값도 함께 준다.
 // aliases: 대표 이름으로 바꿀 다른 이름 { 일본어명: 대표 배우 }
-function missingIn(name, sizes, aliases) {
+// titles: censoredTitles()
+function missingIn(code, name, sizes, aliases, titles) {
     const people = peopleIn(name);
     const old = people.filter(({ ja }) => aliases[ja]).map(({ ja }) => [ja, aliases[ja]]);
-    return { aliases: Object.fromEntries(old), noActress: !people.length, noSizes: people.filter(p => !p.hasSizes).map(({ ja }) => ({ ja, sizes: sizes[ja] || '' })) };
+    return { censored: isCensored(name) || titles.has(code), aliases: Object.fromEntries(old), noActress: !people.length, noSizes: people.filter(p => !p.hasSizes).map(({ ja }) => ({ ja, sizes: sizes[ja] || '' })) };
+}
+
+// 가린 단어를 되살려 번역한 적이 있는 품번
+const uncensored = () => (existsSync(UNCENSORED) ? JSON.parse(readFileSync(UNCENSORED, 'utf-8')) : []);
+
+// 원제에 가린 단어가 있는데 아직 되살려 번역하지 않은 품번
+async function censoredTitles() {
+    const titles = new Map((await readHistory(HISTORY)).filter(row => row.제목).map(row => [row.품번, row.제목]));
+    const done = uncensored();
+    return new Set([...titles].filter(([code, title]) => isCensored(title) && !done.includes(code)).map(([code]) => code));
 }
 
 // 이미 정리한 폴더(배우나 한글 제목이 있는 폴더)에서 빠진 정보를 찾는다.
@@ -100,9 +112,10 @@ const check = (path) => readFolders(path, async () => {
     checkScan = { id: ++scanCount, root, items: worked };
     const sizes = actresses.knownSizes();
     const aliases = actresses.aliases();
+    const titles = await censoredTitles();
     const result = [];
     for (const { folder, code, path } of worked) {
-        const missing = missingIn(nameIn(path), sizes, aliases);
+        const missing = missingIn(code, nameIn(path), sizes, aliases, titles);
         // 못 읽은 폴더에는 저장하지 않는다.
         result.push({
             folder, code, hasImages: await hasImages(path).catch(() => true), ...missing,
@@ -242,10 +255,13 @@ async function translateAndSave(title) {
     const errors = [];
     for (const [name, translate] of ways) {
         try {
-            store.saveTranslation(title, await translate(restored).catch((err) => {
+            let ko = await translate(restored).catch((err) => {
                 if (restored === title) throw err;
                 return translate(title);
-            }));
+            });
+            // 번역에 가린 글자가 남으면 한 번 더 부탁한다.
+            if (restored !== title && isCensored(ko)) ko = await translate(restored).catch(() => ko);
+            store.saveTranslation(title, ko);
             return name;
         } catch (err) {
             errors.push(err.message);
@@ -259,8 +275,12 @@ async function translateTitle({ code, again }) {
     const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
     const body = titleBody(result.data);
+    const wasCensored = isCensored(body);
     const translator = body && !isKorean(body) && (again || titleOf(result.data).needsTitle) ? await translateAndSave(body) : '저장된 번역';
-    return { ...titleOf(result.data), translator };
+    const done = uncensored();
+    const { titleKo } = titleOf(result.data);
+    if (wasCensored && translator !== '저장된 번역' && !isCensored(titleKo) && !done.includes(code)) replaceFile(UNCENSORED, JSON.stringify([...done, code], null, 2));
+    return { ...titleOf(result.data), translator, stillCensored: isCensored(titleKo) };
 }
 
 // 폴더명에 넣기에 긴 번역 제목을 줄인다.
@@ -293,7 +313,7 @@ async function renameItem({ scanId, index, name, keep = false }) {
     };
     await moveFolder(item.path, name, '폴더명 변경', path => describe({ ...item, path }, data), backup);
     const { root, items } = scanId === lastScan.id ? lastScan : checkScan;
-    return { root, folders: items.map(i => i.folder), missing: missingIn(name, actresses.knownSizes(), actresses.aliases()) };
+    return { root, folders: items.map(i => i.folder), missing: missingIn(item.code, name, actresses.knownSizes(), actresses.aliases(), await censoredTitles()) };
 }
 
 // 폴더 이름을 바꾸고 두 탭의 목록과 이력에 반영한다. describeAt(경로)는 이력에 남길 작품 정보를 준다.
@@ -337,8 +357,9 @@ async function undoRename({ id, name }) {
     await moveFolder(path, name, '폴더명 되돌리기', path => ({ 폴더: path.normalize('NFC'), 품번, 제목, 배우, 발매일, 출처 }));
     const sizes = actresses.knownSizes();
     const aliases = actresses.aliases();
+    const titles = await censoredTitles();
     const [work, check] = [lastScan, checkScan].map(scan => ({ id: scan.id, root: scan.root, folders: scan.items.map(i => i.folder) }));
-    return { work, check: { ...check, missing: checkScan.items.map(i => missingIn(nameIn(i.path), sizes, aliases)) } };
+    return { work, check: { ...check, missing: checkScan.items.map(i => missingIn(i.code, nameIn(i.path), sizes, aliases, titles)) } };
 }
 
 async function findActresses({ code, again }) {

@@ -11,11 +11,12 @@ const lacksName = (item) => item.noActress || item.noSizes.length > 0 || hasAlia
 const canFill = (item) => lacksName(item) && !(isFc2(item) && item.noActress && !item.known);
 const canSave = (item) => !item.hasImages && !isFc2(item);
 const FILTERS = {
-    all: (item) => lacksName(item) || !item.hasImages,
+    all: (item) => item.censored || lacksName(item) || !item.hasImages,
     every: () => true,
     actress: (item) => item.noActress,
     sizes: (item) => item.noSizes.length > 0,
     alias: hasAlias,
+    censored: (item) => item.censored,
     images: (item) => !item.hasImages,
     // 자막은 검사해야 알 수 있으므로 검사하지 않은 폴더도 보여 준다.
     subtitles: (item) => !item.subtitles?.files?.length,
@@ -43,6 +44,9 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
         $('checkRename').textContent = `이름 ${count}개 변경`;
         $('checkSubtitles').textContent = `자막 검사 (${targets().length})`;
         $('checkSubtitles').disabled = busy || !targets().length;
+        const censored = targets().filter(item => item.censored).length;
+        $('checkCensored').textContent = `검열된 제목 다시 번역 (${censored})`;
+        $('checkCensored').disabled = busy || !censored;
         $('checkAgain').textContent = picked().length ? `다시 조회 (${picked().length})` : '다시 조회 (폴더 선택)';
         $('checkAgain').disabled = busy || !picked().length;
         $('checkFind').disabled = busy || !names;
@@ -82,7 +86,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
 
     function draw(item) {
         item.folderCell.replaceChildren(item.folder, subtitles.note(item));
-        const missing = [item.noActress && '배우명', (item.noActress || item.noSizes.length > 0) && '쓰리사이즈', hasAlias(item) && '대표 이름 아님', !item.hasImages && '사진'].filter(Boolean);
+        const missing = [item.noActress && '배우명', (item.noActress || item.noSizes.length > 0) && '쓰리사이즈', hasAlias(item) && '대표 이름 아님', item.censored && '검열된 제목', !item.hasImages && '사진'].filter(Boolean);
         item.missing.textContent = missing.join(', ') || '없음';
         item.missing.className = missing.length ? 'error' : 'found';
         item.note.textContent = item.message || (isFc2(item) ? 'FC2는 자동으로 찾을 수 없음' : '');
@@ -135,7 +139,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
             $('checkRows').replaceChildren(...items.map(addRow));
             $('checkResult').hidden = false;
             const count = (test) => items.filter(test).length;
-            say(`정리한 폴더 ${items.length}개: 배우명 없음 ${count(FILTERS.actress)}, 쓰리사이즈 없음 ${count(FILTERS.sizes)}, 사진 없음 ${count(FILTERS.images)}, 대표 이름 아님 ${count(FILTERS.alias)}.`
+            say(`정리한 폴더 ${items.length}개: 배우명 없음 ${count(FILTERS.actress)}, 쓰리사이즈 없음 ${count(FILTERS.sizes)}, 사진 없음 ${count(FILTERS.images)}, 대표 이름 아님 ${count(FILTERS.alias)}, 검열된 제목 ${count(FILTERS.censored)}.`
                 + (result.others ? ` 아직 정리하지 않은 폴더 ${result.others}개는 제외했습니다.` : '')
                 + (result.unreadable.length ? ` 읽지 못한 폴더 ${result.unreadable.length}개.` : '') + result.historyNote);
         });
@@ -236,7 +240,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
                     const title = withTitle ? await attempt(api('translate', { code, again: true })) : null;
                     const people = await api('people');
                     const main = people.find(({ ja }) => ja === actress?.ja);
-                    const updated = refreshName(currentName(item), code, { titleKo: title?.titleKo, actress: main ? { ...actress, sizes: main.sizes } : actress, people });
+                    const updated = refreshName(currentName(item), code, { titleKo: title?.titleKo, actress: main ? { ...actress, sizes: main.sizes } : actress ?? null, people });
                     notes.push(...updated.notes);
                     const changed = propose(item, updated.name, updated.name !== currentName(item));
                     if (inName.length === 1 && actress && actress.ja !== inName[0] && changed) notes.unshift(`배우가 ${inName[0]}에서 ${actress.ja}(으)로 달라짐`);
@@ -251,6 +255,33 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
                 draw(item);
             });
             say(`폴더 ${list.length}개 중 ${done}개를 다시 조회했고, ${changes}개는 이름이 달라졌습니다.${changes ? ' 새 이름을 확인한 뒤 변경하세요.' : ''}`, done < list.length);
+        });
+    }
+
+    // 제목에서 ●로 가린 단어를 되살려 다시 번역한다. 제목만 바꾸고 배우와 평가는 그대로 둔다.
+    async function retranslate() {
+        const list = targets().filter(item => item.censored);
+        let done = 0;
+        await job(async (each) => {
+            const people = await api('people');
+            await each(list, async (item, label) => {
+                const { code } = item;
+                say(`${code} 검열된 제목 다시 번역하는 중 (${label}). Chrome에 사람 확인이 뜨면 눌러 주세요.`);
+                Object.assign(item, { message: '', failed: false, done: true });
+                try {
+                    const { titleKo, stillCensored } = await api('translate', { code, again: true });
+                    const { name, notes } = refreshName(currentName(item), code, { titleKo, people });
+                    const changed = propose(item, name, name !== currentName(item));
+                    if (stillCensored) notes.unshift('번역에 가린 글자가 남음. 새 이름을 직접 고치세요');
+                    item.message = [changed ? '다시 번역함. 새 이름을 확인하세요' : '다시 번역함. 바뀐 내용 없음', ...notes].join(' / ');
+                    if (changed) done++;
+                    item.censored = stillCensored || (item.censored && !changed && /[●○◯〇＊■]/.test(item.folder));
+                } catch (err) {
+                    Object.assign(item, { message: err.message, failed: true });
+                }
+                draw(item);
+            });
+            say(`검열된 제목 ${list.length}개 중 ${done}개의 새 이름을 만들었습니다. 확인한 뒤 변경하세요.`, done < list.length);
         });
     }
 
@@ -309,6 +340,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
 
     $('checkFind').onclick = find;
     $('checkAgain').onclick = findAgain;
+    $('checkCensored').onclick = retranslate;
     $('checkRename').onclick = rename;
     $('checkImages').onclick = saveImages;
     $('checkSubtitles').onclick = async () => {

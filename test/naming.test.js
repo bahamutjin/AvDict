@@ -171,8 +171,17 @@ describe('refreshName', () => {
         expect(name('SSIS-001 여행 아오이#葵 아라카와 소라#新川空(B80-W50-H80)', { actress: sora })).toBe('SSIS-001 여행 아오이#葵(B88-W58-H86) 아라카와 소라#新川空(B87-W57-H86)');
     });
 
+    it('배우를 주지 않으면 제목만 바꾼다', () => {
+        const only = (folder) => refreshName(folder, 'SSIS-001', { titleKo: '새 제목', people });
+        expect(only('SSIS-001 AAA 감● 여행 아오이#葵(B80-W50-H80)')).toEqual({ name: 'SSIS-001 AAA 새 제목 아오이#葵(B80-W50-H80)', notes: [] });
+        expect(refreshName('SSIS-001 감● 아오이#葵', 'SSIS-001', { titleKo: '새 제목 葵 아오이', people }).name).toBe('SSIS-001 새 제목 아오이#葵');
+        expect(only('SSIS-001 감● 여행')).toEqual({ name: 'SSIS-001 새 제목', notes: [] });
+        expect(only('SSIS-001 감● AAA 여행 아오이#葵')).toEqual({ name: 'SSIS-001 감● AAA 여행 아오이#葵', notes: ['제목 사이에 평가가 있어 제목은 그대로 둠'] });
+        expect(only('SSIS-001 감● 여행 모르는 배우#誰').name).toBe('SSIS-001 감● 여행 모르는 배우#誰');
+    });
+
     it('고칠 위치를 알 수 없으면 그대로 두고 이유를 알린다', () => {
         expect(refreshName('SSIS-001 지난 AAA 여행 다른이름#葵', 'SSIS-001', { titleKo: '새 제목', actress: aoi, people }))
-            .toEqual({ name: 'SSIS-001 지난 AAA 여행 다른이름#葵', notes: ['제목 사이에 평가가 있어 제목은 그대로 둠', '폴더명의 葵 한국어명이 등록된 이름과 달라 그대로 둠'] });
+            .toEqual({ name: 'SSIS-001 지난 AAA 여행 다른이름#葵', notes: ['배우 자료에 葵의 한국어명이 없거나 달라 제목은 그대로 둠', '폴더명의 葵 한국어명이 등록된 이름과 달라 그대로 둠'] });
     });
 });
