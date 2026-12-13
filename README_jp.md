@@ -17,7 +17,7 @@
 
 ## 特徴
 
-- 🔍 **複数データソース自動フォールバック** — 既定では JAVBUS → NJAV → JavLibrary → JAVDB の順に検索して最初のヒットを返し、必要に応じて単一ソースを手動指定できます
+- 🔍 **複数データソース自動フォールバック** — 既定では JAVBUS → JAVDB → NJAV → JavLibrary の順に検索して最初のヒットを返し、必要に応じて単一ソースを手動指定できます
 - 📋 **豊富な情報** — 女優、男優、発売日、収録時間、メーカー、レーベル、監督、シリーズ、タグ、パッケージ画像、評価
 - 💾 **ローカルキャッシュ** — 検索結果を7日間キャッシュし、重複リクエストを削減
 - 🖥️ **クロスプラットフォーム** — Linux、Windows、macOS 対応
@@ -241,7 +241,7 @@ curl -sL --connect-timeout 5 "https://www.google.com" -o /dev/null -w "Google: %
 |--------|--------|------|
 | JAVBUS | [javbus.com](https://www.javbus.com) | 高速、豊富なデータ |
 | NJAV | [njav.com](https://www.njav.com) | 高カバレッジ、Cookie 不要 |
-| JavLibrary | [javlibrary.com](https://www.javlibrary.com) | 詳細なメタデータ、評価情報あり |
+| JavLibrary | [javlibrary.com](https://www.javlibrary.com) | 詳細なメタデータ、評価情報あり. macOS では Google Chrome のタブを開いて取得（表示 → 開発 / 管理 → Apple Events からの JavaScript を許可 が必要。認証画面が出たら手動で完了） |
 | JAVDB | [javdb.com](https://javdb.com) | 最も包括的、Cookie 推奨（未ログインは制限あり） |
 
 ---

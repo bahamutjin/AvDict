@@ -17,7 +17,7 @@
 
 ## 功能特点
 
-- 🔍 **多数据源自动兜底** — 默认依次查询 JAVBUS → NJAV → JavLibrary → JAVDB，任意一个命中即返回，也可手动指定单一数据源
+- 🔍 **多数据源自动兜底** — 默认依次查询 JAVBUS → JAVDB → NJAV → JavLibrary，任意一个命中即返回，也可手动指定单一数据源
 - 📋 **信息完整** — 女优、男优、发售日期、时长、制作商、发行商、导演、系列、类别、封面、评分
 - 💾 **本地缓存** — 查询结果缓存 7 天，减少重复请求
 - 🖥️ **跨平台** — 支持 Linux、Windows、macOS
@@ -241,7 +241,7 @@ curl -sL --connect-timeout 5 "https://www.google.com" -o /dev/null -w "Google: %
 |--------|------|------|
 | JAVBUS | [javbus.com](https://www.javbus.com) | 速度快，数据丰富 |
 | NJAV | [njav.com](https://www.njav.com) | 覆盖率高，无需 Cookie |
-| JavLibrary | [javlibrary.com](https://www.javlibrary.com) | 数据完整，评分信息 |
+| JavLibrary | [javlibrary.com](https://www.javlibrary.com) | 数据完整，评分信息. macOS 上通过 Google Chrome 标签页读取（需启用 查看 → 开发者 → 允许 Apple 事件中的 JavaScript；出现人机验证时请手动完成） |
 | JAVDB | [javdb.com](https://javdb.com) | 数据最全，建议配置 Cookie（未登录查询受限） |
 
 ---

@@ -17,7 +17,7 @@ Gib eine Titel-ID ein und erhalte sofort vollständige Informationen — Besetzu
 
 ## Funktionen
 
-- 🔍 **Automatisches Multi-Source-Fallback** — Fragt standardmäßig JAVBUS → NJAV → JavLibrary → JAVDB der Reihe nach ab und gibt beim ersten Treffer zurück; bei Bedarf kannst du auch eine einzelne Quelle erzwingen
+- 🔍 **Automatisches Multi-Source-Fallback** — Fragt standardmäßig JAVBUS → JAVDB → NJAV → JavLibrary der Reihe nach ab und gibt beim ersten Treffer zurück; bei Bedarf kannst du auch eine einzelne Quelle erzwingen
 - 📋 **Umfangreiche Metadaten** — Besetzung, Erscheinungsdatum, Laufzeit, Studio, Label, Regisseur, Serie, Tags, Cover-Bild, Bewertung
 - 💾 **Lokaler Cache** — Ergebnisse werden 7 Tage lang gecacht, um wiederholte Anfragen zu reduzieren
 - 🖥️ **Plattformübergreifend** — Linux, Windows und macOS werden unterstützt
@@ -241,7 +241,7 @@ curl -sL --connect-timeout 5 "https://www.google.com" -o /dev/null -w "Google: %
 |--------|---------|----------|
 | JAVBUS | [javbus.com](https://www.javbus.com) | Schnell, breite Abdeckung |
 | NJAV | [njav.com](https://www.njav.com) | Hohe Abdeckung, kein Cookie erforderlich |
-| JavLibrary | [javlibrary.com](https://www.javlibrary.com) | Detaillierte Metadaten, enthält Bewertungen |
+| JavLibrary | [javlibrary.com](https://www.javlibrary.com) | Detaillierte Metadaten, enthält Bewertungen. Unter macOS über einen Google-Chrome-Tab (Darstellung → Entwickler → JavaScript von Apple Events erlauben aktivieren; eine Sicherheitsprüfung ggf. selbst abschließen) |
 | JAVDB | [javdb.com](https://javdb.com) | Umfangreichste Datenbank, Cookie empfohlen (anonymer Zugriff ist eingeschränkt) |
 
 ---

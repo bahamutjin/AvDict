@@ -17,7 +17,7 @@ Type a title ID, get back the full details — cast, release date, studio, durat
 
 ## Features
 
-- 🔍 **Multi-source fallback** — By default it queries JAVBUS → NJAV → JavLibrary → JAVDB in order and returns on first hit; you can also force a single source manually
+- 🔍 **Multi-source fallback** — By default it queries JAVBUS → JAVDB → NJAV → JavLibrary in order and returns on first hit; you can also force a single source manually
 - 📋 **Rich metadata** — Cast, release date, duration, studio, label, director, series, tags, cover image, rating
 - 💾 **Local cache** — Results cached for 7 days to reduce repeat requests
 - 🖥️ **Cross-platform** — Linux, Windows, and macOS supported
@@ -239,7 +239,7 @@ A response of `200` means the site is reachable. A response of `000` means the c
 |--------|---------|-------|
 | JAVBUS | [javbus.com](https://www.javbus.com) | Fast, broad coverage |
 | NJAV | [njav.com](https://www.njav.com) | High coverage, no Cookie needed |
-| JavLibrary | [javlibrary.com](https://www.javlibrary.com) | Detailed metadata, includes ratings |
+| JavLibrary | [javlibrary.com](https://www.javlibrary.com) | Detailed metadata, includes ratings. On macOS, pages are read through Google Chrome (opens a tab; enable View → Developer → Allow JavaScript from Apple Events, and complete the human verification yourself if it appears) |
 | JAVDB | [javdb.com](https://javdb.com) | Most comprehensive, Cookie recommended (anonymous access is limited) |
 
 ---
