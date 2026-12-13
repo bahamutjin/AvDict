@@ -61,6 +61,7 @@ li{overflow-wrap:anywhere}
     <button type="button" id="start" class="main">전체 조회</button>
     <button type="button" id="titles" disabled>제목 번역</button>
     <button type="button" id="names" disabled>배우명·사이즈 찾기</button>
+    <button type="button" id="wiki" disabled title="배우명을 못 찾은 품번만 av-wiki.net에서 찾습니다">못 찾은 배우명 다시 찾기 (av-wiki)</button>
     <button type="button" id="shots" disabled>이미지 전체 저장</button>
     <button type="button" id="stop" disabled>중지</button>
     <label><input type="checkbox" id="skipSaved" checked>이미 저장한 폴더 건너뛰기</label>
@@ -116,6 +117,7 @@ function setBusy(busy) {
     $('shots').disabled = busy || !items.some(hasImages);
     $('titles').disabled = busy || !items.some(needsTitle);
     $('names').disabled = busy || !items.some(needsActress);
+    $('wiki').disabled = busy || !items.some(i => i.needsName);
     $('stop').disabled = !running;
 }
 
@@ -411,6 +413,35 @@ async function findNames(targets, prefix = '') {
         + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : ''), errors.length > 0);
 }
 
+// 배우명을 못 찾은 품번만 av-wiki에서 다시 찾는다. 사이즈는 찾지 않는다.
+async function findOnWiki() {
+    const codes = [...new Set(items.filter(i => i.needsName).map(i => i.code))];
+    running = true;
+    stopping = false;
+    setBusy(true);
+    const count = { done: 0, noKorean: 0, none: 0 };
+    const errors = [];
+    for (const [index, code] of codes.entries()) {
+        if (stopping) break;
+        say(`${code} 배우명을 av-wiki에서 찾는 중 (${index + 1}/${codes.length})`);
+        showProgress(index / codes.length, `${index}/${codes.length}건 완료`);
+        try {
+            const { onWiki, ...values } = await apiWithLogin('wiki', { code });
+            items.filter(i => i.code === code).forEach(i => draw(Object.assign(i, values)));
+            count[!onWiki ? 'none' : values.needsName ? 'noKorean' : 'done']++;
+        } catch (err) {
+            errors.push(`${code}: ${err.message}`);
+        }
+    }
+    running = false;
+    $('progress').hidden = true;
+    items.forEach(draw);
+    setBusy(false);
+    loadHistory();
+    say(`${stopping ? '중지했습니다. ' : ''}av-wiki에서 ${codes.length}건 중 ${count.done}건 찾음, 일본어명만 찾음 ${count.noKorean}, 없음 ${count.none}`
+        + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : ''), errors.length > 0);
+}
+
 // 스크린샷은 JavLibrary, JAVDB 순서로 찾는다. 이미 있는 파일은 건너뛴다.
 async function saveAll(targets, skipped = 0) {
     running = true;
@@ -475,6 +506,7 @@ $('start').onclick = () => {
 };
 $('titles').onclick = () => translateTitles(items);
 $('names').onclick = () => findNames(items);
+$('wiki').onclick = findOnWiki;
 $('shots').onclick = () => {
     const found = items.filter(hasImages);
     const targets = $('skipSaved').checked ? found.filter(i => !i.saved) : found;

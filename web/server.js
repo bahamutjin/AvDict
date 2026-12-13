@@ -146,6 +146,18 @@ async function findActresses(code) {
     return updated;
 }
 
+async function findOnWiki(code) {
+    const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
+    if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
+    const onWiki = await actresses.findOnWiki(code, result.data, fetchPage);
+    const updated = withCast(code, result);
+    await record(lastScan.items.filter(item => item.code === code).map(item => ({
+        ...describe(item, result.data), 작업: '배우명 찾기 (av-wiki)',
+        결과: !onWiki ? 'av-wiki에 없음' : updated.needsName ? '한국어명 못 찾음' : '완료',
+    })));
+    return { cast: updated.cast, needsName: updated.needsName, onWiki };
+}
+
 async function findSizes(ja) {
     const { differs, failed } = await actresses.findSizes(ja, fetchPage);
     return { ...actresses.sizeOf(ja), differs, failed };
@@ -234,6 +246,7 @@ const API = {
     '/api/progress': () => progress,
     '/api/actresses': (body) => findActresses(body.code),
     '/api/translate': (body) => translateTitle(body.code),
+    '/api/wiki': (body) => findOnWiki(body.code),
     '/api/sizes': (body) => findSizes(body.ja),
     '/api/size': (body) => chooseSize(body),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),

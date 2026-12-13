@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'fs';
 import { findActressByCode, findKoreanName } from './avdbs.js';
+import { findActressesOnWiki } from './avwiki.js';
 import { leadActresses } from '../lib/actress.js';
 
 function readJson(file) {
@@ -53,6 +54,19 @@ export function createActresses(ownFile, shared) {
             await shared.add(found.ja, found.ko);
             save((own) => { own.codes[code] = [found.ja]; own.names[found.ja] = found.ko; });
         }
+        await fillKorean(code, data, fetchPage);
+    }
+
+    // av-wiki에 나온 이름으로 바꾸고 한국어명을 찾는다. av-wiki에 없으면 그대로 두고 false를 돌려준다.
+    async function findOnWiki(code, data, fetchPage) {
+        const names = leadActresses({ title: data.title, actresses: await findActressesOnWiki(code) });
+        if (!names.length) return false;
+        save((own) => { own.codes[code] = names; });
+        await fillKorean(code, data, fetchPage);
+        return true;
+    }
+
+    async function fillKorean(code, data, fetchPage) {
         for (const { ja, ko } of castOf(code, data)) {
             if (ko) continue;
             const name = await findKoreanName(ja, fetchPage);
@@ -77,5 +91,5 @@ export function createActresses(ownFile, shared) {
         return { sizes, choices, needsSize: false };
     }
 
-    return { castOf, needsSearch, find, findSizes, chooseSize, sizeOf };
+    return { castOf, needsSearch, find, findOnWiki, findSizes, chooseSize, sizeOf };
 }

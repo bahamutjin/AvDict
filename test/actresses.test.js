@@ -25,7 +25,7 @@ describe('actresses', () => {
         lookups = {};
         actresses = createActresses(join(dir, 'own.json'), shared);
     });
-    afterEach(() => rmSync(dir, { recursive: true }));
+    afterEach(() => { vi.unstubAllGlobals(); rmSync(dir, { recursive: true }); });
 
     it('공유 자료에 있는 배우는 검색 없이 한국어명을 붙인다', () => {
         const data = { source: 'JAVBUS', actresses: ['新川空'] };
@@ -69,6 +69,27 @@ describe('actresses', () => {
         expect(shared.add).not.toHaveBeenCalled();
         await expect(actresses.find('SSIS-001', data, async () => '<a href="/menu/member/login.php"></a>'))
             .rejects.toMatchObject({ site: 'avdbs' });
+    });
+
+    it('av-wiki에서 품번이 정확히 같은 작품의 배우로 바꾸고, 없으면 그대로 둔다', async () => {
+        const article = (code, ...names) => `<article class="archive-list"><ul class="post-meta"><li class="actress-name">${
+            names.map(name => `<a>${name}</a>`).join(' #')}</li><li>${code}</li></ul></article>`;
+        const wiki = (html) => vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(html)));
+        const data = { source: 'JAVBUS', title: 'DDH-076 作品', actresses: ['さえこ'] };
+        const fetchPage = vi.fn().mockResolvedValue(page(person('히이라기 사에코', 'Saeko(柊紗栄子)')));
+
+        wiki(article('DDH-0761', '別人'));
+        expect(await actresses.findOnWiki('DDH-076', data, fetchPage)).toBe(false);
+        expect(actresses.castOf('DDH-076', data)).toMatchObject([{ ja: 'さえこ', ko: '' }]);
+        expect(fetchPage).not.toHaveBeenCalled();
+
+        wiki(article('DDH-0761', '別人') + article('498DDH-076', '柊紗栄子', '助演'));
+        expect(await actresses.findOnWiki('DDH-076', data, fetchPage)).toBe(true);
+        expect(actresses.castOf('DDH-076', data)).toMatchObject([{ ja: '柊紗栄子', ko: '히이라기 사에코' }]);
+        expect(actresses.needsSearch('DDH-076', data)).toBe(false);
+
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })));
+        await expect(actresses.findOnWiki('DDH-076', data, fetchPage)).rejects.toThrow('HTTP 503');
     });
 
     it('사이즈가 없는 배우는 조회 대상이고, 등록한 값과 다른 사이트 값만 선택지로 준다', async () => {
