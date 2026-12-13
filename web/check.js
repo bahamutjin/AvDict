@@ -17,7 +17,7 @@ const FILTERS = {
     images: (item) => !item.hasImages,
 };
 
-export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
+export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtitles }) {
     let items = [];
     let scanId = 0;
 
@@ -37,6 +37,8 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
         $('checkFind').textContent = `빠진 배우명·사이즈 찾기 (${names})`;
         $('checkImages').textContent = `사진만 저장 (${images})`;
         $('checkRename').textContent = `이름 ${count}개 변경`;
+        $('checkSubtitles').textContent = `자막 검사 (${targets().length})`;
+        $('checkSubtitles').disabled = busy || !targets().length;
         $('checkFind').disabled = busy || !names;
         $('checkImages').disabled = busy || !images;
         $('checkRename').disabled = busy || !count;
@@ -70,7 +72,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
     }
 
     function draw(item) {
-        item.folderCell.textContent = item.folder;
+        item.folderCell.replaceChildren(item.folder, subtitles.note(item.code));
         const missing = [item.noActress && '배우명', (item.noActress || item.noSizes.length > 0) && '쓰리사이즈', hasAlias(item) && '대표 이름 아님', !item.hasImages && '사진'].filter(Boolean);
         item.missing.textContent = missing.join(', ') || '없음';
         item.missing.className = missing.length ? 'error' : 'found';
@@ -248,6 +250,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
     $('checkFind').onclick = find;
     $('checkRename').onclick = rename;
     $('checkImages').onclick = saveImages;
+    $('checkSubtitles').onclick = () => subtitles.check(targets(), picked().length > 0);
     $('checkFilter').onchange = applyFilter;
     $('checkNoDeleted').onchange = applyFilter;
     $('checkAll').onchange = ({ target }) => {
@@ -272,5 +275,6 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
         }
         applyFilter();
     };
-    return { scan, refresh, reset, undone };
+    const redraw = (code) => items.filter(item => item.code === code).forEach(draw);
+    return { scan, refresh, reset, undone, redraw };
 }

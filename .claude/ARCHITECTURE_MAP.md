@@ -7,6 +7,7 @@ web/server.js        로컬 서버와 /api/*
 web/index.html       조회 탭과 두 탭의 공통 화면 함수(api, apiWithLogin, job)
 web/check.js         정리한 폴더 점검 탭
 web/undo.js          이름 변경 되돌리기 창(두 탭 공통)
+web/subtitles.js      자막 검사 화면(두 탭 공통), web/subtitlecat.js가 사이트를 읽음
 web/naming.js        폴더명 규칙(서버와 페이지가 함께 사용)
 web/actresses.js     배우 찾기와 저장
 web/folder-renamer.js, web/*.py   folder-renamer 연동

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { hasImages, scanFolders } from './scan.js';
 import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
+import { findSubtitles } from './subtitlecat.js';
 import { waitForLogin } from './login.js';
 import { addHistory, movePath, readHistory, savedImages, undoableRenames } from './history.js';
 import { fits, fullName, nameProblem, parsePhrases, peopleIn, skipReason, titleRoom } from './naming.js';
@@ -28,7 +29,7 @@ const actresses = createActresses(
 const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
-const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url) };
+const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url) };
 
 function run(file, args) {
     return new Promise((resolve) => {
@@ -113,9 +114,18 @@ async function readFolders(path, read) {
     }
 }
 
+function checkCode(code) {
+    if (!/^([A-Z]{2,}-\d{2,}|FC2-PPV-\d{5,})$/.test(code || '')) throw new Error('품번 형식이 아닙니다.');
+}
+
+async function subtitles({ code }) {
+    checkCode(code);
+    return findSubtitles(code);
+}
+
 // 조회는 동기 방식(curl)이라 서버가 멈추지 않도록 CLI를 별도 프로세스로 실행한다.
 async function lookup(code, source = 'auto', again = false) {
-    if (!/^([A-Z]{2,}-\d{2,}|FC2-PPV-\d{5,})$/.test(code || '')) throw new Error('품번 형식이 아닙니다.');
+    checkCode(code);
     const result = await run(process.execPath, [CLI, code, '--json', '--lang', 'kr', '--source', source, ...(again ? ['--refresh'] : [])]);
     if (result.code === 0) return { status: 'found', data: JSON.parse(result.stdout) };
 
@@ -408,6 +418,7 @@ const API = {
     '/api/rename': (body) => renameItem(body),
     '/api/renames': () => listRenames(),
     '/api/undo': (body) => undoRename(body),
+    '/api/subtitles': (body) => subtitles(body),
     '/api/wiki': (body) => findOnWiki(body.code),
     '/api/more': (body) => findMore(body.code),
     '/api/sizes': (body) => findSizes(body.ja),
