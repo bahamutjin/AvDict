@@ -85,8 +85,12 @@ const check = (path) => readFolders(path, async () => {
     const sizes = actresses.knownSizes();
     const result = [];
     for (const { folder, code, path } of worked) {
+        const missing = missingIn(basename(path), sizes);
         // 못 읽은 폴더에는 저장하지 않는다.
-        result.push({ folder, code, hasImages: await hasImages(path).catch(() => true), ...missingIn(basename(path), sizes) });
+        result.push({
+            folder, code, hasImages: await hasImages(path).catch(() => true), ...missing,
+            known: missing.noActress ? actresses.knownActress(code, basename(path).normalize('NFC').trim()) : null,
+        });
     }
     return { id: checkScan.id, root, items: result, others: items.length - worked.length, unreadable };
 });

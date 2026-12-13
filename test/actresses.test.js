@@ -19,6 +19,7 @@ describe('actresses', () => {
         dir = mkdtempSync(join(tmpdir(), 'avdict-actress-'));
         shared = {
             people: () => ({ 新川空: { ko: '아라카와 소라', sizes: 'B87-W57-H86' } }),
+            codes: () => ({ 'ABC-001': ['新川空'] }),
             sizeResults: () => (ja) => lookups[ja] || [],
             add: vi.fn(), findSizes: vi.fn(), chooseSize: vi.fn(), canFindSizes: true,
         };
@@ -31,6 +32,30 @@ describe('actresses', () => {
         const data = { source: 'JAVBUS', actresses: ['新川空'] };
         expect(actresses.castOf('START-389', data)).toMatchObject([{ ja: '新川空', ko: '아라카와 소라' }]);
         expect(actresses.needsSearch('START-389', data)).toBe(false);
+    });
+
+    it.each([
+        ['배우가 없을 때', { source: 'JAVBUS', actresses: [] }],
+        ['모르는 배우뿐일 때', { source: 'JAVBUS', title: 'x', actresses: ['そら'] }],
+        ['NJAV일 때', { source: 'NJAV', actresses: ['新川'] }],
+    ])('%s 공유 자료에 품번이 있으면 검색하지 않는다', async (_, data) => {
+        const fetchPage = vi.fn().mockResolvedValue(page(''));
+        expect(actresses.castOf('ABC-001', data)).toMatchObject([{ ja: '新川空', ko: '아라카와 소라', sizes: 'B87-W57-H86' }]);
+        expect(actresses.needsSearch('ABC-001', data)).toBe(false);
+        await actresses.find('ABC-001', data, fetchPage);
+        expect(fetchPage).not.toHaveBeenCalled();
+        await actresses.find('ABC-001', data, fetchPage, true);   // 직접 다시 찾을 때는 검색하고, 못 찾으면 유지한다.
+        expect(fetchPage).toHaveBeenCalled();
+        expect(actresses.castOf('ABC-001', data)).toMatchObject([{ ja: '新川空' }]);
+    });
+
+    it('정리한 폴더의 배우를 품번이나 이름 끝의 한국어명으로 안다', () => {
+        const sora = { ja: '新川空', ko: '아라카와 소라', sizes: 'B87-W57-H86' };
+        expect(actresses.knownActress('ABC-001', 'ABC-001 제목')).toEqual(sora);
+        expect(actresses.knownActress('X-1', 'X-1 제목 아라카와 소라')).toEqual(sora);
+        expect(actresses.knownActress('X-1', 'X-1 아라카와 소라 제목')).toBe(null);
+        shared.people = () => ({ a: { ko: '모모타 미츠키', sizes: '' }, b: { ko: '모모타 미츠키', sizes: '' } });
+        expect(actresses.knownActress('X-1', 'X-1 모모타 미츠키')).toBe(null);
     });
 
     it('한국어명이 없는 배우만 이름이 정확히 같은 결과에서 찾아 저장한다', async () => {

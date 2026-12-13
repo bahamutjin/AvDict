@@ -3,9 +3,11 @@ import { completeName, nameProblem, usage } from '/naming.js';
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, props) => Object.assign(document.createElement(tag), props);
-// FC2는 배우 자료와 사진을 주는 사이트가 없다.
+// FC2는 배우 자료와 사진을 주는 사이트가 없다. 배우를 이미 알면 이름은 채울 수 있다.
 const isFc2 = (item) => item.code.startsWith('FC2');
 const lacksName = (item) => item.noActress || item.noSizes.length > 0;
+const canFill = (item) => lacksName(item) && !(isFc2(item) && item.noActress && !item.known);
+const canSave = (item) => !item.hasImages && !isFc2(item);
 const FILTERS = {
     all: (item) => lacksName(item) || !item.hasImages,
     actress: (item) => item.noActress,
@@ -20,14 +22,14 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
     const shown = () => items.filter(item => item.row && !item.row.hidden);
     const picked = () => shown().filter(item => item.box.checked);
     // 선택한 폴더가 있으면 그것만, 없으면 목록에 보이는 폴더 전부
-    const targets = () => (picked().length ? picked() : shown()).filter(item => !isFc2(item));
+    const targets = () => (picked().length ? picked() : shown());
     const ready = () => shown().filter(item => item.apply.checked);
     const currentName = (item) => item.folder.split('/').pop();
 
     // 작업이 끝나거나 선택이 바뀔 때마다 버튼 상태를 맞춘다.
     function refresh(busy = false) {
-        const names = targets().filter(lacksName).length;
-        const images = targets().filter(item => !item.hasImages).length;
+        const names = targets().filter(canFill).length;
+        const images = targets().filter(canSave).length;
         const count = ready().length;
         $('checkFind').textContent = `빠진 배우명·사이즈 찾기 (${names})`;
         $('checkImages').textContent = `사진만 저장 (${images})`;
@@ -137,7 +139,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
     }
 
     async function find() {
-        const list = targets().filter(lacksName);
+        const list = targets().filter(canFill);
         const sizes = {};   // 같은 배우는 한 번만 찾는다.
         const sizesOf = async (ja, known) => {
             if (!(ja in sizes)) sizes[ja] = known || (await apiWithLogin('sizes', { ja })).sizes || '';
@@ -152,7 +154,8 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
                 let actress;
                 try {
                     if (item.noActress) {
-                        actress = await findActress(item.code);
+                        // folder-renamer에 있는 배우를 먼저 쓰고, 없을 때만 검색한다.
+                        actress = item.known || await findActress(item.code);
                         if (!actress) throw new Error('배우명을 찾지 못함');
                     }
                     for (const person of actress ? [actress] : item.noSizes) {
@@ -200,7 +203,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
     }
 
     async function saveImages() {
-        const list = targets().filter(item => !item.hasImages);
+        const list = targets().filter(canSave);
         let done = 0;
         await job(async (each) => {
             await each(list, async (item, label, index) => {

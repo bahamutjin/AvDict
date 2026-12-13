@@ -5,6 +5,7 @@ import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { promisify } from 'util';
 import { parseCsv } from './history.js';
+import { extractCode } from './scan.js';
 
 const ADD_SCRIPT = fileURLToPath(new URL('./add_actress.py', import.meta.url));
 const TITLE_SCRIPT = fileURLToPath(new URL('./translate_title.py', import.meta.url));
@@ -37,6 +38,19 @@ export function createFolderRenamer(dir) {
         const [ja, ko, sizes] = ['ja', 'ko', 'sizes'].map(name => header.indexOf(name));
         for (const row of rows) {
             if (!result[row[ja]] || (!result[row[ja]].sizes && row[sizes])) result[row[ja]] = { ko: row[ko], sizes: row[sizes] };
+        }
+        return result;
+    }
+
+    // { 품번: [일본어명] }. 배우를 등록할 때 쓴 폴더명이 CSV의 source와 original에 남아 있다.
+    function codes() {
+        const result = {};
+        const [header = [], ...rows] = parseCsv(read('actress_sizes.csv'));
+        const [ja, ...sources] = ['ja', 'source', 'original'].map(name => header.indexOf(name));
+        for (const row of rows) {
+            for (const code of new Set(sources.map(i => extractCode(row[i] || '')))) {
+                if (code) (result[code] ??= []).push(row[ja]);
+            }
         }
         return result;
     }
@@ -96,5 +110,5 @@ export function createFolderRenamer(dir) {
 
     const chooseSize = (ja, ko, site) => runSize('choose', { ja, ko, site });
 
-    return { people, add, translated, translate, canTranslate: canFindSizes, canFindSizes, sizeResults, findSizes, chooseSize };
+    return { people, codes, add, translated, translate, canTranslate: canFindSizes, canFindSizes, sizeResults, findSizes, chooseSize };
 }

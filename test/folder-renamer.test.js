@@ -17,9 +17,16 @@ describe('folder-renamer', () => {
         });
     });
 
+    it('등록할 때 쓴 폴더명에서 품번별 배우를 읽는다', () => {
+        writeFileSync(join(dir, 'actress_sizes.csv'), 'ja,ko,sizes,used,source,original\r\n'
+            + 'JULIA,줄리아,,true,MIDE-192 제목,MIDE-192 제목\r\n五条恋,고조 렌,,true,(수동 편집),[삭제]SONE-169 제목\r\n末広純,스에히로 준,,true,(AvDict),(AvDict)\r\n');
+        expect(createFolderRenamer(dir).codes()).toEqual({ 'MIDE-192': ['JULIA'], 'SONE-169': ['五条恋'] });
+    });
+
     it('folder-renamer가 없으면 아무것도 쓰지 않는다', async () => {
         const shared = createFolderRenamer(join(dir, 'none'));
         expect(shared.people()).toEqual({});
+        expect(shared.codes()).toEqual({});
         await shared.add('新川空', '아라카와 소라');
         expect(readdirSync(dir)).toEqual([]);
     });

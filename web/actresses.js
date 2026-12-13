@@ -22,7 +22,11 @@ export function createActresses(ownFile, shared) {
         const own = load();
         const known = shared.people();
         const sizeResults = shared.sizeResults();
-        const names = own.codes[code] || leadActresses(data || {});
+        let names = own.codes[code] || leadActresses(data || {});
+        // 사이트의 배우명이 없거나 모르는 이름뿐이면 folder-renamer에 품번으로 남은 배우를 쓴다.
+        if (!own.codes[code] && (data?.source === 'NJAV' || !names.some(ja => known[ja]?.ko || own.names[ja]))) {
+            names = shared.codes()[code] || names;
+        }
         return names.map((ja) => {
             const ko = known[ja]?.ko || own.names[ja] || '';
             const sizes = known[ja]?.sizes || '';
@@ -33,7 +37,7 @@ export function createActresses(ownFile, shared) {
     }
 
     // NJAV의 배우명은 중국어 기계 번역이라 믿을 수 없다.
-    const unreliable = (code, data) => data?.source === 'NJAV' && !load().codes[code];
+    const unreliable = (code, data) => data?.source === 'NJAV' && !load().codes[code] && !shared.codes()[code];
 
     function needsSearch(code, data) {
         if (data?.source === 'AVJB') return false;   // avdbs에는 FC2 작품이 없다.
@@ -49,13 +53,10 @@ export function createActresses(ownFile, shared) {
 
     // again: 품번으로 찾아 저장한 배우가 있어도 다시 찾는다. 못 찾으면 저장한 값을 유지한다.
     async function find(code, data, fetchPage, again = false) {
-        if (!castOf(code, data).length || unreliable(code, data) || (again && load().codes[code])) {
+        if (!castOf(code, data).length || unreliable(code, data) || (again && (load().codes[code] || shared.codes()[code]))) {
             const found = await findActressByCode(code, fetchPage);
-            if (!found && !load().codes[code]) return;
-            if (found) {
-                await shared.add(found.ja, found.ko);
-                save((own) => { own.codes[code] = [found.ja]; own.names[found.ja] = found.ko; });
-            }
+            if (!found && !load().codes[code] && !shared.codes()[code]) return;
+            if (found) save((own) => { own.codes[code] = [found.ja]; own.names[found.ja] = found.ko; });
         }
         await fillKorean(code, data, fetchPage);
     }
@@ -71,7 +72,10 @@ export function createActresses(ownFile, shared) {
 
     async function fillKorean(code, data, fetchPage) {
         for (const { ja, ko } of castOf(code, data)) {
-            if (ko) continue;
+            if (ko) {
+                if (!shared.people()[ja]) await shared.add(ja, ko);   // AvDict만 아는 배우도 등록한다.
+                continue;
+            }
             const name = await findKoreanName(ja, fetchPage);
             if (!name) continue;
             await shared.add(ja, name);
@@ -98,7 +102,15 @@ export function createActresses(ownFile, shared) {
         return { sizes, choices, needsSize: false };
     }
 
+    // 검색하지 않고 품번이나 폴더명 끝의 한국어명으로 아는 배우. 같은 한국어명이 여럿이면 고르지 않는다.
+    function knownActress(code, folder) {
+        const [byCode] = castOf(code);
+        if (byCode?.ko) return { ja: byCode.ja, ko: byCode.ko, sizes: byCode.sizes };
+        const matches = Object.entries(shared.people()).filter(([, { ko }]) => ko.includes(' ') && folder.endsWith(` ${ko}`));
+        return matches.length === 1 ? { ja: matches[0][0], ...matches[0][1] } : null;
+    }
+
     const knownSizes = () => Object.fromEntries(Object.entries(shared.people()).map(([ja, { sizes }]) => [ja, sizes]).filter(([, sizes]) => sizes));
 
-    return { knownSizes, castOf, needsSearch, find, findOnWiki, findSizes, chooseSize, sizeOf };
+    return { knownActress, knownSizes, castOf, needsSearch, find, findOnWiki, findSizes, chooseSize, sizeOf };
 }
