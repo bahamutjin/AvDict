@@ -6,7 +6,7 @@ import { createInterface } from 'readline';
 import { parseEnv } from 'util';
 
 const MODEL = 'grok-4.7';
-const PROMPT = '다음 일본 AV 작품 제목을 자연스러운 한국어로 번역해줘.\n'
+export const PROMPT = '다음 일본 AV 작품 제목을 자연스러운 한국어로 번역해줘.\n'
     + '설명 없이 번역된 제목만 한 줄로 답해. 번역할 수 없으면 "번역불가"라고만 답해.\n제목: ';
 
 // .env의 XAI_API_KEY. 매번 읽으므로 키를 넣은 뒤 서버를 다시 켜지 않아도 된다.
@@ -30,10 +30,10 @@ export async function translateWithGrok(title, key) {
     return checked(text);
 }
 
-function checked(text) {
+export function checked(text, name = 'Grok') {
     const ko = (text || '').trim().split('\n')[0].trim();
     // 거절 문구가 제목으로 저장되지 않게 한다.
-    if (!/[가-힣]/.test(ko) || /^["']?(번역 ?불가|죄송)/.test(ko)) throw new Error('Grok이 이 제목을 번역하지 않았습니다.');
+    if (!/[가-힣]/.test(ko) || /^["']?(번역 ?불가|죄송)/.test(ko)) throw new Error(`${name} 번역 실패: 이 제목을 번역하지 않았습니다.`);
     return ko;
 }
 

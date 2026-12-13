@@ -10,6 +10,7 @@ import { waitForLogin } from './login.js';
 import { addHistory, readHistory } from './history.js';
 import { createActresses } from './actresses.js';
 import { createFolderRenamer } from './folder-renamer.js';
+import { agyCli, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { chromeArgs, WAIT_LIMIT } from '../lib/chrome.js';
@@ -114,25 +115,34 @@ function titleOf(data) {
     return { titleKo, needsTitle: Boolean(body && !titleKo && folderRenamer.canTranslate) };
 }
 
+// Gemini AI Pro(agy) → folder-renamer의 Gemini API → Grok 순서로 번역한다. 번역한 곳의 이름을 돌려준다.
+async function translateAndSave(title) {
+    const agy = agyCli();
+    const grok = grokCli();
+    const key = grokKey(ENV_FILE);
+    const ways = [
+        agy && ['Gemini AI Pro', async () => folderRenamer.translate(title, await translateWithAgy(title, agy))],
+        ['Gemini API', () => folderRenamer.translate(title)],
+        // 로그인한 Grok CLI, 없으면 xAI API 키를 쓴다.
+        (grok || key) && ['Grok', async () => folderRenamer.translate(title, await (grok ? translateWithCli(title, grok) : translateWithGrok(title, key)))],
+    ].filter(Boolean);
+    const errors = [];
+    for (const [name, translate] of ways) {
+        try {
+            await translate();
+            return name;
+        } catch (err) {
+            errors.push(err.message);
+        }
+    }
+    throw new Error(errors.join(' / '));
+}
+
 async function translateTitle(code) {
     const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
-    let translator = 'Gemini';
-    if (titleOf(result.data).needsTitle) {
-        const body = titleBody(result.data);
-        try {
-            await folderRenamer.translate(body);
-        } catch (err) {
-            // Gemini가 실패하면 로그인한 Grok CLI, 없으면 xAI API 키로 번역한다.
-            const cli = grokCli();
-            const key = grokKey(ENV_FILE);
-            if (!cli && !key) throw err;
-            const ko = await (cli ? translateWithCli(body, cli) : translateWithGrok(body, key))
-                .catch(grokErr => { throw new Error(`${err.message} / ${grokErr.message}`); });
-            await folderRenamer.translate(body, ko);
-            translator = 'Grok';
-        }
-    }
+    const body = titleBody(result.data);
+    const translator = titleOf(result.data).needsTitle ? await translateAndSave(body) : '저장된 번역';
     return { ...titleOf(result.data), translator };
 }
 

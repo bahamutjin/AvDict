@@ -1,0 +1,43 @@
+import { execFile } from 'child_process';
+import { existsSync } from 'fs';
+import { homedir, tmpdir } from 'os';
+import { join } from 'path';
+import { checked, PROMPT } from './grok.js';
+
+// 제목은 외부 사이트에서 온 글이므로 파일·명령·MCP 도구를 막는다.
+// plan 모드는 번역 대신 "계획을 작성했습니다"라고 답할 때가 있어 쓰지 않고, 답을 JSON 형식으로만 받는다.
+const CLI_ARGS = [
+    '--output-format', 'json', '--sandbox', '--print-timeout', '60s', '--model', 'gemini-4-carbon-low',
+    '--json-schema', JSON.stringify({ type: 'object', properties: { ko: { type: 'string' } }, required: ['ko'] }),
+    '--settings', JSON.stringify({ permissions: { deny: ['mcp(*)', 'command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)'] } }),
+];
+
+// 공식 Antigravity CLI의 실행 파일. 없으면 빈 문자열.
+export function agyCli(home = homedir()) {
+    const cli = join(home, '.local/bin/agy');
+    return existsSync(cli) ? cli : '';
+}
+
+function run(cli, args, timeout) {
+    return new Promise((resolve) => {
+        const child = execFile(cli, args, { cwd: tmpdir(), timeout },
+            (err, stdout, stderr) => resolve({ failed: Boolean(err), stdout, stderr }));
+        child.stdin.on('error', () => {});
+        child.stdin.end();
+    });
+}
+
+// 로그인한 Google AI Pro 계정의 사용량을 쓴다.
+export async function translateWithAgy(title, cli) {
+    // 로그인하지 않은 채 번역을 시키면 제목마다 로그인 창을 띄우고 멈추므로 먼저 확인한다.
+    if ((await run(cli, ['login', '--status'], 15000)).failed) throw new Error('Gemini AI Pro 번역 실패: 터미널에서 agy login으로 로그인하세요.');
+    const { stdout, stderr } = await run(cli, ['--print', PROMPT + title, ...CLI_ARGS], 70000);
+    let data;
+    try {
+        data = JSON.parse(stdout);
+    } catch {
+        throw new Error(`Gemini AI Pro 번역 실패: ${stderr.trim().split('\n').pop() || 'agy가 응답하지 않습니다.'}`);
+    }
+    if (data.status !== 'SUCCESS') throw new Error(`Gemini AI Pro 번역 실패: ${data.error || data.response || data.status}`);
+    return checked(data.structured_output?.ko, 'Gemini AI Pro');
+}
