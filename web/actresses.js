@@ -13,9 +13,9 @@ function readJson(file) {
 }
 
 // shared: folder-renamer와 함께 쓰는 배우 자료(actress_sizes.csv). 새로 찾은 배우를 추가한다.
-// ownFile: 품번으로 찾은 배우 { codes: { 품번: [일본어명] }, names: folder-renamer가 없을 때의 { 일본어명: 한국어명 } }
+// ownFile: 품번으로 찾은 배우 { codes: { 품번: [일본어명] }, wiki: [av-wiki에서 찾은 품번], names: folder-renamer가 없을 때의 { 일본어명: 한국어명 } }
 export function createActresses(ownFile, shared) {
-    const load = () => ({ names: {}, codes: {}, ...readJson(ownFile) });
+    const load = () => ({ names: {}, codes: {}, wiki: [], ...readJson(ownFile) });
 
     // 주연 여배우만 돌려준다. choices는 등록한 사이즈와 다른 사이트 값이다.
     function castOf(code, data) {
@@ -27,7 +27,8 @@ export function createActresses(ownFile, shared) {
         if (!own.codes[code] && (data?.source === 'NJAV' || !names.some(ja => known[ja]?.ko || own.names[ja]))) {
             names = shared.codes()[code] || names;
         }
-        return names.map((ja) => {
+        // 같은 배우의 다른 이름은 대표 이름으로 바꾼다.
+        return [...new Set(names.map(ja => known[ja]?.main || ja))].map((ja) => {
             const ko = known[ja]?.ko || own.names[ja] || '';
             const sizes = known[ja]?.sizes || '';
             // 컵 표기만 빠진 값은 같은 값으로 본다.
@@ -58,8 +59,10 @@ export function createActresses(ownFile, shared) {
     }
 
     // again: 품번으로 찾아 저장한 배우가 있어도 다시 찾는다. 못 찾으면 저장한 값을 유지한다.
+    // av-wiki에서 찾은 배우는 avdbs 결과로 바꾸지 않는다.
     async function find(code, data, fetchPage, again = false) {
-        if (!castOf(code, data).length || unreliable(code, data) || (again && (load().codes[code] || shared.codes()[code]))) {
+        const searchAgain = again && !load().wiki.includes(code) && (load().codes[code] || shared.codes()[code]);
+        if (!castOf(code, data).length || unreliable(code, data) || searchAgain) {
             const found = await findActressByCode(code, fetchPage);
             if (!found && !load().codes[code] && !shared.codes()[code]) return;
             if (found) {
@@ -74,7 +77,10 @@ export function createActresses(ownFile, shared) {
     async function findOnWiki(code, data, fetchPage) {
         const names = leadActresses({ title: data.title, actresses: await findActressesOnWiki(code) });
         if (!names.length) return false;
-        save((own) => { own.codes[code] = names; });
+        save((own) => {
+            own.codes[code] = names;
+            own.wiki = [...new Set([...own.wiki, code])];
+        });
         await fillKorean(code, data, fetchPage);
         return true;
     }
@@ -87,6 +93,8 @@ export function createActresses(ownFile, shared) {
         }
     }
 
+    const mainOf = (ja) => shared.people()[ja]?.main || ja;
+
     // 이름을 아는 배우만 조회한다.
     function koOf(ja) {
         const ko = shared.people()[ja]?.ko || load().names[ja];
@@ -94,7 +102,8 @@ export function createActresses(ownFile, shared) {
         return ko;
     }
     // 폴더명에서 읽은 배우는 한국어명을 모를 수 있으므로 먼저 찾는다.
-    async function findSizes(ja, fetchPage) {
+    async function findSizes(name, fetchPage) {
+        const ja = mainOf(name);
         await fillKorean('', { actresses: [ja] }, fetchPage);
         return shared.findSizes(ja, koOf(ja), fetchPage);
     }
@@ -109,16 +118,34 @@ export function createActresses(ownFile, shared) {
     // 검색하지 않고 품번이나 폴더명 끝의 한국어명으로 아는 배우.
     // 한국어명이 같은 배우가 여럿이면 쓰리사이즈까지 모두 같을 때만 같은 배우로 보고 첫 표기를 쓴다.
     function knownActress(code, folder) {
+        const people = Object.entries(shared.people());
+        // 폴더명 끝에 적힌 이름. 대표 이름이나 다른 이름의 한국어명
+        const writtenOf = (ja) => people.filter(([name, { main }]) => name === ja || main === ja)
+            .map(([, { ko, from = ko }]) => from).find(ko => ko && folder.endsWith(` ${ko}`));
         const [byCode] = castOf(code);
-        if (byCode?.ko) return { ja: byCode.ja, ko: byCode.ko, sizes: byCode.sizes };
-        const matches = Object.entries(shared.people()).filter(([, { ko }]) => ko.includes(' ') && folder.endsWith(` ${ko}`));
-        if (!matches.length) return null;
-        const [[ja, first]] = matches;
-        const same = matches.length === 1 || (first.sizes && matches.every(([, { ko, sizes }]) => ko === first.ko && sizes === first.sizes));
-        return same ? { ja, ...first } : null;
+        if (byCode?.ko) return { ja: byCode.ja, ko: byCode.ko, sizes: byCode.sizes, written: writtenOf(byCode.ja) };
+        const matches = people.filter(([, { main }]) => !main).map(([ja, { ko, sizes }]) => ({ ja, ko, sizes, written: writtenOf(ja) }))
+            .filter(({ written }) => written?.includes(' '));
+        const [first] = matches;
+        if (!first) return null;
+        const same = matches.length === 1 || (first.sizes && matches.every(({ ko, sizes }) => ko === first.ko && sizes === first.sizes));
+        return same ? first : null;
     }
+
+    // 이름 관리 창에 보여줄 목록. 다른 이름에는 대표(main)가 있다.
+    const list = () => Object.entries(shared.people()).map(([ja, { ko, sizes, main = '', from = ko }]) => ({ ja, ko: from, sizes, main }));
+
+    // ja를 main과 같은 배우로 묶는다(main이 비면 푼다). 바뀐 뒤 ja가 가리키는 배우를 돌려준다.
+    async function link(ja, main) {
+        await shared.link(ja, main);
+        return castOf('', { actresses: [ja] })[0];
+    }
+
+    // 폴더명에 쓰인 다른 이름들이 가리키는 대표 배우: { 일본어명: { from, ja, ko, sizes } }
+    const aliases = () => Object.fromEntries(Object.entries(shared.people()).filter(([, { main }]) => main)
+        .map(([name, { main, from, ko, sizes }]) => [name, { from, ja: main, ko, sizes }]));
 
     const knownSizes = () => Object.fromEntries(Object.entries(shared.people()).map(([ja, { sizes }]) => [ja, sizes]).filter(([, sizes]) => sizes));
 
-    return { knownActress, knownSizes, castOf, needsSearch, find, findOnWiki, findSizes, chooseSize, sizeOf };
+    return { list, link, aliases, knownActress, knownSizes, castOf, needsSearch, find, findOnWiki, findSizes, chooseSize, sizeOf };
 }

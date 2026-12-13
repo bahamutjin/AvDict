@@ -49,6 +49,20 @@ td small{display:block;color:var(--soft);white-space:normal}
 #checkItems input{flex:none;width:18px;min-height:18px;margin:3px 0 0;accent-color:var(--main)}
 #checkItems th:nth-child(1){width:36px}#checkItems th:nth-child(2){width:32%}#checkItems th:nth-child(3){width:120px}#checkItems th:nth-child(5){width:20%}
 #checkItems label{display:flex;gap:8px;margin-top:4px;cursor:pointer}
+#openAlias{margin-left:auto}
+#alias{width:min(640px,92vw);padding:24px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px}
+#alias::backdrop{background:rgb(0 0 0/.45)}
+#alias h2{font-size:20px;margin:0 0 4px}
+#alias p{margin:0 0 12px;color:var(--soft)}
+#alias form{align-items:end}
+#alias label{flex:1 1 200px;color:var(--soft)}
+#alias input{display:block;width:100%;margin-top:4px;color:var(--ink)}
+#aliasMessage{min-height:24px;margin-top:12px!important}
+#aliasMessage.bad{color:var(--bad)}
+#aliasList{max-height:300px;overflow:auto;margin:0 0 16px;padding:0;list-style:none}
+#aliasList li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+#aliasList span{flex:1 1 240px}
+#aliasList button{min-height:32px;padding:0 10px;font-size:14px}
 #picked{margin:0 0 12px;color:var(--soft)}
 #preview{margin:0 0 20px;padding:16px;border:1px solid var(--line);border-radius:8px}
 #preview[hidden]{display:none}
@@ -74,6 +88,7 @@ li{overflow-wrap:anywhere}
 <div class="tabs" role="tablist">
   <button type="button" role="tab" id="tabWork" aria-controls="work" aria-selected="true">새 폴더 정리</button>
   <button type="button" role="tab" id="tabCheck" aria-controls="check" aria-selected="false">정리한 폴더 점검</button>
+  <button type="button" id="openAlias">같은 배우 이름 관리</button>
 </div>
 <form id="form">
   <button type="button" id="choose" class="main">폴더 선택</button>
@@ -118,7 +133,7 @@ li{overflow-wrap:anywhere}
     <button type="button" id="checkRename">이름 변경</button>
     <button type="button" id="checkImages">사진만 저장</button>
     <button type="button" id="checkStop" disabled>중지</button>
-    <select id="checkFilter" aria-label="보기"><option value="all">빠진 것 전체</option><option value="actress">배우명 없음</option><option value="sizes">쓰리사이즈만 없음</option><option value="images">사진 없음</option></select>
+    <select id="checkFilter" aria-label="보기"><option value="all">빠진 것 전체</option><option value="actress">배우명 없음</option><option value="sizes">쓰리사이즈만 없음</option><option value="alias">대표 이름 아님</option><option value="images">사진 없음</option></select>
     <label><input type="checkbox" id="checkNoDeleted" checked>[삭제] 폴더 제외</label>
   </div>
   <p id="checkPicked"></p>
@@ -136,6 +151,19 @@ li{overflow-wrap:anywhere}
     <tbody></tbody>
   </table></div>
 </details>
+<dialog id="alias" aria-labelledby="aliasTitle">
+  <h2 id="aliasTitle">같은 배우 이름 관리</h2>
+  <p>이름을 바꿨거나 복귀하며 새 이름을 쓰는 배우를 하나로 묶습니다. 어느 이름으로 조회되어도 폴더명에는 대표 이름과 그 쓰리사이즈를 씁니다.</p>
+  <form id="aliasForm">
+    <label>대표 이름<input id="aliasMain" list="aliasPeople" required autocomplete="off" placeholder="한국어명이나 일본어명 검색"></label>
+    <label>같은 배우의 다른 이름<input id="aliasName" list="aliasPeople" required autocomplete="off" placeholder="목록에 없으면 일본어명 입력"></label>
+    <button class="main">묶기</button>
+  </form>
+  <datalist id="aliasPeople"></datalist>
+  <p id="aliasMessage" role="status"></p>
+  <ul id="aliasList"></ul>
+  <button type="button" id="closeAlias">닫기</button>
+</dialog>
 </main>
 <script type="module">
 import { createCheck } from '/check.js';
@@ -249,6 +277,76 @@ function updateActress(ja, values) {
         item.cast = item.cast.map(a => (a.ja === ja ? { ...a, ...values } : a));
         draw(item);
     }
+}
+
+// 같은 배우의 여러 이름을 대표 이름 하나로 묶는 창
+let people = [];
+const personLabel = ({ ko, ja }) => (ko ? `${ko} (${ja})` : ja);
+
+function showPeople(list) {
+    people = list;
+    $('aliasPeople').replaceChildren(...people.map(p => new Option('', personLabel(p))));
+    const names = Object.fromEntries(people.map(p => [p.ja, p]));
+    $('aliasList').replaceChildren(...people.filter(p => p.main).map((p) => {
+        const row = document.createElement('li');
+        const text = Object.assign(document.createElement('span'), { textContent: `${personLabel(p)} → ${personLabel(names[p.main])}` });
+        const swap = Object.assign(document.createElement('button'), { type: 'button', textContent: '대표로 바꾸기', hidden: !p.ko });
+        swap.onclick = () => linkNames(p.main, p.ja, `대표 이름을 ${personLabel(p)}(으)로 바꿨습니다.`);
+        const unlink = Object.assign(document.createElement('button'), { type: 'button', textContent: '풀기' });
+        unlink.onclick = () => linkNames(p.ja, '', `${personLabel(p)}을(를) 따로 관리합니다. 목록에는 다시 조회하면 반영됩니다.`);
+        row.append(text, swap, unlink);
+        return row;
+    }));
+}
+
+function sayAlias(text, bad = false) {
+    $('aliasMessage').textContent = text;
+    $('aliasMessage').className = bad ? 'bad' : '';
+}
+
+async function openAlias(actress) {
+    $('aliasMain').value = '';
+    $('aliasName').value = actress ? personLabel(actress) : '';
+    sayAlias('');
+    $('alias').showModal();
+    try {
+        showPeople(await api('people'));
+    } catch (err) {
+        sayAlias(err.message, true);
+    }
+}
+
+async function linkNames(ja, main, done) {
+    try {
+        const result = await api('link', { ja, main });
+        showPeople(result.people);
+        sayAlias(done);
+        // 이미 조회한 목록의 배우도 대표 이름으로 바꾼다.
+        if (main) {
+            for (const item of items.filter(i => i.cast?.some(a => a.ja === ja))) {
+                const cast = item.cast.map(a => (a.ja === ja ? result.person : a));
+                item.cast = [...new Map(cast.map(a => [a.ja, a])).values()];
+                item.needsName = item.cast.some(a => !a.ko);
+                draw(item);
+            }
+        }
+        check.reset();   // 점검 탭의 빠진 정보가 달라지므로 다시 읽게 한다.
+        setBusy(false);
+        return true;
+    } catch (err) {
+        sayAlias(err.message, true);
+        return false;
+    }
+}
+
+// 입력한 글자가 가리키는 일본어명. 등록되지 않은 이름은 일본어명으로 본다.
+function inputName(id) {
+    const text = $(id).value.normalize('NFC').trim();
+    const found = people.filter(p => [personLabel(p), p.ja, p.ko].includes(text));
+    if (found.length === 1) return found[0].ja;
+    if (found.length) throw new Error(`${text} 이름의 배우가 여럿입니다. 목록에서 고르세요.`);
+    if (/[가-힣]/.test(text)) throw new Error(`${text}은(는) 등록되지 않은 이름입니다. 목록에서 고르거나 일본어명을 입력하세요.`);
+    return text;
 }
 
 const currentName = (item) => item.folder.split('/').pop();
@@ -420,6 +518,9 @@ function draw(item) {
         const line = document.createElement('div');
         line.textContent = ko || ja;
         if (ko) line.append(Object.assign(document.createElement('small'), { textContent: ja }));
+        const alias = Object.assign(document.createElement('button'), { type: 'button', textContent: '같은 배우 묶기', disabled: running });
+        alias.onclick = () => openAlias({ ja, ko });
+        line.append(alias);
         if (sizes) line.append(Object.assign(document.createElement('small'), { textContent: sizes }));
         if (choices.length) line.append(sizePicker(ja, choices));
         return line;
@@ -649,7 +750,7 @@ async function findNames(targets, prefix = '', again = false) {
         + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : ''), errors.length > 0);
 }
 
-// 배우명을 못 찾았거나 선택한 품번을 av-wiki에서 찾는다. 사이즈는 찾지 않는다.
+// 배우명을 못 찾았거나 선택한 품번을 av-wiki에서 찾고, 이어서 사이즈가 없는 배우를 조회한다.
 async function findOnWiki() {
     const targets = picked().length ? picked().filter(canFindActress) : items.filter(i => i.needsName);
     const codes = [...new Set(targets.map(i => i.code))];
@@ -675,8 +776,12 @@ async function findOnWiki() {
     items.forEach(draw);
     setBusy(false);
     loadHistory();
-    say(`${stopping ? '중지했습니다. ' : ''}av-wiki에서 ${codes.length}건 중 ${count.done}건 찾음, 일본어명만 찾음 ${count.noKorean}, 없음 ${count.none}`
-        + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : ''), errors.length > 0);
+    const result = `av-wiki에서 ${codes.length}건 중 ${count.done}건 찾음, 일본어명만 찾음 ${count.noKorean}, 없음 ${count.none}`
+        + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : '');
+    say((stopping ? '중지했습니다. ' : '') + result, errors.length > 0);
+    // 이름을 아는 품번만 넘겨 avdbs를 다시 검색하지 않게 한다.
+    const named = targets.filter(i => !i.needsName && needsActress(i));
+    if (!stopping && named.length) await findNames(named, `${result}. `);
 }
 
 // 스크린샷은 JavLibrary, JAVDB 순서로 찾는다. 이미 있는 파일은 건너뛴다.
@@ -759,6 +864,18 @@ function showTab(id) {
 }
 $('tabWork').onclick = () => showTab('tabWork');
 $('tabCheck').onclick = () => showTab('tabCheck');
+
+$('openAlias').onclick = () => openAlias();
+$('closeAlias').onclick = () => $('alias').close();
+$('aliasForm').onsubmit = async (event) => {
+    event.preventDefault();
+    try {
+        const [main, ja] = [inputName('aliasMain'), inputName('aliasName')];
+        if (await linkNames(ja, main, `${$('aliasName').value}을(를) ${$('aliasMain').value}과(와) 묶었습니다.`)) $('aliasName').value = '';
+    } catch (err) {
+        sayAlias(err.message, true);
+    }
+};
 
 $('form').onsubmit = (event) => { event.preventDefault(); scanTab($('path').value.trim()); };
 $('choose').onclick = async () => {

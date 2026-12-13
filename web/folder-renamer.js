@@ -8,6 +8,7 @@ import { parseCsv } from './history.js';
 import { extractCode } from './scan.js';
 
 const ADD_SCRIPT = fileURLToPath(new URL('./add_actress.py', import.meta.url));
+const LINK_SCRIPT = fileURLToPath(new URL('./link_actress.py', import.meta.url));
 const TITLE_SCRIPT = fileURLToPath(new URL('./translate_title.py', import.meta.url));
 const SIZE_SCRIPT = fileURLToPath(new URL('./actress_size.py', import.meta.url));
 
@@ -31,13 +32,18 @@ export function createFolderRenamer(dir) {
     const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf-8') : '');
 
     // { 일본어명: { ko, sizes } }. 사이즈가 여러 개인 배우는 used=true인 값을 쓴다.
+    // 같은 배우의 다른 이름은 대표(main)의 ko와 sizes를 주고, 원래 한국어명은 from에 남긴다.
     function people() {
         const result = {};
         const [header = [], ...rows] = parseCsv(read('actress_sizes.csv'));
-        const [ja, ko, sizes, used] = ['ja', 'ko', 'sizes', 'used'].map(name => header.indexOf(name));
+        const [ja, ko, sizes, used, main] = ['ja', 'ko', 'sizes', 'used', 'main'].map(name => header.indexOf(name));
         rows.sort((a, b) => (b[used] === 'true') - (a[used] === 'true'));
         for (const row of rows) {
             if (!result[row[ja]] || (!result[row[ja]].sizes && row[sizes])) result[row[ja]] = { ko: row[ko], sizes: row[sizes] };
+        }
+        for (const row of rows) {
+            const person = row[main] && result[row[main]];
+            if (person) result[row[ja]] = { ...person, main: row[main], from: row[ko] };
         }
         return result;
     }
@@ -68,6 +74,16 @@ export function createFolderRenamer(dir) {
             await promisify(execFile)('python3', [ADD_SCRIPT, dir, ja, ko], { timeout: 15000 });
         } catch (err) {
             throw new Error(`folder-renamer에 ${ko}(${ja}) 추가 실패: ${(err.stderr || err.message).trim().split('\n').pop()}`);
+        }
+    }
+
+    // ja를 대표 이름 main에 묶는다. main이 비어 있으면 푼다.
+    async function link(ja, main) {
+        if (!existsSync(join(dir, 'common.py'))) throw new Error('folder-renamer가 있어야 이름을 묶을 수 있습니다.');
+        try {
+            await promisify(execFile)('python3', [LINK_SCRIPT, dir, ja, main], { timeout: 15000 });
+        } catch (err) {
+            throw new Error((err.stderr || err.message).trim().split('\n').pop());
         }
     }
 
@@ -110,5 +126,5 @@ export function createFolderRenamer(dir) {
 
     const chooseSize = (ja, ko, site) => runSize('choose', { ja, ko, site });
 
-    return { people, codes, add, translated, translate, canTranslate: canFindSizes, canFindSizes, sizeResults, findSizes, chooseSize };
+    return { people, codes, add, link, translated, translate, canTranslate: canFindSizes, canFindSizes, sizeResults, findSizes, chooseSize };
 }

@@ -17,6 +17,15 @@ describe('folder-renamer', () => {
         });
     });
 
+    it('다른 이름(main)은 대표의 정보를 준다', () => {
+        writeFileSync(join(dir, 'actress_sizes.csv'), 'ja,ko,sizes,used,main\r\n旧名,옛 이름,B80-W55-H80,true,新名\r\n新名,새 이름,B82-W56-H82,true,\r\n別名,다른 이름,,true,없음\r\n');
+        expect(createFolderRenamer(dir).people()).toEqual({
+            新名: { ko: '새 이름', sizes: 'B82-W56-H82' },
+            旧名: { ko: '새 이름', sizes: 'B82-W56-H82', main: '新名', from: '옛 이름' },
+            別名: { ko: '다른 이름', sizes: '' },
+        });
+    });
+
     it('등록할 때 쓴 폴더명에서 품번별 배우를 읽는다', () => {
         writeFileSync(join(dir, 'actress_sizes.csv'), 'ja,ko,sizes,used,source,original\r\n'
             + 'JULIA,줄리아,,true,MIDE-192 제목,MIDE-192 제목\r\n五条恋,고조 렌,,true,(수동 편집),[삭제]SONE-169 제목\r\n末広純,스에히로 준,,true,(AvDict),(AvDict)\r\n');

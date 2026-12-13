@@ -80,16 +80,27 @@ export function peopleIn(name) {
 }
 
 // 이미 정리한 폴더명에 빠진 정보만 넣는다. 제목과 평가는 그대로 둔다.
-// sizes: { 일본어명: 쓰리사이즈 }, actress: 이름에 배우가 없을 때 넣을 배우
-export function completeName(folder, sizes, actress) {
+// sizes: { 일본어명: 쓰리사이즈 }, actress: 이름에 배우가 없을 때 넣을 배우(written: 폴더명 끝에 적힌 한국어명)
+// aliases: 대표 이름으로 바꿀 다른 이름 { 일본어명: { from: 원래 한국어명, ja, ko, sizes } }
+export function completeName(folder, sizes, actress, aliases = {}) {
     let name = sanitize(folder);
     const people = peopleIn(name);
-    for (const { ja, end, hasSizes } of people.reverse()) {
-        if (!hasSizes && sizes[ja]) name = `${name.slice(0, end)}(${sizes[ja]})${name.slice(end)}`;
+    for (const { ja, start, end, hasSizes } of people.reverse()) {
+        const main = aliases[ja];
+        const korean = name.slice(start, end).replace(/\s*#.*$/, '');
+        // 한국어명 앞에 제목이 붙어 있을 수 있어, 아는 이름으로 끝날 때만 바꾼다.
+        const written = main && [main.from, main.ko].find(ko => ko && korean.endsWith(ko));
+        if (written) {
+            const at = start + korean.length - written.length;
+            const value = main.sizes || sizes[ja];
+            const rest = value && hasSizes ? name.slice(end).replace(/^\s*\((?:[^()]|\([^()]*\))*\)/, '') : name.slice(end);
+            name = `${name.slice(0, at)}${personOf({ ...main, sizes: value })}${rest}`;
+        } else if (!hasSizes && sizes[ja]) name = `${name.slice(0, end)}(${sizes[ja]})${name.slice(end)}`;
     }
     if (!people.length && actress?.ko) {
         const person = personOf({ ...actress, sizes: sizes[actress.ja] || actress.sizes });
-        name = name.endsWith(` ${actress.ko}`) ? name.slice(0, -actress.ko.length) + person : `${name} ${person}`;
+        const written = actress.written || actress.ko;
+        name = name.endsWith(` ${written}`) ? name.slice(0, -written.length) + person : `${name} ${person}`;
     }
     if (fits(name)) return name;
     // 길면 배우 정보는 지키고 제목 끝만 줄인다.

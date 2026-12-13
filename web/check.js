@@ -5,13 +5,15 @@ const $ = (id) => document.getElementById(id);
 const make = (tag, props) => Object.assign(document.createElement(tag), props);
 // FC2는 배우 자료와 사진을 주는 사이트가 없다. 배우를 이미 알면 이름은 채울 수 있다.
 const isFc2 = (item) => item.code.startsWith('FC2');
-const lacksName = (item) => item.noActress || item.noSizes.length > 0;
+const hasAlias = (item) => Object.keys(item.aliases).length > 0;
+const lacksName = (item) => item.noActress || item.noSizes.length > 0 || hasAlias(item);
 const canFill = (item) => lacksName(item) && !(isFc2(item) && item.noActress && !item.known);
 const canSave = (item) => !item.hasImages && !isFc2(item);
 const FILTERS = {
     all: (item) => lacksName(item) || !item.hasImages,
     actress: (item) => item.noActress,
     sizes: (item) => item.noSizes.length > 0,
+    alias: hasAlias,
     images: (item) => !item.hasImages,
 };
 
@@ -28,6 +30,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
 
     // 작업이 끝나거나 선택이 바뀔 때마다 버튼 상태를 맞춘다.
     function refresh(busy = false) {
+        if (!busy) items.forEach(item => item.row && updateName(item));
         const names = targets().filter(canFill).length;
         const images = targets().filter(canSave).length;
         const count = ready().length;
@@ -42,7 +45,6 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
         $('checkAll').checked = visible.length > 0 && picked().length === visible.length;
         $('checkPicked').textContent = picked().length ? `${picked().length}개 선택. 선택한 폴더만 작업합니다.`
             : `${visible.length}개 표시. 선택하지 않으면 표시된 폴더 전부를 작업합니다.`;
-        if (!busy) items.forEach(item => item.row && updateName(item));
     }
 
     function updateName(item) {
@@ -57,7 +59,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
 
     // 찾은 정보로 새 이름을 만든다. 바뀌는 것이 없으면 칸을 숨긴다.
     function suggest(item, sizes, actress) {
-        const name = completeName(currentName(item), sizes, actress);
+        const name = completeName(currentName(item), sizes, actress, item.aliases);
         const changed = name !== completeName(currentName(item), {});
         item.field.value = changed ? name : '';
         item.nameBox.hidden = !changed;
@@ -69,7 +71,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
 
     function draw(item) {
         item.folderCell.textContent = item.folder;
-        const missing = [item.noActress && '배우명', (item.noActress || item.noSizes.length > 0) && '쓰리사이즈', !item.hasImages && '사진'].filter(Boolean);
+        const missing = [item.noActress && '배우명', (item.noActress || item.noSizes.length > 0) && '쓰리사이즈', hasAlias(item) && '대표 이름 아님', !item.hasImages && '사진'].filter(Boolean);
         item.missing.textContent = missing.join(', ') || '없음';
         item.missing.className = missing.length ? 'error' : 'found';
         item.note.textContent = item.message || (isFc2(item) ? 'FC2는 자동으로 찾을 수 없음' : '');
@@ -121,7 +123,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
             $('checkRows').replaceChildren(...items.map(addRow));
             $('checkResult').hidden = false;
             const count = (test) => items.filter(test).length;
-            say(`정리한 폴더 ${items.length}개: 배우명 없음 ${count(FILTERS.actress)}, 쓰리사이즈 없음 ${count(FILTERS.sizes)}, 사진 없음 ${count(FILTERS.images)}.`
+            say(`정리한 폴더 ${items.length}개: 배우명 없음 ${count(FILTERS.actress)}, 쓰리사이즈 없음 ${count(FILTERS.sizes)}, 사진 없음 ${count(FILTERS.images)}, 대표 이름 아님 ${count(FILTERS.alias)}.`
                 + (result.others ? ` 아직 정리하지 않은 폴더 ${result.others}개는 제외했습니다.` : '')
                 + (result.unreadable.length ? ` 읽지 못한 폴더 ${result.unreadable.length}개.` : ''));
         });
@@ -167,7 +169,11 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress }) {
                     notes.push(err.message);
                 }
                 const known = Object.fromEntries(Object.entries(sizes).filter(([, value]) => value));
-                if (suggest(item, known, actress)) {
+                const changed = suggest(item, known, actress);
+                if (hasAlias(item) && !Object.values(item.aliases).every(({ ja }) => item.newName.includes(`#${ja}`))) {
+                    notes.push('폴더명의 한국어명이 등록된 이름과 달라 대표 이름으로 바꾸지 못함');
+                }
+                if (changed) {
                     done++;
                     notes.unshift('새 이름을 확인하세요');
                 }

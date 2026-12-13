@@ -71,9 +71,11 @@ const scan = (path) => readFolders(path, async () => {
 });
 
 // 폴더명에 빠진 정보. 사이즈를 이미 아는 배우는 값도 함께 준다.
-function missingIn(name, sizes) {
+// aliases: 대표 이름으로 바꿀 다른 이름 { 일본어명: 대표 배우 }
+function missingIn(name, sizes, aliases) {
     const people = peopleIn(name);
-    return { noActress: !people.length, noSizes: people.filter(p => !p.hasSizes).map(({ ja }) => ({ ja, sizes: sizes[ja] || '' })) };
+    const old = people.filter(({ ja }) => aliases[ja]).map(({ ja }) => [ja, aliases[ja]]);
+    return { aliases: Object.fromEntries(old), noActress: !people.length, noSizes: people.filter(p => !p.hasSizes).map(({ ja }) => ({ ja, sizes: sizes[ja] || '' })) };
 }
 
 // 이미 정리한 폴더(배우나 한글 제목이 있는 폴더)에서 빠진 정보를 찾는다.
@@ -83,9 +85,10 @@ const check = (path) => readFolders(path, async () => {
     const worked = items.filter(({ path }) => peopleIn(basename(path)).length || skipReason(basename(path), phrases));
     checkScan = { id: ++scanCount, root, items: worked };
     const sizes = actresses.knownSizes();
+    const aliases = actresses.aliases();
     const result = [];
     for (const { folder, code, path } of worked) {
-        const missing = missingIn(basename(path), sizes);
+        const missing = missingIn(basename(path), sizes, aliases);
         // 못 읽은 폴더에는 저장하지 않는다.
         result.push({
             folder, code, hasImages: await hasImages(path).catch(() => true), ...missing,
@@ -232,7 +235,7 @@ async function renameItem({ scanId, index, name, keep = false }) {
     }
     const { root, items } = scanId === lastScan.id ? lastScan : checkScan;
     await record([{ ...describe(item, data), 작업: '폴더명 변경', 결과: '완료', 메모: `이전 경로: ${before.normalize('NFC')}` }]);
-    return { root, folders: items.map(i => i.folder), missing: missingIn(name, actresses.knownSizes()) };
+    return { root, folders: items.map(i => i.folder), missing: missingIn(name, actresses.knownSizes(), actresses.aliases()) };
 }
 
 async function findActresses({ code, again }) {
@@ -260,6 +263,11 @@ async function findOnWiki(code) {
 async function findSizes(ja) {
     const { differs, failed } = await actresses.findSizes(ja, fetchPage);
     return { ...actresses.sizeOf(ja), differs, failed };
+}
+
+async function linkNames(ja, main) {
+    if (typeof ja !== 'string' || !ja.trim() || typeof main !== 'string') throw new Error('일본어 배우명이 필요합니다.');
+    return { person: await actresses.link(ja.trim(), main.trim()), people: actresses.list() };
 }
 
 async function chooseSize({ ja, site }) {
@@ -360,6 +368,8 @@ const API = {
     '/api/wiki': (body) => findOnWiki(body.code),
     '/api/sizes': (body) => findSizes(body.ja),
     '/api/size': (body) => chooseSize(body),
+    '/api/people': () => actresses.list(),
+    '/api/link': ({ ja, main }) => linkNames(ja, main),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
     '/api/login': (body) => waitForLogin(body.site, run),
 };

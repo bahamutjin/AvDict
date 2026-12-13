@@ -105,6 +105,20 @@ describe('정리한 폴더명', () => {
         expect(completeName('CLOT-042 가정교사', {}, undefined)).toBe('CLOT-042 가정교사');
     });
 
+    it.each([
+        ['ABC-1 AAA 제목 옛 이름#旧名(B80(C컵)-W55-H80)', 'ABC-1 AAA 제목 새 이름#新名(B82-W56-H82)'],
+        ['ABC-1 제목 옛 이름#旧名', 'ABC-1 제목 새 이름#新名(B82-W56-H82)'],
+        ['ABC-1 아라카와 소라#新川空(B80-W57-H80) & 옛 이름#旧名 무삭제', 'ABC-1 아라카와 소라#新川空(B80-W57-H80) & 새 이름#新名(B82-W56-H82) 무삭제'],
+        ['ABC-1 제목 모르는 이름#旧名(B80-W55-H80)', 'ABC-1 제목 모르는 이름#旧名(B80-W55-H80)'],
+    ])('다른 이름을 대표 이름으로 바꾼다: %s', (name, expected) => {
+        const aliases = { 旧名: { from: '옛 이름', ja: '新名', ko: '새 이름', sizes: 'B82-W56-H82' } };
+        expect(completeName(name, {}, undefined, aliases)).toBe(expected);
+    });
+
+    it('이름 끝에 적힌 옛 한국어명을 대표 이름으로 바꾼다', () => {
+        expect(completeName('ABC-1 제목 옛 이름', {}, { ja: '新名', ko: '새 이름', sizes: '', written: '옛 이름' })).toBe('ABC-1 제목 새 이름#新名');
+    });
+
     it('길면 앞의 평가와 배우 정보를 지키고 제목 끝만 줄인다', () => {
         for (const name of [`SSIS-1 AAAAA ${'긴 제목 '.repeat(40)}`, `SSIS-1 AAAAA ${'긴 제목 '.repeat(40)}아라카와 소라#新川空`]) {
             const result = completeName(name, sizes, actress);

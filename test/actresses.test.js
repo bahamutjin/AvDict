@@ -52,7 +52,7 @@ describe('actresses', () => {
     it('정리한 폴더의 배우를 품번이나 이름 끝의 한국어명으로 안다', () => {
         const sora = { ja: '新川空', ko: '아라카와 소라', sizes: 'B87-W57-H86' };
         expect(actresses.knownActress('ABC-001', 'ABC-001 제목')).toEqual(sora);
-        expect(actresses.knownActress('X-1', 'X-1 제목 아라카와 소라')).toEqual(sora);
+        expect(actresses.knownActress('X-1', 'X-1 제목 아라카와 소라')).toEqual({ ...sora, written: '아라카와 소라' });
         expect(actresses.knownActress('X-1', 'X-1 아라카와 소라 제목')).toBe(null);
         shared.people = () => ({ a: { ko: '모모타 미츠키', sizes: '' }, b: { ko: '모모타 미츠키', sizes: '' } });
         expect(actresses.knownActress('X-1', 'X-1 모모타 미츠키')).toBe(null);
@@ -61,6 +61,22 @@ describe('actresses', () => {
         expect(actresses.knownActress('X-1', 'X-1 모모타 미츠키')).toBe(null);
         shared.people = twoSizes('B100-W57-H89', 'B100-W57-H89');
         expect(actresses.knownActress('X-1', 'X-1 모모타 미츠키')).toMatchObject({ ja: 'a' });
+    });
+
+    it('다른 이름은 어디서 조회되어도 대표 이름과 사이즈로 바꾼다', async () => {
+        const main = { ko: '새 이름', sizes: 'B82-W56-H82' };
+        shared.people = () => ({ 新名: main, 旧名: { ...main, main: '新名', from: '옛 이름' }, さえこ: { ...main, main: '新名', from: '' } });
+        const person = { ja: '新名', ...main };
+        for (const names of [['旧名'], ['さえこ'], ['旧名', '新名']]) {
+            const data = { source: 'JAVBUS', title: names.join(' '), actresses: names };
+            expect(actresses.castOf('X-1', data)).toMatchObject([person]);
+            expect(actresses.castOf('X-1', data)).toHaveLength(1);
+            expect(actresses.needsSearch('X-1', data)).toBe(false);
+        }
+        expect(actresses.knownActress('X-1', 'X-1 제목 옛 이름')).toEqual({ ...person, written: '옛 이름' });
+        expect(actresses.aliases()).toEqual({ 旧名: { from: '옛 이름', ...person }, さえこ: { from: '', ...person } });
+        await actresses.findSizes('旧名');
+        expect(shared.findSizes.mock.calls[0].slice(0, 2)).toEqual(['新名', '새 이름']);
     });
 
     it('한국어명이 없는 배우만 이름이 정확히 같은 결과에서 찾아 저장한다', async () => {
@@ -133,6 +149,12 @@ describe('actresses', () => {
         expect(await actresses.findOnWiki('DDH-076', data, fetchPage)).toBe(true);
         expect(actresses.castOf('DDH-076', data)).toMatchObject([{ ja: '柊紗栄子', ko: '히이라기 사에코' }]);
         expect(actresses.needsSearch('DDH-076', data)).toBe(false);
+
+        // 다시 찾아도 avdbs 결과로 되돌리지 않는다.
+        fetchPage.mockClear();
+        await actresses.find('DDH-076', data, fetchPage, true);
+        expect(fetchPage).not.toHaveBeenCalled();
+        expect(actresses.castOf('DDH-076', data)).toMatchObject([{ ja: '柊紗栄子' }]);
 
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })));
         await expect(actresses.findOnWiki('DDH-076', data, fetchPage)).rejects.toThrow('HTTP 503');
