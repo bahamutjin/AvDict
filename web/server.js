@@ -10,16 +10,19 @@ import { waitForLogin } from './login.js';
 import { addHistory, readHistory } from './history.js';
 import { createActresses } from './actresses.js';
 import { createFolderRenamer } from './folder-renamer.js';
+import { isKorean, titleBody } from './titles.js';
 import { chromeArgs, WAIT_LIMIT } from '../lib/chrome.js';
 
 const PORT = Number(process.env.PORT) || 4310;
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url));
 const HISTORY = process.env.AVDICT_HISTORY || fileURLToPath(new URL('../history.csv', import.meta.url));
+const folderRenamer = createFolderRenamer(process.env.FOLDER_RENAMER || fileURLToPath(new URL('../../folder-renamer', import.meta.url)));
 const actresses = createActresses(
     process.env.AVDICT_ACTRESSES || fileURLToPath(new URL('../actress_names.json', import.meta.url)),
-    createFolderRenamer(process.env.FOLDER_RENAMER || fileURLToPath(new URL('../../folder-renamer', import.meta.url))),
+    folderRenamer,
 );
 const PAGE = new URL('./index.html', import.meta.url);
+const NAMING = new URL('./naming.js', import.meta.url);
 
 function run(file, args) {
     return new Promise((resolve) => {
@@ -68,7 +71,7 @@ async function scan(path) {
 
 // 조회는 동기 방식(curl)이라 서버가 멈추지 않도록 CLI를 별도 프로세스로 실행한다.
 async function lookup(code, source = 'auto') {
-    if (!/^[A-Z]{2,}-\d{2,}$/.test(code || '')) throw new Error('품번 형식이 아닙니다.');
+    if (!/^([A-Z]{2,}-\d{2,}|FC2-PPV-\d{5,})$/.test(code || '')) throw new Error('품번 형식이 아닙니다.');
     const result = await run(process.execPath, [CLI, code, '--json', '--lang', 'kr', '--source', source]);
     if (result.code === 0) return { status: 'found', data: JSON.parse(result.stdout) };
 
@@ -100,8 +103,21 @@ async function lookupAndRecord(code) {
 }
 
 const withCast = (code, result) => (result.data
-    ? { ...result, cast: actresses.castOf(code, result.data), needsName: actresses.needsSearch(code, result.data) }
+    ? { ...result, ...titleOf(result.data), cast: actresses.castOf(code, result.data), needsName: actresses.needsSearch(code, result.data) }
     : result);
+
+function titleOf(data) {
+    const body = titleBody(data);
+    const titleKo = isKorean(body) ? body : folderRenamer.translated(body) || '';
+    return { titleKo, needsTitle: Boolean(body && !titleKo && folderRenamer.canTranslate) };
+}
+
+async function translateTitle(code) {
+    const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
+    if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
+    if (titleOf(result.data).needsTitle) await folderRenamer.translate(titleBody(result.data));
+    return titleOf(result.data);
+}
 
 async function findActresses(code) {
     const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
@@ -200,6 +216,7 @@ const API = {
     '/api/images': (body) => images(body),
     '/api/progress': () => progress,
     '/api/actresses': (body) => findActresses(body.code),
+    '/api/translate': (body) => translateTitle(body.code),
     '/api/sizes': (body) => findSizes(body.ja),
     '/api/size': (body) => chooseSize(body),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
@@ -226,6 +243,7 @@ const server = createServer(async (req, res) => {
         return send(403, { error: '허용되지 않은 주소입니다.' });
     }
     if (req.method === 'GET' && req.url === '/') return send(200, await readFile(PAGE), 'text/html');
+    if (req.method === 'GET' && req.url === '/naming.js') return send(200, await readFile(NAMING), 'text/javascript');
 
     const cover = req.method === 'GET' && req.url.match(/^\/javbus(\/pics\/[\w/-]+\.\w+)$/);
     if (cover) {

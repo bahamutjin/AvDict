@@ -148,7 +148,7 @@ Arguments:
 Options:
   -v, --version         バージョンを表示
   -l, --lang <言語>     出力言語：zh/en/jp/kr/de（デフォルト：zh）
-  -s, --source <source> データソースを指定：auto/javbus/njav/javlibrary/javdb（デフォルト：auto）
+  -s, --source <source> データソースを指定：auto/javbus/njav/javlibrary/javdb/avjb（デフォルト：auto）
   -r, --raw             生の JSON 形式で出力
   -j, --json            結果を JSON で stdout に出力（終了コード: 0 成功、1 未検出、2 検索失敗）
   -a, --actress         主演女優の日本語名のみ出力
@@ -242,6 +242,7 @@ curl -sL --connect-timeout 5 "https://www.google.com" -o /dev/null -w "Google: %
 |--------|--------|------|
 | JAVBUS | [javbus.com](https://www.javbus.com) | 高速、豊富なデータ |
 | NJAV | [njav.com](https://www.njav.com) | 高カバレッジ、Cookie 不要 |
+| AVJB | [avjb.com](https://avjb.com) | FC2-PPV 専用（韓国語タイトルと再生時間） |
 | JavLibrary | [javlibrary.com](https://www.javlibrary.com) | 詳細なメタデータ、評価情報あり. macOS では Google Chrome のタブを開いて取得（表示 → 開発 / 管理 → Apple Events からの JavaScript を許可 が必要。認証画面が出たら手動で完了） |
 | JAVDB | [javdb.com](https://javdb.com) | 最も包括的、Cookie 推奨（未ログインは制限あり） |
 

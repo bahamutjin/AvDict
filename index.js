@@ -23,7 +23,7 @@ program
     .option('--clear-cache', '清空本地缓存')
     .option('--setup', '配置JAVDB Cookie（可选，提高查询覆盖率）')
     .option('-l, --lang <lang>', '显示语言 zh/en/jp/kr/de', 'zh')
-    .option('-s, --source <source>', '指定数据源 auto/javbus/njav/javlibrary/javdb', 'auto')
+    .option('-s, --source <source>', '指定数据源 auto/javbus/njav/javlibrary/javdb/avjb', 'auto')
     .option('-j, --json', '以 JSON 输出结果（供程序调用）')
     .option('-a, --actress', '只输出主演女优的日文名')
     .action(async (id, options) => {

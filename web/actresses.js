@@ -35,6 +35,7 @@ export function createActresses(ownFile, shared) {
     const unreliable = (code, data) => data?.source === 'NJAV' && !load().codes[code];
 
     function needsSearch(code, data) {
+        if (data?.source === 'AVJB') return false;   // avdbs에는 FC2 작품이 없다.
         const cast = castOf(code, data);
         return !cast.length || unreliable(code, data) || cast.some(actress => !actress.ko);
     }

@@ -59,6 +59,7 @@ li{overflow-wrap:anywhere}
 <section id="result" hidden>
   <div class="bar">
     <button type="button" id="start" class="main">전체 조회</button>
+    <button type="button" id="titles" disabled>제목 번역</button>
     <button type="button" id="names" disabled>배우명·사이즈 찾기</button>
     <button type="button" id="shots" disabled>이미지 전체 저장</button>
     <button type="button" id="stop" disabled>중지</button>
@@ -79,7 +80,9 @@ li{overflow-wrap:anywhere}
   </table></div>
 </details>
 </main>
-<script>
+<script type="module">
+import { newName, skipReason } from '/naming.js';
+
 const $ = (id) => document.getElementById(id);
 const LABEL = { waiting: '대기', loading: '조회 중', found: '완료', not_found: '번호 없음', error: '조회 실패' };
 let items = [];
@@ -101,12 +104,17 @@ function say(text, bad = false) {
     $('message').className = bad ? 'bad' : '';
 }
 
+// FC2(AVJB)는 제목만 가져오므로 저장할 이미지가 없다.
+const hasImages = (item) => item.status === 'found' && item.data.source !== 'AVJB';
+// 직접 정리한 폴더만 있는 품번은 번역하지 않는다.
+const needsTitle = (item) => item.needsTitle && !item.skip;
 const needsActress = (item) => item.needsName || item.cast?.some(a => a.needsSize);
 
 function setBusy(busy) {
     for (const el of document.querySelectorAll('button, input, select')) el.disabled = busy;
     $('start').disabled = busy || !items.length;
-    $('shots').disabled = busy || !items.some(i => i.status === 'found');
+    $('shots').disabled = busy || !items.some(hasImages);
+    $('titles').disabled = busy || !items.some(needsTitle);
     $('names').disabled = busy || !items.some(needsActress);
     $('stop').disabled = !running;
 }
@@ -153,15 +161,25 @@ function updateActress(ja, values) {
     }
 }
 
+// 새 폴더명은 보여주기만 하고 실제로 바꾸지 않는다.
+function renameNote({ folder, code, skip, titleKo, cast }) {
+    if (skip) return `이름 변경 제외: ${skip}`;
+    const name = titleKo && newName(code, titleKo, cast?.[0]);
+    if (!name) return '';
+    return name === folder.split('/').pop() ? '이름 변경 없음' : `→ ${name}`;
+}
+
 function draw(item) {
     const { data } = item;
     const [cover, folder, code, status, title, cast, date, source, action] = item.row.cells;
     cover.replaceChildren(data ? coverLink(data) : '');
     folder.textContent = item.folder;
+    if (data) folder.append(Object.assign(document.createElement('small'), { textContent: renameNote(item) }));
     code.textContent = item.code;
     status.textContent = LABEL[item.status];
     status.className = item.status;
-    title.textContent = data?.title || '';
+    title.textContent = item.titleKo || data?.title || '';
+    if (item.titleKo && !data.title.includes(item.titleKo)) title.append(Object.assign(document.createElement('small'), { textContent: data.title }));
     if (item.message) title.append(Object.assign(document.createElement('small'), { textContent: item.message }));
     cast.replaceChildren(...(item.cast || []).map(({ ja, ko, sizes, choices }) => {
         const line = document.createElement('div');
@@ -175,7 +193,7 @@ function draw(item) {
     source.textContent = data?.source || '';
     const [retry, save, note] = action.children;
     retry.hidden = !['not_found', 'error'].includes(item.status);
-    save.hidden = item.status !== 'found';
+    save.hidden = !hasImages(item);
     note.textContent = item.shots || '';
     note.className = item.shotsFailed ? 'error' : '';
 }
@@ -216,7 +234,7 @@ async function scan(path) {
         $('path').value = result.root;
         scanId = result.id;
         items = result.items.map((i, index) => ({
-            ...i, index, status: 'waiting',
+            ...i, index, status: 'waiting', skip: skipReason(i.folder.split('/').pop()),
             shots: i.last && lastSaved(i.last),
             // 일부 실패했거나 이미지가 없던 폴더는 다시 시도할 수 있게 저장한 것으로 보지 않는다.
             saved: i.last?.결과 === '완료' && savedCount(i.last) > 0,
@@ -235,7 +253,7 @@ async function scan(path) {
         $('skipped').replaceChildren(...result.skipped.map(name =>
             Object.assign(document.createElement('li'), { textContent: name })));
         $('skippedBox').hidden = !result.skipped.length;
-        $('skippedBox').firstElementChild.textContent = `품번이 없거나 FC2라서 제외한 폴더 ${result.skipped.length}개`;
+        $('skippedBox').firstElementChild.textContent = `품번이 없어서 제외한 폴더 ${result.skipped.length}개`;
         $('result').hidden = false;
         const denied = result.unreadable.length ? ` 읽지 못한 폴더 ${result.unreadable.length}개.` : '';
         say((items.length ? `품번 폴더 ${items.length}개를 찾았습니다.` : '선택한 폴더와 하위 폴더에 품번이 없습니다.') + denied);
@@ -258,7 +276,7 @@ async function lookupAll(codes) {
     stopping = false;
     setBusy(true);
     const update = (code, values) => items.filter(i => i.code === code)
-        .forEach(i => draw(Object.assign(i, { data: null, cast: [], needsName: false, message: '' }, values)));
+        .forEach(i => draw(Object.assign(i, { data: null, cast: [], needsName: false, titleKo: '', needsTitle: false, message: '' }, values)));
 
     for (const [index, code] of codes.entries()) {
         if (stopping) break;
@@ -277,9 +295,11 @@ async function lookupAll(codes) {
     loadHistory();
     say((stopping ? '중지했습니다. ' : '') + summary());
 
-    // 방금 조회한 품번에 이름이나 사이즈를 모르는 배우가 있으면 이어서 찾는다.
+    // 방금 조회한 품번의 제목을 번역하고, 이름이나 사이즈를 모르는 배우가 있으면 이어서 찾는다.
     const targets = items.filter(i => codes.includes(i.code));
-    if (!stopping && targets.some(needsActress)) await findNames(targets, `${summary()}. `);
+    let prefix = `${summary()}. `;
+    if (!stopping && targets.some(needsTitle)) prefix += `${await translateTitles(targets, prefix)}. `;
+    if (!stopping && targets.some(needsActress)) await findNames(targets, prefix);
 }
 
 // 전체 막대는 끝난 품번 수에 현재 품번의 스크린샷 진행률을 더해 채운다.
@@ -310,6 +330,34 @@ async function apiWithLogin(name, body) {
         }
         return api(name, body);
     }
+}
+
+// 저장된 번역이 없는 제목만 번역한다. 결과 문구를 돌려준다.
+async function translateTitles(targets, prefix = '') {
+    const codes = [...new Set(targets.filter(needsTitle).map(i => i.code))];
+    running = true;
+    stopping = false;
+    setBusy(true);
+    let done = 0;
+    const errors = [];
+    for (const [index, code] of codes.entries()) {
+        if (stopping) break;
+        say(`${code} 제목 번역 중 (${index + 1}/${codes.length})`);
+        showProgress(index / codes.length, `${index}/${codes.length}건 완료`);
+        try {
+            const values = await api('translate', { code });
+            items.filter(i => i.code === code).forEach(i => draw(Object.assign(i, values)));
+            done++;
+        } catch (err) {
+            errors.push(`${code}: ${err.message}`);
+        }
+    }
+    running = false;
+    $('progress').hidden = true;
+    setBusy(false);
+    const result = `제목 ${codes.length}건 중 ${done}건 번역` + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : '');
+    say((stopping ? '중지했습니다. ' : '') + prefix + result, errors.length > 0);
+    return result;
 }
 
 // 배우명이 없거나 한국어명을 모르는 품번만 avdbs에서 찾고, 이어서 사이즈가 없는 배우를 조회한다.
@@ -356,7 +404,7 @@ async function findNames(targets, prefix = '') {
     say((stopping ? '중지했습니다. ' : '') + prefix
         + (codes.length ? `배우명 ${codes.length}건 중 ${done}건 찾음` : '')
         + (codes.length && names.length ? ', ' : '')
-        + (names.length ? `사이즈 ${names.length}명 중 등록 ${sizes.saved} (값이 달라 우선순위로 저장 ${sizes.differs}), 없음 ${sizes.none}` : '')
+        + (names.length ? `사이즈 ${names.length}명 중 등록 ${sizes.saved} (사이트마다 값이 다름 ${sizes.differs}), 없음 ${sizes.none}` : '')
         + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : ''), errors.length > 0);
 }
 
@@ -422,9 +470,10 @@ $('start').onclick = () => {
     if (codes.length) lookupAll([...new Set(codes)]);
     else say('이미 모두 조회했습니다.');
 };
+$('titles').onclick = () => translateTitles(items);
 $('names').onclick = () => findNames(items);
 $('shots').onclick = () => {
-    const found = items.filter(i => i.status === 'found');
+    const found = items.filter(hasImages);
     const targets = $('skipSaved').checked ? found.filter(i => !i.saved) : found;
     if (targets.length) saveAll(targets, found.length - targets.length);
     else say(`조회한 폴더 ${found.length}개 모두 이미 저장했습니다. 다시 확인하려면 건너뛰기를 끄세요.`);

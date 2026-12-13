@@ -4,7 +4,7 @@
 입력은 stdin JSON, 출력은 마지막 줄의 JSON이다.
 - sites  {ja}             Chrome으로 읽을 사이트 [{name, url, follow}]
 - save   {ja, ko, pages}  pages=[{name, html}]. 조회 결과를 기록하고 등록.
-                          사이트 값이 다르면 PRIORITY 순서로 고른다
+                          사이트 값이 다르면 3곳 이상 일치한 값, 없으면 PRIORITY 순서로 고른다
 - choose {ja, ko, site}   기록된 결과 중 site의 값으로 바꿔 등록
 """
 import json
@@ -19,7 +19,7 @@ from rename_preview import SiteUnreachable, build_search_url, fetch_actress_info
 from web_runner import load_actress_index, update_actress  # noqa: E402
 
 
-# 사이트마다 값이 다를 때 저장할 순서(앞이 1순위). 목록에 없는 사이트는 맨 뒤.
+# 값이 3곳 이상 일치하지 않을 때 저장할 순서(앞이 1순위). 목록에 없는 사이트는 맨 뒤.
 PRIORITY = ["avwikidb.com", "erodougazo.com", "www.minnano-av.com", "ja.wikipedia.org", "av-kenkyukai.com"]
 
 
@@ -27,6 +27,17 @@ def register(ja, ko, sizes, site):
     result = update_actress(ja, ja, ko, sizes, site=site)
     if not result["ok"]:
         raise RuntimeError(result["error"])
+
+
+def pick(found):
+    """저장할 (사이트, 사이즈). 3곳 이상 일치한 값을 먼저 쓰고, 없으면 PRIORITY 순서. 값이 없으면 None."""
+    ranked = sorted(((s, v) for s, v in found.items() if v),
+                    key=lambda c: PRIORITY.index(c[0]) if c[0] in PRIORITY else len(PRIORITY))
+    for candidate in ranked:
+        same = [c for c in ranked if common.consensus_size([candidate, c])]
+        if len(same) >= 3 and common.consensus_size(same):
+            return next((c for c in same if "컵" in c[1]), same[0])  # 컵까지 있는 값을 우선
+    return ranked[0] if ranked else None
 
 
 def save(ja, ko, pages):
@@ -49,13 +60,12 @@ def save(ja, ko, pages):
                 pass
     common.record_size_lookup(ja, found)
     agreed = common.consensus_size(list(found.items()))
-    ranked = sorted((s for s in found if found[s]),
-                    key=lambda s: PRIORITY.index(s) if s in PRIORITY else len(PRIORITY))
+    picked = pick(found)
     # 그 사이 사이즈가 등록된 배우는 덮어쓰지 않는다.
-    if ranked and not any(e["ja"] == ja and e["sizes"] for e in load_actress_index()):
-        site, sizes = (agreed["site"], agreed["sizes"]) if agreed else (ranked[0], found[ranked[0]])
+    if picked and not any(e["ja"] == ja and e["sizes"] for e in load_actress_index()):
+        site, sizes = (agreed["site"], agreed["sizes"]) if agreed else picked
         register(ja, ko, sizes, site)
-    return {"differs": bool(ranked) and not agreed,
+    return {"differs": bool(picked) and not agreed,
             "failed": [s["name"] for s in SITES if s["name"] not in found]}
 
 

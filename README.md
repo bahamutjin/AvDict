@@ -146,7 +146,7 @@ Arguments:
 Options:
   -v, --version         Print version number
   -l, --lang <lang>     Output language: zh/en/jp/kr/de (default: zh)
-  -s, --source <source> Select source: auto/javbus/njav/javlibrary/javdb (default: auto)
+  -s, --source <source> Select source: auto/javbus/njav/javlibrary/javdb/avjb (default: auto)
   -r, --raw             Output raw JSON instead of formatted display
   -j, --json            Output result as JSON on stdout (exit code: 0 found, 1 not found, 2 query failed)
   -a, --actress         Print only the Japanese name(s) of the lead actress
@@ -240,6 +240,7 @@ A response of `200` means the site is reachable. A response of `000` means the c
 |--------|---------|-------|
 | JAVBUS | [javbus.com](https://www.javbus.com) | Fast, broad coverage |
 | NJAV | [njav.com](https://www.njav.com) | High coverage, no Cookie needed |
+| AVJB | [avjb.com](https://avjb.com) | FC2-PPV only: Korean title and duration |
 | JavLibrary | [javlibrary.com](https://www.javlibrary.com) | Detailed metadata, includes ratings. On macOS, pages are read through Google Chrome (opens a tab; enable View → Developer → Allow JavaScript from Apple Events, and complete the human verification yourself if it appears) |
 | JAVDB | [javdb.com](https://javdb.com) | Most comprehensive, Cookie recommended (anonymous access is limited) |
 

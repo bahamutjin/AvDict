@@ -148,7 +148,7 @@ Arguments:
 Options:
   -v, --version         显示版本号
   -l, --lang <语言>      输出语言：zh/en/jp/kr/de（默认：zh）
-  -s, --source <source> 指定数据源：auto/javbus/njav/javlibrary/javdb（默认：auto）
+  -s, --source <source> 指定数据源：auto/javbus/njav/javlibrary/javdb/avjb（默认：auto）
   -r, --raw             以原始 JSON 格式输出结果
   -j, --json            以 JSON 输出结果到 stdout（退出码：0 成功，1 未找到，2 查询失败）
   -a, --actress         只输出主演女优的日文名
@@ -242,6 +242,7 @@ curl -sL --connect-timeout 5 "https://www.google.com" -o /dev/null -w "Google: %
 |--------|------|------|
 | JAVBUS | [javbus.com](https://www.javbus.com) | 速度快，数据丰富 |
 | NJAV | [njav.com](https://www.njav.com) | 覆盖率高，无需 Cookie |
+| AVJB | [avjb.com](https://avjb.com) | 仅用于 FC2-PPV：韩文标题和时长 |
 | JavLibrary | [javlibrary.com](https://www.javlibrary.com) | 数据完整，评分信息. macOS 上通过 Google Chrome 标签页读取（需启用 查看 → 开发者 → 允许 Apple 事件中的 JavaScript；出现人机验证时请手动完成） |
 | JAVDB | [javdb.com](https://javdb.com) | 数据最全，建议配置 Cookie（未登录查询受限） |
 

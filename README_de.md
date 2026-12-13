@@ -148,7 +148,7 @@ Arguments:
 Options:
   -v, --version         Versionsnummer ausgeben
   -l, --lang <Sprache>  Ausgabesprache: zh/en/jp/kr/de (Standard: zh)
-  -s, --source <source> Datenquelle wählen: auto/javbus/njav/javlibrary/javdb (Standard: auto)
+  -s, --source <source> Datenquelle wählen: auto/javbus/njav/javlibrary/javdb/avjb (Standard: auto)
   -r, --raw             Ausgabe als rohes JSON
   -j, --json            Ergebnis als JSON auf stdout (Exit-Code: 0 gefunden, 1 nicht gefunden, 2 fehlgeschlagen)
   -a, --actress         Nur den japanischen Namen der Hauptdarstellerin ausgeben
@@ -242,6 +242,7 @@ curl -sL --connect-timeout 5 "https://www.google.com" -o /dev/null -w "Google: %
 |--------|---------|----------|
 | JAVBUS | [javbus.com](https://www.javbus.com) | Schnell, breite Abdeckung |
 | NJAV | [njav.com](https://www.njav.com) | Hohe Abdeckung, kein Cookie erforderlich |
+| AVJB | [avjb.com](https://avjb.com) | Nur FC2-PPV: koreanischer Titel und Laufzeit |
 | JavLibrary | [javlibrary.com](https://www.javlibrary.com) | Detaillierte Metadaten, enthält Bewertungen. Unter macOS über einen Google-Chrome-Tab (Darstellung → Entwickler → JavaScript von Apple Events erlauben aktivieren; eine Sicherheitsprüfung ggf. selbst abschließen) |
 | JAVDB | [javdb.com](https://javdb.com) | Umfangreichste Datenbank, Cookie empfohlen (anonymer Zugriff ist eingeschränkt) |
 

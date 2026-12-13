@@ -9,7 +9,10 @@ const PATTERNS = [
 ];
 
 export function extractCode(name) {
-    if (/FC2/i.test(name)) return null;
+    if (/FC2/i.test(name)) {
+        const number = name.match(/FC2[-_ ]*(?:PPV[-_ ]*)?(\d{5,})/i)?.[1];
+        return number ? `FC2-PPV-${number}` : null;
+    }
     for (const pattern of PATTERNS) {
         const match = name.match(pattern);
         if (match) return `${match[1].toUpperCase()}-${match[2]}`;

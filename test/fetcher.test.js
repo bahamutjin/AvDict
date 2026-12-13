@@ -223,6 +223,21 @@ describe('fetcher.js', () => {
         expect(args.at(-1)).toBe('https://www.javbus.com/X%24(ECHO%20A%3EB)%2F..');
     });
 
+    it('search：FC2-PPV 只查询 AVJB，且只取编号完全一致的影片', async () => {
+        const page = (...titles) => response(`<title>FC2 PPV 4409072</title><div class="list-videos">${titles.map(title =>
+            `<div class="item"><a href="/v" title="${title}"><div class="duration">1:10:54</div></a></div>`).join('')}</div>`);
+
+        execFileSync.mockReturnValue(page('FC2-PPV-44090721 다른 작품', 'fc2-ppv-4409072 제목'));
+        expect(await search('FC2-4409072', 'kr')).toMatchObject({ source: 'AVJB', title: 'fc2-ppv-4409072 제목', duration: '1:10:54' });
+        expect(execFileSync.mock.calls.map(([, args]) => args.at(-1))).toEqual(['https://avjb.com/kr/search/FC2-PPV-4409072/videos/']);
+
+        execFileSync.mockReturnValue(page('FC2-PPV-5003408 추천 작품'));
+        expect(await search('FC2-PPV-4409072', 'kr')).toBeNull();
+
+        execFileSync.mockReturnValue(response('<title>점검 중</title>'));
+        await expect(search('FC2-PPV-4409072', 'kr', 'avjb')).rejects.toThrow('unexpected search page');
+    });
+
     it('search：FC2 提示不写入 stdout', async () => {
         const log = vi.spyOn(console, 'log').mockImplementation(() => {});
         const error = vi.spyOn(console, 'error').mockImplementation(() => {});

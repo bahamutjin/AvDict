@@ -7,6 +7,7 @@ import { promisify } from 'util';
 import { parseCsv } from './history.js';
 
 const ADD_SCRIPT = fileURLToPath(new URL('./add_actress.py', import.meta.url));
+const TITLE_SCRIPT = fileURLToPath(new URL('./translate_title.py', import.meta.url));
 const SIZE_SCRIPT = fileURLToPath(new URL('./actress_size.py', import.meta.url));
 
 // 사람 확인 화면이나 빈 탭에는 없는 요소
@@ -59,16 +60,22 @@ export function createFolderRenamer(dir) {
     const python = join(dir, 'venv/bin/python');
     const canFindSizes = existsSync(python);
 
-    async function runSize(command, input) {
-        const child = promisify(execFile)(python, ['-B', SIZE_SCRIPT, dir, command], { cwd: dir, timeout: 120000, maxBuffer: 1024 * 1024 });
+    async function runPython(label, args, input) {
+        const child = promisify(execFile)(python, ['-B', ...args], { cwd: dir, timeout: 120000, maxBuffer: 1024 * 1024 });
         child.child.stdin.on('error', () => {});   // 먼저 종료되면 아래에서 원인을 알린다.
         child.child.stdin.end(JSON.stringify(input));
         try {
             return JSON.parse((await child).stdout.trim().split('\n').pop());
         } catch (err) {
-            throw new Error(`쓰리사이즈 조회 실패: ${(err.stderr || err.message).trim().split('\n').pop()}`);
+            throw new Error(`${label} 실패: ${(err.stderr || err.message).trim().split('\n').pop()}`);
         }
     }
+
+    const runSize = (command, input) => runPython('쓰리사이즈 조회', [SIZE_SCRIPT, dir, command], input);
+
+    // 저장된 번역. 없으면 undefined
+    const translated = (title) => JSON.parse(read('translation_cache.json') || '{}')[title];
+    const translate = async (title) => (await runPython('제목 번역', [TITLE_SCRIPT, dir], { title })).ko;
 
     // 사이트를 모두 읽어 기록하고, 등록한다. { differs: 사이트마다 값이 다른지, failed: 읽지 못한 사이트 }
     async function findSizes(ja, ko, fetchPage) {
@@ -88,5 +95,5 @@ export function createFolderRenamer(dir) {
 
     const chooseSize = (ja, ko, site) => runSize('choose', { ja, ko, site });
 
-    return { people, add, canFindSizes, sizeResults, findSizes, chooseSize };
+    return { people, add, translated, translate, canTranslate: canFindSizes, canFindSizes, sizeResults, findSizes, chooseSize };
 }

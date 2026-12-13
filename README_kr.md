@@ -135,7 +135,7 @@ jav --setup
 npm run web   # http://localhost:4310
 ```
 
-폴더를 선택하면 하위 폴더 이름에서 품번을 찾아 조회합니다. 하위에 품번 폴더가 없으면 선택한 폴더의 품번 1건을 조회합니다. **이미지 저장**을 누르면 커버(`품번_cover.jpg`)와 JavLibrary(없으면 JAVDB) 페이지의 스크린샷을 해당 품번 폴더에 저장하며, 이미 있는 파일은 덮어쓰지 않습니다. **이미지 전체 저장**은 이력에 저장 완료로 남은 폴더를 건너뛰며, 체크박스로 끌 수 있습니다. JAVDB 로그인이 필요하면 Chrome에 로그인 창이 뜨고, 로그인이 끝나면 이어서 저장합니다. 배우는 한국어명과 함께 표시하며, 모르는 이름은 조회가 끝난 뒤 자동으로(또는 **배우명·사이즈 찾기**로) avdbs(로그인 필요)에서 찾아 `actress_names.json`에 저장합니다. 옆 폴더에 folder-renamer가 있으면 그 배우 자료도 함께 쓰고, 없는 배우는 `actress_sizes.csv`에 이름만(사이즈 빈칸) 추가합니다. 이어서 folder-renamer의 `sites.txt`에 있는 사이트(구글 제외)를 Chrome으로 읽어 쓰리사이즈를 찾고, 등록합니다. 사이트마다 값이 다르면 `web/actress_size.py`의 `PRIORITY` 순서로 저장하며, 배우 칸에서 다른 사이트 값으로 바꿀 수 있습니다. 조회와 이미지 저장 이력은 `history.csv`에 쌓이고, 페이지를 열 때 함께 표시됩니다. 비밀번호는 저장하지 않으며 로그인 URL은 `web/sites.json`에 있습니다.
+폴더를 선택하면 하위 폴더 이름에서 품번을 찾아 조회합니다. 하위에 품번 폴더가 없으면 선택한 폴더의 품번 1건을 조회합니다. **이미지 저장**을 누르면 커버(`품번_cover.jpg`)와 JavLibrary(없으면 JAVDB) 페이지의 스크린샷을 해당 품번 폴더에 저장하며, 이미 있는 파일은 덮어쓰지 않습니다. **이미지 전체 저장**은 이력에 저장 완료로 남은 폴더를 건너뛰며, 체크박스로 끌 수 있습니다. JAVDB 로그인이 필요하면 Chrome에 로그인 창이 뜨고, 로그인이 끝나면 이어서 저장합니다. 배우는 한국어명과 함께 표시하며, 모르는 이름은 조회가 끝난 뒤 자동으로(또는 **배우명·사이즈 찾기**로) avdbs(로그인 필요)에서 찾아 `actress_names.json`에 저장합니다. 옆 폴더에 folder-renamer가 있으면 그 배우 자료도 함께 쓰고, 없는 배우는 `actress_sizes.csv`에 이름만(사이즈 빈칸) 추가합니다. 이어서 folder-renamer의 `sites.txt`에 있는 사이트(구글 제외)를 Chrome으로 읽어 쓰리사이즈를 찾고, 등록합니다. 사이트마다 값이 다르면 3곳 이상 일치한 값을, 없으면 `web/actress_size.py`의 `PRIORITY` 순서로 저장하며, 배우 칸에서 다른 사이트 값으로 바꿀 수 있습니다. 조회가 끝나면 일본어 제목을 folder-renamer의 Gemini 설정으로 번역하고, folder-renamer와 같은 형식(`품번 한국어제목 한국어배우명#일본어배우명(쓰리사이즈)`)의 새 폴더명을 미리 보여줍니다. 실제 폴더명은 바꾸지 않으며, 평가(`[삭제]`, `AAA` 등)나 한글 제목이 있는 폴더는 번역과 새 폴더명에서 제외합니다. 조회와 이미지 저장 이력은 `history.csv`에 쌓이고, 페이지를 열 때 함께 표시됩니다. 비밀번호는 저장하지 않으며 로그인 URL은 `web/sites.json`에 있습니다.
 
 **도움말 표시：**
 
@@ -156,7 +156,7 @@ Arguments:
 Options:
   -v, --version         버전 출력
   -l, --lang <언어>     출력 언어: zh/en/jp/kr/de (기본값: zh)
-  -s, --source <source> 데이터 소스 지정: auto/javbus/njav/javlibrary/javdb (기본값: auto)
+  -s, --source <source> 데이터 소스 지정: auto/javbus/njav/javlibrary/javdb/avjb (기본값: auto)
   -r, --raw             원시 JSON 형식으로 출력
   -j, --json            결과를 JSON으로 stdout에 출력 (종료 코드: 0 성공, 1 미검색, 2 조회 실패)
   -a, --actress         주연 여배우의 일본어명만 출력 (예: jav -a SSIS-001)
@@ -229,7 +229,7 @@ A: 보통 약 2주마다입니다. 이전에 검색되던 마이너 번호가 �
 
 **Q: FC2 소인 번호도 지원하나요？**
 
-A: 지원합니다. `031926-100`과 같은 하이픈 형식으로 입력하세요. 도구가 자동으로 형식을 변환하여 검색합니다.
+A: 지원합니다. `031926-100`과 같은 하이픈 형식으로 입력하세요. 도구가 자동으로 형식을 변환하여 검색합니다. `FC2-PPV-4409072` 형식은 AVJB에서 한국어 제목과 재생 시간만 가져옵니다.
 
 **Q: 중국 본토에서도 사용할 수 있나요？**
 
@@ -250,6 +250,7 @@ curl -sL --connect-timeout 5 "https://www.google.com" -o /dev/null -w "Google: %
 |------|--------|------|
 | JAVBUS | [javbus.com](https://www.javbus.com) | 빠른 속도, 풍부한 데이터 |
 | NJAV | [njav.com](https://www.njav.com) | 높은 커버리지, Cookie 불필요 |
+| AVJB | [avjb.com](https://avjb.com) | FC2-PPV 전용, 한국어 제목과 재생 시간 |
 | JavLibrary | [javlibrary.com](https://www.javlibrary.com) | 상세한 메타데이터, 평점 정보. macOS에서는 Google Chrome 탭을 열어 조회 (보기 → 개발자 → Apple Events의 자바스크립트 허용 필요, 사람 확인 창이 뜨면 직접 완료. 완료할 때까지 최대 30분 기다리며, 탭을 닫으면 건너뜀) |
 | JAVDB | [javdb.com](https://javdb.com) | 가장 포괄적, Cookie 권장 (비로그인 조회 제한 있음) |
 
