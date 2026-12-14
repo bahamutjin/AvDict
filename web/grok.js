@@ -57,11 +57,13 @@ const CLI_ARGS = [
 const CLI_ENV = Object.fromEntries(['AGENTS', 'HOOKS', 'MCPS', 'RULES', 'SKILLS'].map(name => [`GROK_CLAUDE_${name}_ENABLED`, '0']));
 
 // 로그인한 계정의 사용량을 쓴다.
-export const translateWithCli = (title, cli) => readAnswer(spawn(cli, ['-p', PROMPT + title, ...CLI_ARGS], {
-    cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], timeout: 90000, env: { ...process.env, ...CLI_ENV }, windowsHide: true,
-}));
+export const translateWithCli = (title, cli) => askCli(PROMPT + title, cli);
 
-export async function readAnswer(child) {
+export const askCli = (prompt, cli, check, timeout = 90000) => readAnswer(spawn(cli, ['-p', prompt, ...CLI_ARGS], {
+    cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], timeout, env: { ...process.env, ...CLI_ENV }, windowsHide: true,
+}), check);
+
+export async function readAnswer(child, check = checked) {
     child.on('error', () => {});   // 실행하지 못하면 아래에서 응답 없음으로 알린다.
     try {
         let toolsChecked = false;
@@ -75,7 +77,7 @@ export async function readAnswer(child) {
             if (event.type !== 'result') continue;
             if (event.is_error) throw new Error(`Grok 번역 실패: ${event.result || event.errors?.[0] || event.subtype}`);
             if (!toolsChecked) throw new Error('Grok 번역 중단: 도구가 꺼졌는지 확인하지 못했습니다.');
-            return checked(event.result);
+            return check(event.result);
         }
         throw new Error('Grok 번역 실패: Grok CLI가 응답하지 않습니다.');
     } finally {
