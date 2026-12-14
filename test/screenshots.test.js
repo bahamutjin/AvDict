@@ -4,6 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { coverImage, saveImages } from '../web/screenshots.js';
 import { findJavdbScreenshots } from '../web/javdb.js';
+import { findGgjavImages } from '../web/ggjav.js';
 import { waitForLogin } from '../web/login.js';
 
 const image = (n) => ({ url: `https://pics.dmm.co.jp/digital/video/gvh00905/gvh00905jp-${n}.jpg`, name: `gvh00905jp-${n}.jpg` });
@@ -81,6 +82,32 @@ describe('findJavdbScreenshots', () => {
         const hidden = '<div class="modal"><input type="password"></div>';
         const fetchPage = vi.fn().mockResolvedValueOnce(hidden + list('LUXU-1927')).mockResolvedValueOnce(hidden + detail);
         expect(await find(fetchPage)).toHaveLength(2);
+    });
+});
+
+describe('findGgjavImages', () => {
+    const cdn = 'https://cdn-1.ggjav.com/media';
+    const list = (...items) => `<h2 class="title_text">검색</h2>${items.map(([id, title]) =>
+        `<div class="item_title"><a href="/main/video?id=${id}">${title}</a></div>`).join('')}`;
+    const detail = `<meta property="og:image" content="${cdn}/video/large_7.jpg"><h2 class="title_text">預覽圖</h2>
+        <div class="previews">${[0, 1].map(n => `<img src="${cdn}/preview/7_${n}.jpg">`).join('')}<img src="https://evil.example/a.jpg"></div>
+        <img src="${cdn}/video/small_8.jpg">`;
+    const pages = (...htmls) => vi.stubGlobal('fetch', htmls.reduce((mock, html) => mock.mockResolvedValueOnce(new Response(html)), vi.fn()));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('같은 품번의 커버와 스크린샷만 찾고, 자막판보다 원래 작품을 고른다', async () => {
+        pages(list([5, 'MIDE-1123 다른 작품'], [6, '[中文字幕]MIDE-112 제목'], [7, 'MIDE-112 제목']), detail);
+        expect(await findGgjavImages('MIDE-112')).toMatchObject({
+            cover: [{ url: `${cdn}/video/large_7.jpg`, name: 'MIDE-112_cover.jpg' }],
+            screenshots: [{ url: `${cdn}/preview/7_0.jpg`, name: 'MIDE-112_01.jpg' }, { url: `${cdn}/preview/7_1.jpg`, name: 'MIDE-112_02.jpg' }],
+        });
+        expect(fetch.mock.calls.map(([url]) => url)).toEqual(['https://ggjav.com/main/search?string=MIDE-112', 'https://ggjav.com/main/video?id=7']);
+    });
+
+    it('같은 품번이 없으면 null, 차단 화면이면 오류로 처리한다', async () => {
+        pages(list([5, 'SONE-538 제목 17']), '<p>blocked</p>');
+        expect(await findGgjavImages('SONE-17')).toBeNull();
+        await expect(findGgjavImages('SONE-17')).rejects.toThrow('작품 정보를 읽지 못했습니다');
     });
 });
 

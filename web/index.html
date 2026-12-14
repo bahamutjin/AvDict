@@ -904,7 +904,7 @@ async function findOnWiki() {
     if (!stopping && named.length) await findNames(named, `${result}. `);
 }
 
-// 스크린샷은 JavLibrary, JAVDB 순서로 찾는다. 이미 있는 파일은 건너뛴다.
+// 스크린샷은 JavLibrary, JAVDB, GGJAV 순서로 찾는다. 이미 있는 파일은 건너뛴다.
 async function saveAll(targets, skipped = 0) {
     running = true;
     stopping = false;

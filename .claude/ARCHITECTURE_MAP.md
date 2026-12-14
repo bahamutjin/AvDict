@@ -19,6 +19,7 @@ extension/           평소 쓰는 Chrome에서 페이지를 읽는 확장 프�
 web/paths.js         Windows 경로 함수(서버와 페이지가 함께 사용)
 web/save.js          파일 저장과 잠긴 파일(Excel) 안내
 web/works.js         이력에서 품번별 제목, 배우, 발매일, 쓰리사이즈를 모아 works.csv에 채움
+web/ggjav.js         다른 사이트에서 못 받은 커버와 스크린샷을 ggjav.com에서 찾음
 web/actresses.js     배우 찾기와 저장
 web/people.js        배우 자료, 쓰리사이즈 기록, 번역 저장(actress_sizes.csv 등)
 web/sizes.js         쓰리사이즈 사이트 목록, 해석, 값 고르기

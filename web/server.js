@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import { actualPath, hasImages, isGone, scanFolders, subtitleFiles } from './scan.js';
 import { coverImage, saveImages } from './screenshots.js';
 import { findJavdbScreenshots } from './javdb.js';
+import { findGgjavImages } from './ggjav.js';
 import { createSheetSync } from './gsheet.js';
 import { createSubtitleStore, searchUrl } from './subtitlecat.js';
 import { waitForLogin } from './login.js';
@@ -480,6 +481,29 @@ async function saveScreenshots({ code, path }) {
     return { source: 'JAVDB', ...await saveImages(path, images, onProgress) };
 }
 
+const hasSaved = (result) => Boolean(result && result.saved + result.existing);
+
+// 한 장도 저장하지 못한 커버나 스크린샷을 GGJAV에서 받아 result에 채운다.
+async function fillFromGgjav({ code, path }, result) {
+    const noShots = !hasSaved(result.screenshots);
+    if (hasSaved(result.cover) && !noShots) return;
+    try {
+        const found = await findGgjavImages(code);
+        if (!found) throw new Error('같은 품번이 없습니다.');
+        if (!hasSaved(result.cover) && found.cover.length) {
+            const cover = await saveImages(path, found.cover);
+            if (hasSaved(cover)) result.cover = { source: 'GGJAV', ...cover };
+        }
+        if (!noShots) return;
+        const screenshots = await saveImages(path, found.screenshots, onProgress);
+        if (!hasSaved(screenshots)) throw new Error(screenshots.failed[0] || '스크린샷이 없습니다.');
+        result.screenshots = { source: 'GGJAV', ...screenshots };
+        delete result.error;
+    } catch (err) {
+        if (noShots) result.error = [result.error, `GGJAV: ${err.message}`].filter(Boolean).join(' / ');
+    }
+}
+
 // 두 탭의 목록에서 이 품번인 폴더. 같은 폴더는 한 번만 센다.
 const itemsOf = (code) => [...new Map([...lastScan.items, ...checkScan.items].filter(item => item.code === code).map(item => [item.path, item])).values()];
 
@@ -502,6 +526,7 @@ async function images({ scanId, index }) {
         if (err.site) throw err;   // 로그인 후 다시 시도한다.
         result.error = err.message;
     }
+    await fillFromGgjav(item, result);
 
     const { cover, screenshots, error } = result;
     const failed = [...cover.failed, ...(screenshots?.failed || [])];
@@ -512,7 +537,7 @@ async function images({ scanId, index }) {
         저장: cover.saved + (screenshots?.saved || 0),
         '이미 있음': cover.existing + (screenshots?.existing || 0),
         실패: failed.length,
-        메모: [screenshots && `스크린샷 출처 ${screenshots.source}`, error, ...failed].filter(Boolean).join(' / '),
+        메모: [cover.source && `커버 출처 ${cover.source}`, screenshots && `스크린샷 출처 ${screenshots.source}`, error, ...failed].filter(Boolean).join(' / '),
     }]);
     return result;
 }
