@@ -11,5 +11,5 @@ PORT=4399 AVDICT_DATA=<복사본 폴더> AVDICT_ENV=<임시.env> node web/server
 ```
 
 - `web/server.js`나 import하는 모듈을 고치면 서버를 다시 켭니다. 먼저 진행 중인 작업이 없는지 확인합니다.
-- `web/index.html`, `web/check.js`, `web/undo.js`, `web/subtitles.js`, `web/naming.js`는 페이지를 새로고침하면 반영됩니다(`naming.js`는 서버도 쓰므로 재시작도 필요).
+- `web/index.html`, `web/check.js`, `web/gather.js`, `web/undo.js`, `web/subtitles.js`, `web/naming.js`는 페이지를 새로고침하면 반영됩니다(`naming.js`는 서버도 쓰므로 재시작도 필요).
 - 시험 서버에 `AVDICT_ENV`를 빼면 실제 `.env`의 `SHEETS_URL`로 시험 자료가 올라갑니다.

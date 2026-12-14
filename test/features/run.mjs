@@ -1,6 +1,6 @@
 // docs/feature-spec.md의 번호대로 실제 화면을 눌러 시험한다.
 import { execFileSync, spawn } from 'child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { get } from 'http';
 import { networkInterfaces, tmpdir } from 'os';
 import { join } from 'path';
@@ -516,6 +516,74 @@ try {
         await c.until(`document.getElementById('sheetsMessage').textContent.includes('아직 연결하지')`);
         same(await c.js(`[document.getElementById('sheetsSetup').open,document.getElementById('sheetsRun').disabled]`), [true, true]);
         await c.click('#closeSheets');
+    });
+
+    // ---- 13. 배우별 모아보기 ----
+    const SCATTER = make('흩어진 폴더');
+    const HOME = make('흩어진 폴더', '배우별', '아오이 츠카사#葵つかさ (얼굴9 몸매8)');
+    const NAMES = ['IPX-101 [삭제] 지울 이야기 아오이 츠카사#葵つかさ', 'IPX-102 AAA 모을 이야기 아오이 츠카사#葵つかさ', 'IPX-103 함께 나온 이야기 아오이 츠카사#葵つかさ 아이카#AIKA', 'IPX-104 겹친 이야기 아오이 츠카사#葵つかさ'];
+    const actors = () => c.js(`[...document.querySelectorAll('#gatherRows > tr:not(.detail)')].map(r=>[...r.cells].map(x=>x.innerText.trim()))`);
+    const works = () => c.js(`[...document.querySelectorAll('#gatherRows .detail tbody tr')].map(r=>[r.cells[0].firstChild?.checked??null,...[...r.cells].slice(1).map(x=>x.innerText.trim())])`);
+    const openActor = async (name) => {
+        await c.js(`[...document.querySelectorAll('#gatherRows .actor')].find(b=>b.textContent.startsWith('▸ ${name}'))?.click()`);
+        await c.until(`document.querySelector('#gatherRows .detail')`);
+        await sleep(500);
+    };
+    const set = (id, value, event) => c.js(`(()=>{const e=document.getElementById('${id}');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('${event}'))})()`);
+    if ('13'.startsWith(ONLY.split('.')[0])) {
+        for (const name of NAMES) writeFileSync(join(make('흩어진 폴더', '새로 받음', name), 'a.mp4'), '영상');
+        writeFileSync(join(make('흩어진 폴더', '배우별', '아오이 츠카사#葵つかさ (얼굴9 몸매8)', NAMES[3]), 'a.mp4'), '영상');
+        utimesSync(join(HOME, NAMES[3]), 1e9, 1e9);
+        await c.click('#tabGather');
+        await c.js(`document.getElementById('gatherNoDeleted').checked || document.getElementById('gatherNoDeleted').click()`);
+    }
+    await test('13.1', '폴더 이름에서 배우를 읽어 배우별로 보여준다', async () => {
+        await read(SCATTER, '명을 찾았습니다');
+        const list = await actors();
+        same(list.map(r => [r[0].split('\n')[0], r[1]]), [['▸ 아오이 츠카사', '3개'], ['▸ 아이카', '1개']]);
+        check(list[0][2] === `${TEMP.slice(0, 2)} 3개` && list[0][4].startsWith('AAA') && list[0][4].includes('얼굴9 몸매8') && list[0][5] === '중복 품번 1개', list[0].join(' | '));
+    });
+    await test('13.2', '배우를 누르면 작품마다 있는 위치를 보여준다', async () => {
+        await openActor('아오이');
+        const list = await works();
+        same(list.map(r => [r[0], r[1]]).sort((a, b) => a[1].localeCompare(b[1]) || String(a[0]).localeCompare(String(b[0]))), [[true, 'IPX-102'], [false, 'IPX-103'], [true, 'IPX-104']], '같은 품번은 한 줄');
+        check(list.find(r => r[1] === 'IPX-104')[4].includes(`다른 폴더: ${join(HOME, NAMES[3])}`), JSON.stringify(list));
+        check(list.find(r => r[1] === 'IPX-102')[4].endsWith('새로 받음'), JSON.stringify(list));
+        check(list.find(r => r[1] === 'IPX-103')[6].includes('함께 나온 배우: 아이카'), JSON.stringify(list));
+        same(await c.js(`document.getElementById('gatherTarget').value`), HOME);
+    });
+    await test('13.3', '선택한 작품을 배우 폴더로 옮기고, 같은 이름이 있으면 그대로 둔다', async () => {
+        await c.click('#gatherRun');
+        await says('작품 2개 중 1개를');
+        check((await message()).includes('같은 이름의 폴더가 이미 있습니다'), await message());
+        await finish();
+        check(existsSync(join(HOME, NAMES[1], 'a.mp4')) && !existsSync(join(SCATTER, '새로 받음', NAMES[1])), '옮기지 않음');
+        for (const i of [0, 2, 3]) check(existsSync(join(SCATTER, '새로 받음', NAMES[i], 'a.mp4')), `${NAMES[i]}이 사라짐`);
+        check((await works()).find(r => r[1] === 'IPX-102')[6].includes('모을 폴더에 있음'), '목록이 바뀌지 않음');
+        check(readFileSync(join(DATA, 'history.csv'), 'utf8').includes(`이전 경로: ${join(SCATTER, '새로 받음', NAMES[1])}`), '이력 없음');
+    });
+    await test('13.4', '보기와 검색으로 골라 본다', async () => {
+        await set('gatherSearch', 'aika', 'input');
+        same((await actors()).map(r => r[0].split('\n')[0].slice(2)).includes('아이카'), true);
+        await set('gatherSearch', '없는 배우', 'input');
+        same((await actors()).length, 0);
+        await set('gatherSearch', '', 'input');
+        await set('gatherView', 'copies', 'change');
+        same((await actors()).length, 1);
+        await set('gatherView', 'scattered', 'change');
+        same((await actors()).length, 0);
+        await set('gatherView', 'all', 'change');
+        await c.click('#gatherNoDeleted');
+        same((await actors())[0][1], '4개');
+    });
+    await test('13.5', '읽은 목록은 새로고침해도 남고, 목록에서 빼도 폴더는 그대로다', async () => {
+        await c.go(PAGE);
+        await c.click('#tabGather');
+        await c.until(`document.querySelectorAll('#gatherRows tr').length === 2`);
+        await c.js(`document.querySelector('#gatherPlaces button').click()`);
+        await says('목록에서 뺐습니다');
+        same((await actors()).length, 0);
+        check(existsSync(join(HOME, NAMES[1], 'a.mp4')), '폴더가 사라짐');
     });
 
     // ---- 12. 안전 ----

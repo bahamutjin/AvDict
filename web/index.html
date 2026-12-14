@@ -46,8 +46,20 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 .tabs{display:flex;gap:4px;margin-bottom:18px;border-bottom:1px solid var(--line)}
 .tabs button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--soft)}
 .tabs button[aria-selected=true]{color:var(--ink);border-color:var(--main);font-weight:600}
-[role=tabpanel][hidden],#checkResult[hidden]{display:none}
+[role=tabpanel][hidden],#checkResult[hidden],#gatherResult[hidden]{display:none}
 .bar select{min-height:44px;padding:0 10px;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:8px}
+.bar input[type=search]{flex:1 1 240px;width:auto;min-height:44px}
+#gatherCount,#gatherPlan{margin:0 0 12px;color:var(--soft)}#gatherPlan.error{color:var(--bad)}
+#gatherItems th:nth-child(1){width:26%}
+#gatherItems .actor{min-height:32px;padding:0;background:none;border:0;font-weight:600;text-align:left;white-space:normal;font-size:15px}
+#gatherItems .drive{display:inline-block;margin:0 6px 4px 0;padding:2px 10px;background:var(--field);border:1px solid var(--line);border-radius:99px;white-space:nowrap}
+#gatherItems .detail>td{padding:12px 16px 20px;background:var(--field)}
+#gatherItems .detail .bar select{flex:1 1 320px;width:auto;margin:0;background:var(--bg)}
+#gatherItems .detail table{min-width:900px;font-size:14px}
+#gatherItems .detail th{width:auto}#gatherItems .detail td:nth-child(2),#gatherItems .detail td:nth-child(6){white-space:nowrap}
+#gatherItems .detail td:nth-child(3){width:32%}#gatherItems .detail td:nth-child(5){width:24%}
+#gatherItems .detail input{width:18px;min-height:18px;margin:3px 0 0;accent-color:var(--main)}
+#gatherPlaces{padding:0;list-style:none}#gatherPlaces li{display:flex;align-items:center;gap:12px;margin:8px 0}#gatherPlaces button{min-height:32px;padding:0 10px;font-size:14px}
 #checkPicked{margin:0 0 12px;color:var(--soft)}
 #checkItems input{flex:none;width:18px;min-height:18px;margin:3px 0 0;accent-color:var(--main)}
 #checkItems th:nth-child(1){width:36px}#checkItems th:nth-child(2){width:32%}#checkItems th:nth-child(3){width:120px}#checkItems th:nth-child(5){width:20%}
@@ -109,6 +121,7 @@ li{overflow-wrap:anywhere}
 <div class="tabs" role="tablist">
   <button type="button" role="tab" id="tabWork" aria-controls="work" aria-selected="true">새 폴더 정리</button>
   <button type="button" role="tab" id="tabCheck" aria-controls="check" aria-selected="false">정리한 폴더 점검</button>
+  <button type="button" role="tab" id="tabGather" aria-controls="gather" aria-selected="false">배우별 모아보기</button>
   <button type="button" id="openAlias">같은 배우 이름 관리</button>
   <button type="button" id="openUndo">이름 변경 되돌리기</button>
   <button type="button" id="openSheets">구글 시트 동기화</button>
@@ -171,6 +184,24 @@ li{overflow-wrap:anywhere}
   </table></div>
 </section>
 </div>
+<div id="gather" role="tabpanel" aria-labelledby="tabGather" hidden>
+  <div class="bar">
+    <button type="button" id="gatherAll" class="main" title="Windows가 설치된 드라이브를 뺀 모든 드라이브에서 폴더 이름을 읽습니다">모든 드라이브 읽기</button>
+    <button type="button" id="gatherStop" disabled>중지</button>
+    <input type="search" id="gatherSearch" aria-label="찾기" placeholder="배우, 품번, 제목, 위치로 찾기" autocomplete="off">
+    <select id="gatherView" aria-label="보기"><option value="all">배우 전체</option><option value="scattered">여러 드라이브에 흩어진 배우</option><option value="folders">여러 폴더에 흩어진 배우</option><option value="copies">중복 품번이 있는 배우</option><option value="unknown">배우를 모르는 작품</option></select>
+    <select id="gatherSort" aria-label="정렬"><option value="count">작품 많은 순</option><option value="name">이름순</option><option value="size">용량 큰 순</option><option value="grade">평가 높은 순</option></select>
+    <label><input type="checkbox" id="gatherNoDeleted" checked>[삭제] 폴더 제외</label>
+  </div>
+  <section id="gatherResult" hidden>
+    <p id="gatherCount"></p>
+    <div class="scroll"><table id="gatherItems">
+      <thead><tr><th>배우</th><th>작품</th><th>있는 곳</th><th>용량</th><th>최고 평가·점수</th><th>비고</th></tr></thead>
+      <tbody id="gatherRows"></tbody>
+    </table></div>
+    <details><summary>읽은 위치</summary><ul id="gatherPlaces"></ul></details>
+  </section>
+</div>
 <details id="history" hidden>
   <summary></summary>
   <p></p>
@@ -217,6 +248,7 @@ li{overflow-wrap:anywhere}
 </main>
 <script type="module">
 import { createCheck } from '/check.js';
+import { createGather } from '/gather.js';
 import { createSheets } from '/sheets.js';
 import { createSubtitles } from '/subtitles.js';
 import { createUndo } from '/undo.js';
@@ -300,6 +332,7 @@ function setBusy(busy) {
         : '목록에서 항목을 선택하면 그 항목만 다시 작업합니다.';
     for (const el of document.querySelectorAll('button, input, select, textarea')) el.disabled = busy && el.role !== 'tab';
     check.refresh(busy);
+    gather.refresh(busy);
     $('start').disabled = busy || !items.length;
     $('subtitles').disabled = busy || !items.length;
     $('shots').disabled = none(hasImages, hasImages);
@@ -728,10 +761,11 @@ async function lookupAll(codes, again = false) {
 }
 
 // 전체 막대는 끝난 품번 수에 현재 품번의 스크린샷 진행률을 더해 채운다.
-function watchProgress(index, count) {
+// labelOf(끝난 양, 전체): 진행률 옆에 쓸 말
+function watchProgress(index, count, labelOf = (done, total) => (total ? `스크린샷 ${done}/${total}장` : '페이지 찾는 중')) {
     let active = true;
     const show = ({ done, total }) => showProgress((index + (total ? done / total : 0)) / count,
-        total ? `스크린샷 ${done}/${total}장` : '페이지 찾는 중');
+        labelOf(done, total));
     show({ done: 0, total: 0 });
     const timer = setInterval(async () => {
         const current = await api('progress').catch(() => null);
@@ -944,6 +978,7 @@ const subtitles = createSubtitles({
         check.subtitlesChecked(code, checked);
     },
 });
+const gather = createGather({ api, say, job, watchProgress, pickFolder: async (start) => (await api('choose', { path: start })).path });
 const check = createCheck({ api, apiWithLogin, say, job, watchProgress, subtitles });
 // 두 탭이 함께 쓴다. 되돌린 뒤 양쪽 목록의 폴더명을 맞춘다.
 createUndo({
@@ -957,17 +992,20 @@ createUndo({
 });
 createSheets({ api });
 const onCheckTab = () => !$('check').hidden;
-const scanTab = (path) => (onCheckTab() ? check.scan(path) : scan(path));
+const onGatherTab = () => !$('gather').hidden;
+const scanTab = (path) => (onGatherTab() ? gather.scan(path) : onCheckTab() ? check.scan(path) : scan(path));
 
 function showTab(id) {
-    for (const [tab, panel] of [['tabWork', 'work'], ['tabCheck', 'check']]) {
+    for (const [tab, panel] of [['tabWork', 'work'], ['tabCheck', 'check'], ['tabGather', 'gather']]) {
         $(tab).ariaSelected = String(tab === id);
         $(panel).hidden = tab !== id;
     }
-    if (!running) say(onCheckTab() ? '이미 정리한 폴더를 선택하면 이름에 빠진 배우명·쓰리사이즈와 사진이 없는 폴더를 찾습니다.' : '폴더를 선택하면 하위 폴더 이름에서 품번을 찾습니다.');
+    if (onGatherTab() && !running) gather.show();   // 다른 탭에서 바꾼 이름과 배우 자료를 반영한다.
+    if (!running) say(onGatherTab() ? '폴더 이름에서 배우를 읽어 어느 드라이브에 있는지 보여 줍니다. 모든 드라이브를 읽거나, 폴더 하나만 골라 추가하세요.' : onCheckTab() ? '이미 정리한 폴더를 선택하면 이름에 빠진 배우명·쓰리사이즈와 사진이 없는 폴더를 찾습니다.' : '폴더를 선택하면 하위 폴더 이름에서 품번을 찾습니다.');
 }
 $('tabWork').onclick = () => showTab('tabWork');
 $('tabCheck').onclick = () => showTab('tabCheck');
+$('tabGather').onclick = () => showTab('tabGather');
 
 $('openAlias').onclick = () => openAlias();
 $('closeAlias').onclick = () => $('alias').close();
@@ -1030,7 +1068,7 @@ $('shots').onclick = () => {
     if (targets.length) saveAll(targets, found.length - targets.length);
     else say(`조회한 폴더 ${found.length}개 모두 이미 저장했습니다. 다시 확인하려면 건너뛰기를 끄세요.`);
 };
-$('stop').onclick = $('checkStop').onclick = ({ target }) => { stopping = true; target.disabled = true; say('현재 품번까지만 처리하고 멈춥니다.'); };
+$('stop').onclick = $('checkStop').onclick = $('gatherStop').onclick = ({ target }) => { stopping = true; target.disabled = true; say('현재 품번까지만 처리하고 멈춥니다.'); };
 loadHistory().then(count => { $('history').open = count > 0; });
 </script>
 </body>

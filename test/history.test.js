@@ -68,6 +68,11 @@ describe('history', () => {
             expect(await movedOutside(rows, now('/v/A-01 다 $&'), gone)).toEqual([]);
         });
 
+        it('모은 폴더는 되돌리기 목록에 넣지 않고, 이름 변경은 옮긴 곳까지 따라간다', async () => {
+            await addHistory(file, [renamed('/v/A-01', '/v/A-01 나'), { ...renamed('/v/A-01 나', '/w/A-01 나'), 작업: '폴더 이동' }]);
+            expect(undoableRenames(await readHistory(file))).toMatchObject([{ path: '/w/A-01 나', name: 'A-01' }]);
+        });
+
         it('원래 이름으로 직접 되돌렸으면 되돌릴 것이 없다', async () => {
             replacePaths(file, await find(now('/v/A-01'), gone, renamed('/v/A-01', '/v/A-01 나')));
             expect(undoableRenames(await readHistory(file))).toEqual([]);

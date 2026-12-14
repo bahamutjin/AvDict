@@ -6,6 +6,7 @@ lib/                 사이트 조회(fetcher), 캐시, Chrome 읽기, 주연 �
 web/server.js        로컬 서버와 /api/*
 web/index.html       조회 탭과 두 탭의 공통 화면 함수(api, apiWithLogin, job)
 web/check.js         정리한 폴더 점검 탭
+web/gather.js        배우별 모아보기 탭
 web/undo.js          이름 변경 되돌리기 창(두 탭 공통)
 web/subtitles.js      자막 검사 화면(두 탭 공통), web/subtitlecat.js가 사이트를 읽음
 web/sheets.js        구글 시트 동기화 창(두 탭 공통), web/gsheet.js가 CSV를 보내고 web/sheets.gs가 시트에서 받음
@@ -23,6 +24,8 @@ web/people.js        배우 자료, 쓰리사이즈 기록, 번역 저장(actres
 web/sizes.js         쓰리사이즈 사이트 목록, 해석, 값 고르기
 web/agy.js, web/gemini.js, web/grok.js   제목 번역
 web/scan.js, rename.js, screenshots.js, history.js   폴더 읽기, 이름 변경, 이미지, 이력
+web/library.js       폴더 이름에서 배우를 읽어 위치 목록(data/library.json) 관리
+web/move.js          폴더 이동(드라이브가 다르면 복사, 비교, 원본 삭제)
 test/                Vitest
 ```
 

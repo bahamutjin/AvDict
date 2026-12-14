@@ -1,8 +1,8 @@
 import { createServer } from 'http';
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, watchFile } from 'fs';
 import { readFile } from 'fs/promises';
-import { basename, isAbsolute, join, relative } from 'path';
+import { basename, isAbsolute, join, relative, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { actualPath, hasImages, isGone, scanFolders, subtitleFiles } from './scan.js';
 import { coverImage, saveImages } from './screenshots.js';
@@ -10,9 +10,11 @@ import { findJavdbScreenshots } from './javdb.js';
 import { createSheetSync } from './gsheet.js';
 import { createSubtitleStore, searchUrl } from './subtitlecat.js';
 import { waitForLogin } from './login.js';
-import { addHistory, movedOutside, readHistory, replacePaths, savedImages, undoableRenames } from './history.js';
+import { addHistory, movedOutside, readHistory, replacePaths, savedImages, toRows, undoableRenames } from './history.js';
 import { fits, fullName, headOf, nameProblem, parsePhrases, peopleIn, skipReason, titleRoom } from './naming.js';
-import { movePath } from './paths.js';
+import { createLibrary } from './library.js';
+import { freeSpace, moveInto } from './move.js';
+import { movePath, rootOf, upperDrive } from './paths.js';
 import { renameFolder } from './rename.js';
 import { checkWritable, replaceFile } from './save.js';
 import { createActresses } from './actresses.js';
@@ -43,11 +45,15 @@ const UNCENSORED = join(DATA, 'uncensored.json');
 const store = createPeople(DATA);
 const actresses = createActresses(join(DATA, 'actress_names.json'), store);
 const subtitleStore = createSubtitleStore(join(DATA, 'subtitles.json'));
+const library = createLibrary(join(DATA, 'library.json'), {
+    getPeople: store.people, knownActress: actresses.knownActress,
+    titles: () => new Map((existsSync(WORKS) ? toRows(readFileSync(WORKS, 'utf-8')) : []).map(row => [row.품번, { title: row['한국어 제목'], date: row.발매일 }])),
+});
 const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS, '배우 정보': join(DATA, 'actress_sizes.csv') });
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
 const CENSORED_WORDS = new URL('./censored_words.txt', import.meta.url);
-const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
+const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/gather.js': new URL('./gather.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
 
 function run(file, args) {
     return new Promise((resolve) => {
@@ -316,7 +322,12 @@ async function moveFolder(before, name, work, describeAt, backup) {
         await record([{ ...describeAt(before), 작업: work, 결과: '실패', 메모: err.message }]);
         throw err;
     }
-    // 이름이 바뀐 폴더와 그 하위 폴더의 경로를 맞춘다.
+    followPath(before, after);
+    await record([{ ...describeAt(after), 작업: work, 결과: '완료', 메모: `이전 경로: ${before.normalize('NFC')}` }]);
+}
+
+// 이름이 바뀌거나 옮긴 폴더와 그 하위 폴더의 경로를 모든 탭의 목록에 맞춘다.
+function followPath(before, after) {
     for (const scan of [lastScan, checkScan]) {
         scan.root = movePath(scan.root, before, after);
         for (const i of scan.items) {
@@ -324,7 +335,46 @@ async function moveFolder(before, name, work, describeAt, backup) {
             i.folder = (relative(scan.root, i.path) || basename(i.path)).normalize('NFC');
         }
     }
-    await record([{ ...describeAt(after), 작업: work, 결과: '완료', 메모: `이전 경로: ${before.normalize('NFC')}` }]);
+    library.follow(before, after);
+}
+
+// 시스템 드라이브를 뺀 모든 드라이브
+const otherDrives = () => [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => `${letter}:\\`)
+    .filter(drive => drive !== rootOf(process.env.SystemRoot || 'C:\\Windows') && existsSync(drive));
+
+// '배우별 모아보기' 탭. drives: 모든 드라이브를 읽는다, paths: 이 위치를 읽는다, remove: 목록에서 뺀다. 없으면 저장한 목록을 준다.
+async function showLibrary({ drives, paths = drives ? otherDrives() : [], remove }) {
+    if (remove) library.remove(remove);
+    if (paths.length) await readFolders(paths.every(isAbsolute) && paths[0], () => library.read(paths));
+    return library.list();
+}
+
+// 폴더를 배우 폴더(to)로 옮긴다. 옮길 폴더는 마지막으로 보낸 목록에서만 고른다.
+async function gatherItem({ id, index, to }) {
+    const item = library.itemOf(id, index);
+    if (typeof to !== 'string' || !isAbsolute(to)) throw new Error('모을 폴더의 전체 경로가 필요합니다.');
+    await checkWritable(HISTORY);   // 이력을 남기지 못하면 어디서 옮겼는지 알 수 없으므로 옮기지 않는다.
+    const before = item.path;
+    const entry = { 품번: item.code, 작업: '폴더 이동' };
+    onProgress(0, 0);
+    try {
+        // 이력과 화면의 경로는 NFC이므로 실제 이름이 NFD인 폴더를 찾는다.
+        const { path, left } = await moveInto(before, await actualPath(resolve(to)) || upperDrive(resolve(to)), onProgress);
+        followPath(before, path);
+        await record([{ ...entry, 폴더: path.normalize('NFC'), 결과: '완료', 메모: [`이전 경로: ${before.normalize('NFC')}`, left].filter(Boolean).join('\n') }]);
+        return { path: path.normalize('NFC'), left };
+    } catch (err) {
+        await record([{ ...entry, 폴더: before.normalize('NFC'), 결과: '실패', 메모: err.message }]);
+        throw err;
+    }
+}
+
+// 탐색기로 폴더를 연다. 이름에 쉼표가 있어도 되도록 따옴표로 감싼다(폴더명에는 따옴표를 쓸 수 없다).
+async function openFolder({ id, index }) {
+    const path = await actualPath(library.itemOf(id, index).path);
+    if (!path) throw new Error('폴더를 찾을 수 없습니다. 다시 읽어 주세요.');
+    spawn('explorer.exe', [`"${path}"`], { windowsVerbatimArguments: true, detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    return {};
 }
 
 // 이력에서 되돌릴 수 있는 이름 변경을 찾는다. 지금 그 경로에 없는 폴더는 개수만 센다.
@@ -483,6 +533,10 @@ const API = {
     '/api/choose': (body, signal) => chooseFolder(body.path, signal),
     '/api/scan': (body) => scan(body.path),
     '/api/check': (body) => check(body.path),
+    '/api/library': (body) => showLibrary(body),
+    '/api/gather': (body) => gatherItem(body),
+    '/api/open': (body) => openFolder(body),
+    '/api/space': async ({ path }) => ({ free: await freeSpace(rootOf(path) || path) }),
     '/api/lookup': (body) => lookupAndRecord(body),
     '/api/images': (body) => images(body),
     '/api/progress': () => progress,

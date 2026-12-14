@@ -54,9 +54,9 @@ export async function addHistory(file, entries) {
     await retry(file, () => appendFile(file, `${prefix}${lines.join('\r\n')}\r\n`));
 }
 
-// 폴더명을 바꾸거나 되돌린 기록이면 이전 경로
+// 폴더명을 바꾸거나 되돌리거나 폴더를 옮긴 기록이면 이전 경로
 export function renamedFrom(row) {
-    if (!['폴더명 변경', '폴더명 되돌리기'].includes(row.작업) || row.결과 !== '완료') return undefined;
+    if (!['폴더명 변경', '폴더명 되돌리기', '폴더 이동'].includes(row.작업) || row.결과 !== '완료') return undefined;
     const before = row.메모.match(/^이전 경로: ([^\r\n]*)/)?.[1];
     return before && upperDrive(before);
 }
@@ -77,7 +77,7 @@ export function undoableRenames(rows) {
     const renames = [];
     for (const [id, row] of rows.entries()) {
         const before = renamedFrom(row);
-        if (!before || nameOf(before) === nameOf(row.폴더)) continue;   // 덮어쓴 이력에서는 앞뒤 이름이 같을 수 있다.
+        if (!before || (row.작업 !== '폴더 이동' && nameOf(before) === nameOf(row.폴더))) continue;   // 덮어쓴 이력에서는 앞뒤 이름이 같을 수 있다.
         const undone = row.작업 === '폴더명 되돌리기' ? renames.findLastIndex(({ path }) => path === before) : -1;
         if (undone >= 0) renames.splice(undone, 1);
         for (const item of renames) item.path = movePath(item.path, before, row.폴더);
