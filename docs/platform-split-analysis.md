@@ -261,4 +261,4 @@ M2에서 꼭 확인할 것:
 |---|---|---|
 | `web/paths.js` `rootOf` | **고침**: `/Volumes/이름/`도 루트로 본다. 모아보기(`web/gather.js`)도 맥 경로를 `/`로 잇는다(`separatorOf`). 고치기 전에는 | `/Volumes/…` 경로에 `''`를 준다. `web/scan.js` `isGone`이 늘 `false`여서 앱 밖에서 옮긴 폴더를 `history.csv`에 고쳐 쓰지 않는다. 배우별 모아보기(`web/gather.js`)는 드라이브별로 묶지 못하고, 옮길 때 같은 디스크도 다른 드라이브로 센다 |
 | `web/platform.js` `otherDrives` | **고침**: 맥은 시동 디스크를 뺀 `/Volumes/*`를 준다. 고치기 전에는 `A:\`~`Z:\`만 찾아서 | 배우별 모아보기의 **모든 드라이브**가 맥에서 아무것도 찾지 못한다 |
-| `web/agy.js` `agyCli` | `AppData/Local/agy/bin/agy.exe` 고정. 맥에서 agy가 설치된 위치(`which agy`)를 확인한 뒤 고친다 | 맥에서 agy를 찾지 못해 agy 번역, 제목 줄이기, 한국어 배우명이 안 된다 |
+| `web/agy.js` `agyCli` | **고침**(2026-12-16): 윈도우 `AppData/Local/agy/bin/agy.exe`, 맥 `~/.local/bin/agy` 순서로 찾는다. 맥에서 같은 옵션으로 번역되는 것을 확인함. 고치기 전에는 | 맥에서 agy를 찾지 못해 agy 번역, 제목 줄이기, 한국어 배우명이 안 된다 |

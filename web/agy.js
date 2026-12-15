@@ -12,10 +12,10 @@ const CLI_ARGS = [
     '--settings', JSON.stringify({ permissions: { deny: ['mcp(*)', 'command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)'] } }),
 ];
 
-// 공식 Antigravity CLI의 실행 파일. 없으면 빈 문자열.
+// 공식 Antigravity CLI의 실행 파일(윈도우, 맥 순서). 없으면 빈 문자열.
 export function agyCli(home = homedir()) {
-    const cli = join(home, 'AppData/Local/agy/bin/agy.exe');
-    return existsSync(cli) ? cli : '';
+    const cli = ['AppData/Local/agy/bin/agy.exe', '.local/bin/agy'].map((path) => join(home, path)).find(existsSync);
+    return cli ?? '';
 }
 
 function run(cli, args, timeout) {

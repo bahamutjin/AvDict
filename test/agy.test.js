@@ -22,6 +22,9 @@ describe('agy', () => {
         const home = mkdtempSync(join(tmpdir(), 'avdict-agy-'));
         const cli = join(home, 'AppData/Local/agy/bin/agy.exe');
         expect(agyCli(home)).toBe('');
+        mkdirSync(join(home, '.local/bin'), { recursive: true });
+        writeFileSync(join(home, '.local/bin/agy'), '');
+        expect(agyCli(home)).toBe(join(home, '.local/bin/agy'));
         mkdirSync(join(home, 'AppData/Local/agy/bin'), { recursive: true });
         writeFileSync(cli, '');
         const reply = (values) => Object.assign(fake, { signedIn: true, stdout: '', stderr: '', failed: false, calls: [] }, values);
