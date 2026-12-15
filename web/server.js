@@ -28,7 +28,7 @@ import { isCensored, parseWords, toTranslate, translateInOrder } from './uncenso
 import { watchVersion } from './version.js';
 import { updateWorks, worksIn } from './works.js';
 import { createBridge } from './bridge.js';
-import { chooseFolder, prepareChooser, showFolder } from './platform.js';
+import { actressCsv, chooseFolder, prepareChooser, showFolder } from './platform.js';
 import { WAIT_LIMIT } from '../lib/chrome.js';
 
 const PORT = Number(process.env.PORT) || 4310;
@@ -43,15 +43,25 @@ const HISTORY = join(DATA, 'history.csv');
 const WORKS = join(DATA, 'works.csv');
 const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
 const UNCENSORED = join(DATA, 'uncensored.json');
-const store = createPeople(DATA);
+const ACTRESS_CSV = actressCsv(ENV_FILE, DATA);
+const store = createPeople(DATA, { csv: ACTRESS_CSV });
 const actresses = createActresses(join(DATA, 'actress_names.json'), store);
 const subtitleStore = createSubtitleStore(join(DATA, 'subtitles.json'));
 const library = createLibrary(join(DATA, 'library.json'), {
     getPeople: store.people, knownActress: actresses.knownActress,
     titles: () => new Map((existsSync(WORKS) ? toRows(readFileSync(WORKS, 'utf-8')) : []).map(row => [row.품번, { title: row['한국어 제목'], date: row.발매일 }])),
 });
-const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS, '배우 정보': join(DATA, 'actress_sizes.csv') },
-    { '배우 정보': (rows) => store.mergeSheet(rows) });
+// 배우 정보는 시트와 양방향으로 맞추고 폴더를 고를 때도 따로 받으므로, 한 방향으로 보내는 시트와 나눠 둔다.
+const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS });
+const actorSheet = createSheetSync(ENV_FILE, { '배우 정보': ACTRESS_CSV }, {
+    '배우 정보': {
+        write(rows) {
+            const header = Object.keys(rows[0] ?? {});
+            store.writeSheet([header, ...rows.map(row => header.map(name => row[name]))]);
+        },
+    },
+});
+const PULL_LIMIT = 15000;   // 폴더를 고를 때 배우 정보를 기다리는 시간
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
 const CENSORED_WORDS = new URL('./censored_words.txt', import.meta.url);
@@ -161,10 +171,27 @@ async function refreshWorks() {
     }
 }
 
+// 구글 시트의 배우 정보를 받는다. 제한 시간 안에 끝나지 않거나 실패하면 기다리지 않고, 화면에 보여줄 문구를 돌려준다.
+// 시간이 지나도 받기는 뒤에서 계속되며, 시트를 연결하지 않았으면 바로 끝난다. 받는 중에 다시 부르면 그 받기를 함께 기다린다.
+let pulling = null;
+async function pullActresses(limit = PULL_LIMIT) {
+    if (!actorSheet.report().ready) return '';
+    pulling ??= actorSheet.sync().finally(() => { pulling = null; });
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, limit); });
+    const result = await Promise.race([pulling, late]);
+    clearTimeout(timer);
+    if (!result) return ` 구글 시트의 배우 정보를 ${limit / 1000}초 안에 받지 못해 이 PC의 배우 자료로 읽었습니다. 받기는 뒤에서 계속합니다.`;
+    return result.error ? ` 구글 시트의 배우 정보를 받지 못해 이 PC의 배우 자료로 읽었습니다(${result.error}).` : '';
+}
+
+// 폴더를 읽는다. 세 탭(조회, 정리한 폴더 점검, 배우별 모아보기)이 함께 쓰며, 읽기 전에 구글 시트의 배우 정보를 받는다.
+// 돌려주는 값에 sheetNote(받지 못했을 때 화면에 보여줄 문구)를 붙인다.
 async function readFolders(path, read) {
     if (!path || !isAbsolute(path)) throw new Error('폴더의 전체 경로를 입력하세요.');
+    const sheetNote = await pullActresses();
     try {
-        return await read();
+        return { ...await read(), sheetNote };
     } catch (err) {
         const reasons = {
             ENOENT: '폴더를 찾을 수 없습니다.',
@@ -347,8 +374,8 @@ const otherDrives = () => [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => `${let
 // '배우별 모아보기' 탭. drives: 모든 드라이브를 읽는다, paths: 이 위치를 읽는다, remove: 목록에서 뺀다. 없으면 저장한 목록을 준다.
 async function showLibrary({ drives, paths = drives ? otherDrives() : [], remove }) {
     if (remove) library.remove(remove);
-    if (paths.length) await readFolders(paths.every(isAbsolute) && paths[0], () => library.read(paths));
-    return library.list();
+    const { sheetNote = '' } = paths.length ? await readFolders(paths.every(isAbsolute) && paths[0], () => library.read(paths)) : {};
+    return { ...library.list(), sheetNote };
 }
 
 // 폴더를 배우 폴더(to)로 옮긴다. 옮길 폴더는 마지막으로 보낸 목록에서만 고른다.
@@ -580,11 +607,23 @@ const API = {
     '/api/size': (body) => chooseSize(body),
     '/api/people': () => actresses.list(),
     '/api/link': ({ ja, main }) => linkNames(ja, main),
-    '/api/sheets': () => sheets.report(),
-    '/api/sheets-sync': () => sheets.sync(true),
+    '/api/sheets': () => sheetsReport(sheets.report(), actorSheet.report()),
+    '/api/sheets-sync': async () => sheetsReport(...await Promise.all([sheets.sync(true), actorSheet.sync(true)])),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
     '/api/login': (body) => waitForLogin(body.site, bridge.login),
 };
+
+// 두 동기화(한 방향 시트, 배우 정보)의 상태를 하나로 합친다. 시각은 둘 다 끝났을 때 이른 쪽을 쓴다.
+function sheetsReport(oneWay, actors) {
+    return {
+        ready: oneWay.ready && actors.ready,
+        rows: { ...oneWay.rows, ...actors.rows },
+        time: oneWay.time && actors.time ? [oneWay.time, actors.time].sort()[0] : '',
+        error: [...new Set([oneWay.error, actors.error].filter(Boolean))].join(' '),
+        sheet: oneWay.sheet || actors.sheet,
+        conflicts: actors.conflicts,
+    };
+}
 
 // Chrome 확장 프로그램이 부르는 주소. 페이지 HTML을 받으므로 크기 제한이 다르다.
 const FROM_EXTENSION = {
@@ -655,6 +694,7 @@ server.listen(PORT, '127.0.0.1', () => {
     console.log(`AvDict 페이지: http://localhost:${PORT}`);
     prepareChooser();
     refreshWorks();
-    for (const file of [HISTORY, ...['translation_cache.json', 'actress_sizes.csv'].map(name => join(DATA, name))]) watchFile(file, { interval: 5000 }, refreshWorks);
+    for (const file of [HISTORY, join(DATA, 'translation_cache.json'), ACTRESS_CSV]) watchFile(file, { interval: 5000 }, refreshWorks);
     sheets.start();
+    actorSheet.start();
 });

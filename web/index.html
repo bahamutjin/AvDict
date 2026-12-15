@@ -86,6 +86,9 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #sheets a{color:var(--main)}
 #sheets details{margin:0 0 16px}
 #sheets li{margin:8px 0}
+#sheetsConflicts>div{max-height:240px;overflow:auto;margin:0 0 16px}
+#sheetsConflicts table{width:100%;border-collapse:collapse}
+#sheetsConflicts th,#sheetsConflicts td{padding:4px 8px;border-bottom:1px solid var(--line);text-align:left;word-break:break-all}
 #undo{width:min(860px,92vw);padding:24px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px}
 #undo::backdrop{background:rgb(0 0 0/.45)}
 #undo h2{font-size:20px;margin:0 0 4px}
@@ -233,7 +236,11 @@ li{overflow-wrap:anywhere}
 <dialog id="sheets" aria-labelledby="sheetsTitle">
   <h2 id="sheetsTitle">구글 시트 동기화</h2>
   <p id="sheetsMessage" role="status"></p>
-  <p>작업 이력, 작품 목록, 배우 정보 CSV가 바뀌면 약 1분 뒤 바뀐 줄만 구글 시트에 옮깁니다. 첫 열(일시, 품번, 일본어명)이 같은 줄을 한 묶음으로 보고, CSV에서 바뀐 묶음의 줄만 고치거나 추가합니다. 시트에만 있는 줄과 열은 그대로 두며, 바뀐 묶음 안에서 시트에서 고친 값은 CSV 값으로 바뀝니다. 배우 정보는 보내기 전에 시트 내용을 먼저 CSV에 합칩니다(CSV에 없는 배우와 열은 추가, CSV의 빈 칸만 채움, 값이 다르면 CSV를 따름). 스크립트가 바뀌었다고 나오면 아래 2~4번을 다시 하고 <b>배포 관리</b>에서 새 버전으로 배포합니다.</p>
+  <p>작업 이력, 작품 목록 CSV가 바뀌면 약 1분 뒤 바뀐 줄만 구글 시트에 옮깁니다. 첫 열(일시, 품번)이 같은 줄을 한 묶음으로 보고, CSV에서 바뀐 묶음의 줄만 고치거나 추가합니다. 시트에만 있는 줄과 열은 그대로 두며, 바뀐 묶음 안에서 시트에서 고친 값은 CSV 값으로 바뀝니다. 배우 정보는 양방향입니다. 시트와 CSV를 마지막으로 맞춘 내용과 비교해, 다른 PC나 시트에서 고친 칸과 새 배우, 새 열은 CSV로 받고 이 PC에서 고친 칸은 시트에 씁니다. 같은 칸을 양쪽에서 고쳤으면 CSV 값을 쓰며, 어느 쪽에서도 줄을 지우지 않습니다. 서버를 켤 때, 폴더를 고를 때(15초까지 기다림), CSV가 바뀐 뒤 1분, <b>지금 동기화</b>를 누를 때 맞춥니다. 스크립트가 바뀌었다고 나오면 아래 2~4번을 다시 하고 <b>배포 관리</b>에서 새 버전으로 배포합니다.</p>
+  <div id="sheetsConflicts" hidden>
+    <p id="sheetsConflictsNote"></p>
+    <div><table><thead><tr><th>일본어명</th><th>열</th><th>CSV 값</th><th>시트 값</th></tr></thead><tbody id="sheetsConflictRows"></tbody></table></div>
+  </div>
   <details id="sheetsSetup">
     <summary>연결 방법</summary>
     <ol>
@@ -713,7 +720,7 @@ async function scan(path) {
         $('skippedBox').firstElementChild.textContent = `품번이 없어서 제외한 폴더 ${result.skipped.length}개`;
         $('result').hidden = false;
         const denied = result.unreadable.length ? ` 읽지 못한 폴더 ${result.unreadable.length}개.` : '';
-        say((items.length ? `품번 폴더 ${items.length}개를 찾았습니다.` : '선택한 폴더와 하위 폴더에 품번이 없습니다.') + denied + result.historyNote);
+        say((items.length ? `품번 폴더 ${items.length}개를 찾았습니다.` : '선택한 폴더와 하위 폴더에 품번이 없습니다.') + denied + result.historyNote + result.sheetNote);
         if (result.historyNote) loadHistory();
     } catch (err) {
         say(err.message, true);

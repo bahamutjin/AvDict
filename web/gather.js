@@ -250,7 +250,7 @@ export function createGather({ api, say, job, watchProgress, pickFolder }) {
         say('폴더 이름에서 작품과 배우를 읽는 중입니다.');
         await load(request);
         const merged = data.items.filter(({ isOld }) => isOld).length;
-        say(`작품 ${data.items.length - merged}개에서 배우 ${new Set(data.items.flatMap(({ cast }) => cast)).size}명을 찾았습니다.${merged ? ` 품번이 같은 폴더 ${merged}개는 최신 폴더에 합쳐 표시합니다.` : ''} 배우 이름을 누르면 작품이 있는 위치를 보여 줍니다.`);
+        say(`작품 ${data.items.length - merged}개에서 배우 ${new Set(data.items.flatMap(({ cast }) => cast)).size}명을 찾았습니다.${merged ? ` 품번이 같은 폴더 ${merged}개는 최신 폴더에 합쳐 표시합니다.` : ''} 배우 이름을 누르면 작품이 있는 위치를 보여 줍니다.${data.sheetNote}`);
     });
 
     $('gatherAll').onclick = () => read({ drives: true });

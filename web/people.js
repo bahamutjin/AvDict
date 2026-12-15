@@ -187,37 +187,6 @@ export function createPeople(dir, { csv = join(dir, 'actress_sizes.csv') } = {})
         writeJson(TRANSLATIONS, { ...readJson(TRANSLATIONS), [title]: ko });
     }
 
-    // 구글 시트 '배우 정보'의 줄(rows: [[제목...], [값...]])을 합친다. 값이 다르면 CSV를 따른다.
-    // CSV에 없는 배우의 줄은 모두 추가하고, 있는 배우는 같은 이름 안에서 순서대로 짝지어 CSV의 빈 칸만 채운다
-    // (시트에만 있는 열 포함). CSV보다 많은 시트의 줄은 추가하지 않는다. { added, filled }
-    function mergeSheet([header = [], ...values]) {
-        const rows = readRows();
-        const groups = new Map();
-        for (const row of rows) groups.set(row.ja, [...(groups.get(row.ja) ?? []), row]);
-        const seen = new Map();
-        let added = 0;
-        let filled = 0;
-        for (const value of values) {
-            const sheet = Object.fromEntries(header.map((name, i) => [name, value[i] ?? '']));
-            if (!sheet.ja) continue;
-            const n = (seen.get(sheet.ja) ?? -1) + 1;
-            seen.set(sheet.ja, n);
-            if (!groups.has(sheet.ja)) {
-                rows.push(sheet);
-                added++;
-            } else if (n < groups.get(sheet.ja).length) {
-                const row = groups.get(sheet.ja)[n];
-                for (const [name, text] of Object.entries(sheet)) {
-                    if (!name || !text || trim(row[name])) continue;
-                    row[name] = text;
-                    filled++;
-                }
-            }
-        }
-        if (added || filled) writeRows(rows);
-        return { added, filled };
-    }
-
     // 구글 시트와 합친 배우 정보(rows: [[제목...], [값...]])로 CSV 전체를 바꾼다. 일본어명이 없는 줄만 뺀다.
     // 모르는 열도 그대로 쓰고, 그날 처음 고칠 때 이전 파일을 backup에 남긴다.
     function writeSheet([header = [], ...values]) {
@@ -225,5 +194,5 @@ export function createPeople(dir, { csv = join(dir, 'actress_sizes.csv') } = {})
             .filter(row => trim(row.ja)));
     }
 
-    return { people, codes, add, link, update, mergeSheet, writeSheet, translated, saveTranslation, canFindSizes: true, sizeResults, findSizes, chooseSize };
+    return { people, codes, add, link, update, writeSheet, translated, saveTranslation, canFindSizes: true, sizeResults, findSizes, chooseSize };
 }

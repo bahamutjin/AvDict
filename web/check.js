@@ -141,7 +141,7 @@ export function createCheck({ api, apiWithLogin, say, job, watchProgress, subtit
             const count = (test) => items.filter(test).length;
             say(`정리한 폴더 ${items.length}개: 배우명 없음 ${count(FILTERS.actress)}, 쓰리사이즈 없음 ${count(FILTERS.sizes)}, 사진 없음 ${count(FILTERS.images)}, 대표 이름 아님 ${count(FILTERS.alias)}, 검열된 제목 ${count(FILTERS.censored)}.`
                 + (result.others ? ` 아직 정리하지 않은 폴더 ${result.others}개는 제외했습니다.` : '')
-                + (result.unreadable.length ? ` 읽지 못한 폴더 ${result.unreadable.length}개.` : '') + result.historyNote);
+                + (result.unreadable.length ? ` 읽지 못한 폴더 ${result.unreadable.length}개.` : '') + result.historyNote + result.sheetNote);
         });
         applyFilter();
     }

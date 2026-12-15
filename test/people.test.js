@@ -118,17 +118,6 @@ describe('people', () => {
         error.mockRestore();
     });
 
-    it('구글 시트의 배우 정보를 합친다: 빈 칸만 채우고, 없는 배우와 열은 추가하고, 다른 값은 CSV를 따른다', () => {
-        write('ja,ko,sizes,used,source,original,updated,main\r\n新名,새 이름,B80-W55-H80,true,x,x,,\r\n新名,새 이름,,false,y,y,,\r\n');
-        expect(store.mergeSheet([['ja', 'ko', 'sizes', '생년월일'], ['新名', '다른 이름', 'B90-W60-H90', '2000-01-01'],
-            ['新名', '새 이름', 'B81-W55-H80', ''], ['新名', '셋째', 'B82', ''], ['他人', '타인', '', '1999-09-09']])).toEqual({ added: 1, filled: 2 });
-        expect(rows().map(({ ja, ko, sizes, 생년월일 }) => [ja, ko, sizes, 생년월일])).toEqual([
-            ['他人', '타인', '', '1999-09-09'], ['新名', '새 이름', 'B80-W55-H80', '2000-01-01'], ['新名', '새 이름', 'B81-W55-H80', ''],
-        ]);
-        expect(readFileSync(join(dir, 'actress_sizes.csv'), 'utf-8').split('\r\n')[0]).toBe('\uFEFFja,ko,sizes,used,source,original,updated,main,생년월일');
-        expect(store.mergeSheet([['ja', 'ko'], ['新名', '새 이름']])).toEqual({ added: 0, filled: 0 });
-    });
-
     it('사이즈를 찾으면 이름만 있던 줄에 채우고 줄과 모르는 열을 지우지 않는다', () => {
         const csv = 'ja,ko,sizes,used,source,original,updated,main,생년월일\r\n'
             + 'A,에이,B80-W55-H80,true,x,x,,,\r\nA,에이,,true,MIDE-192 제목,MIDE-192 제목,,,2000-01-01\r\nB,비,,true,y,y,,,1999-09-09\r\n';
