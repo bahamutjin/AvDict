@@ -195,11 +195,11 @@ li{overflow-wrap:anywhere}
 <dialog id="sheets" aria-labelledby="sheetsTitle">
   <h2 id="sheetsTitle">구글 시트 동기화</h2>
   <p id="sheetsMessage" role="status"></p>
-  <p>작업 이력, 작품 목록, 배우 정보 CSV가 바뀌면 약 1분 뒤 구글 시트에 자동으로 옮깁니다. CSV가 원본이라 시트에서 고친 내용은 다음 동기화 때 덮어씁니다.</p>
+  <p>작업 이력, 작품 목록, 배우 정보 CSV가 바뀌면 약 1분 뒤 바뀐 줄만 구글 시트에 옮깁니다. 첫 열(일시, 품번, 일본어명)이 같은 줄을 한 묶음으로 보고, CSV에서 바뀐 묶음의 줄만 고치거나 추가합니다. 시트에만 있는 줄과 열은 그대로 두며, 바뀐 묶음 안에서 시트에서 고친 값은 CSV 값으로 바뀝니다. 스크립트가 바뀌었다고 나오면 아래 2~4번을 다시 하고 <b>배포 관리</b>에서 새 버전으로 배포합니다.</p>
   <details id="sheetsSetup">
     <summary>연결 방법</summary>
     <ol>
-      <li>동기화할 구글 시트(쓰던 시트나 <a href="https://sheets.new" target="_blank" rel="noreferrer">새 시트</a>)에서 <b>확장 프로그램 → Apps Script</b>를 엽니다. 쓰던 시트면 <code>작업 이력</code>, <code>작품 목록</code>, <code>배우 정보</code> 탭의 내용을 덮어씁니다.</li>
+      <li>동기화할 구글 시트(쓰던 시트나 <a href="https://sheets.new" target="_blank" rel="noreferrer">새 시트</a>)에서 <b>확장 프로그램 → Apps Script</b>를 엽니다. 쓰던 시트면 <code>작업 이력</code>, <code>작품 목록</code>, <code>배우 정보</code> 탭에 CSV의 줄을 합칩니다.</li>
       <li>원래 있던 코드를 지우고 스크립트를 붙여 넣은 뒤 저장합니다. <button type="button" id="sheetsCopy">스크립트 복사</button></li>
       <li><b>배포 → 새 배포 → 유형: 웹 앱</b>에서 실행 사용자는 <b>나</b>, 액세스 권한은 <b>모든 사용자</b>로 배포하고 권한을 승인합니다.</li>
       <li>AvDict 폴더의 <code>.env</code> 맨 아래에 새 줄을 만들어 받은 웹 앱 URL을 아래처럼 넣고 저장합니다. <code>XAI_API_KEY=</code> 같은 다른 줄 뒤에 붙이면 연결되지 않습니다.<br><code>SHEETS_URL=https://script.google.com/macros/s/…/exec</code><br>저장한 뒤 이 창을 닫았다가 다시 열면 <b>지금 동기화</b>를 누를 수 있습니다. 이 주소를 아는 사람은 시트 내용을 바꿀 수 있으니 공유하지 마세요.</li>

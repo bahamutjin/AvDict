@@ -1,15 +1,24 @@
 import { createHash } from 'crypto';
-import { existsSync, readFileSync, watchFile } from 'fs';
+import { existsSync, readFileSync, watchFile, writeFileSync } from 'fs';
+import { dirname, join } from 'path';
 import { parseEnv } from 'util';
 import { parseCsv } from './history.js';
 
 const DELAY = 60 * 1000;         // 바뀐 뒤 보내기까지. 작업 중에 줄마다 보내지 않게 모은다.
 const RETRY = 5 * 60 * 1000;
+const SCRIPT_VERSION = 2;        // web/sheets.gs의 VERSION과 같아야 한다.
 
-// CSV 파일을 구글 시트에 그대로 옮긴다(CSV → 시트 한 방향). 시트에는 web/sheets.gs가 붙어 있어야 한다.
+// CSV에서 바뀐 줄만 구글 시트에 옮긴다(CSV → 시트 한 방향). 시트에는 web/sheets.gs가 붙어 있어야 한다.
+// 첫 열 값이 같은 줄을 한 묶음으로 보고, 지난번에 보낸 뒤 바뀐 묶음만 보낸다. 시트는 그 묶음의 줄만
+// 고치거나 추가하며, CSV에 없는 줄과 열(다른 곳에서 시트에 넣은 것)은 그대로 둔다.
 // files: { 시트 이름: CSV 경로 }. 주소는 envFile의 SHEETS_URL이며, 없으면 아무것도 보내지 않는다.
 export function createSheetSync(envFile, files) {
-    const sent = {};   // { 시트 이름: 마지막으로 보낸 내용의 해시 }
+    // 마지막으로 보낸 묶음의 해시. 서버를 다시 켜도 바뀐 것만 보내도록 파일에 남긴다.
+    const stateFile = join(dirname(envFile), '.sheets-sent.json');
+    let state = { target: '', sheets: {} };
+    try {
+        state = JSON.parse(readFileSync(stateFile, 'utf-8'));
+    } catch { /* 처음이면 모두 보낸다 */ }
     const status = { rows: {}, time: '', error: '', sheet: '' };
     let timer;
     let running = Promise.resolve();   // 한 번에 하나씩 보낸다.
@@ -23,28 +32,39 @@ export function createSheetSync(envFile, files) {
         return value;
     }
 
-    async function send(target, name, rows) {
-        const res = await fetch(target, { method: 'POST', body: JSON.stringify({ name, rows }), signal: AbortSignal.timeout(90000) });
+    async function send(target, body) {
+        const res = await fetch(target, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(90000) });
         const result = await res.json().catch(() => {
             throw new Error(`구글 시트가 응답하지 않습니다(HTTP ${res.status}). 웹 앱 배포의 액세스 권한이 '모든 사용자'인지 확인하세요.`);
         });
+        if (result.version !== SCRIPT_VERSION) {
+            throw new Error('구글 시트의 Apps Script가 예전 버전입니다. 동기화 창에서 스크립트를 다시 복사해 붙여넣고, 배포 관리에서 새 버전으로 배포하세요.');
+        }
         if (!result.ok) throw new Error(`구글 시트 저장 실패: ${result.error}`);
         status.sheet = result.url;
     }
 
+    // again: 바뀌지 않은 묶음도 모두 보낸다.
     async function push(again) {
         const target = url();
         if (!target) throw new Error('.env에 SHEETS_URL이 없습니다.');
+        if (state.target !== target) state = { target, sheets: {} };
         for (const [name, file] of Object.entries(files)) {
             if (!existsSync(file)) continue;
-            const text = readFileSync(file, 'utf-8').replace(/^﻿/, '');
-            const hash = createHash('sha256').update(target + text).digest('hex');
-            if (!again && sent[name] === hash) continue;
-            const rows = parseCsv(text);
+            const rows = parseCsv(readFileSync(file, 'utf-8').replace(/^﻿/, ''));
             if (!rows.length) continue;   // 빈 파일로 시트를 지우지 않는다.
-            await send(target, name, rows.map(row => rows[0].map((_, i) => row[i] ?? '')));
-            sent[name] = hash;
-            status.rows[name] = rows.length - 1;
+            const [header, ...body] = rows.map(row => rows[0].map((_, i) => row[i] ?? ''));
+            const groups = {};
+            for (const row of body) (groups[row[0]] ??= []).push(row);
+            const hashes = Object.fromEntries(Object.entries(groups).map(([key, group]) =>
+                [key, createHash('sha256').update(JSON.stringify([header, group])).digest('hex')]));
+            const old = state.sheets[name] ?? {};
+            const changed = Object.keys(groups).filter(key => again || old[key] !== hashes[key]);
+            if (changed.length) await send(target, { name, header, groups: Object.fromEntries(changed.map(key => [key, groups[key]])) });
+            // CSV에서 사라진 묶음은 시트에서 지우지 않으므로 기억에서도 뺀다.
+            state.sheets[name] = hashes;
+            writeFileSync(stateFile, JSON.stringify(state));
+            status.rows[name] = body.length;
         }
     }
 
