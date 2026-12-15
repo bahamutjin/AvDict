@@ -3,7 +3,7 @@
 `배우 정보` 시트를 두 PC(맥, 윈도우)와 뮤즈가 함께 고치도록, 시트와 배우 CSV를 양방향으로 맞춥니다.
 작업 이력과 작품 목록은 지금처럼(`VERSION = 3`, 바뀐 묶음만 보내기) AvDict → 시트 한 방향입니다.
 
-맥에서 할 일은 `docs/sheets-two-way-mac.md`에 따로 있습니다.
+> **2026-12-16 바뀜**: 맥도 Node 코드로 바꾸기로 해서, 이 작업은 두 브랜치와 cherry-pick이 아니라 공통 브랜치 `main`에서 한 번만 합니다. 순서는 `docs/platform-split-analysis.md` 8장의 6단계입니다. 맥의 folder-renamer가 할 일은 `docs/sheets-two-way-mac.md`에 있습니다.
 
 ## 전제
 
@@ -24,11 +24,11 @@
 - 저장할 때 이름만 있는 줄을 지우는 규칙을 없앤다. 묶기를 풀 때 지우던 이름만 있는 줄도 남긴다.
 - 모르는 열(시트에서 온 열)을 버리지 않는다.
 
-| 고칠 곳 | 윈도우(`windows`) | 맥(`local-web` + folder-renamer) |
+| 고칠 곳 | AvDict(`main`, 두 PC 공통) | 맥의 folder-renamer(같은 CSV를 씀) |
 |---|---|---|
-| 저장 규칙 | `web/people.js` `writeRows` | folder-renamer `common.py` `write_csv_rows` |
-| 사이즈 추가 | `web/people.js` `update` | folder-renamer `rename_preview.py` `append_size_to_cache`, `cache_actress_sizes.py` |
-| 묶기 풀기 | `web/people.js` `link` | `web/link_actress.py` |
+| 저장 규칙 | `web/people.js` `writeRows` | `common.py` `write_csv_rows` |
+| 사이즈 추가 | `web/people.js` `update` | `rename_preview.py` `append_size_to_cache`, `cache_actress_sizes.py` |
+| 묶기 풀기 | `web/people.js` `link` | (folder-renamer에는 없음) |
 
 두 쪽은 같은 입력에 같은 결과를 내야 한다(`.claude/COMMON_MISTAKES.md` 1번).
 
@@ -64,12 +64,8 @@
 
 ### CSV 쓰기
 
-합친 결과를 쓰는 부분만 PC마다 다르다. `createSheetSync`의 배우 정보 설정에 쓰기 함수를 넘긴다.
-
-| PC | 쓰기 |
-|---|---|
-| 윈도우 | `people.js`가 `backup/`에 하루 하나 남기고 저장한다. 읽기부터 쓰기까지 기다리지 않고 한 번에 한다. |
-| 맥 | Python 스크립트가 folder-renamer의 `common.file_lock`으로 잠그고 저장한다. 비교에 쓴 CSV의 해시와 지금 CSV의 해시가 다르면(그사이 folder-renamer가 고침) 쓰지 않고 다음 동기화에서 다시 한다. |
+`createSheetSync`의 배우 정보 설정에 쓰기 함수를 넘긴다. 두 PC 모두 `people.js`가 `backup/`에 하루 하나 남기고 저장한다. 읽기부터 쓰기까지 기다리지 않고 한 번에 한다.
+맥은 배우 CSV 위치가 folder-renamer의 `actress_sizes.csv`다(`docs/platform-split-analysis.md` 8장).
 
 ## 3. Apps Script (`web/sheets.gs`)
 
@@ -101,7 +97,8 @@
 
 ## 6. 순서
 
-1. 윈도우: `windows` 브랜치에서 2~5와 윈도우 쪽 1을 만들어 커밋·푸시한다. 공통 코드(`web/gsheet.js`, `web/sheets.gs`, `test/gsheet.test.js`)는 따로 한 커밋으로 둔다.
-2. 맥: `docs/sheets-two-way-mac.md`대로 공통 커밋을 `local-web`에 가져오고 맥 쪽 1과 쓰기 함수를 만든다.
-3. 두 PC를 모두 업데이트한 뒤 Apps Script를 한 번 재배포한다(`docs/sheets-redeploy.md`).
-4. 배우 자료가 더 최신인 PC부터 첫 동기화를 하고, 동기화 창의 "값이 다른 칸" 목록을 확인한다.
+1. `main`이 생기고 두 PC가 `main`으로 옮긴 뒤 시작한다(`docs/platform-split-analysis.md` 8장 1~5단계).
+2. `main`에서 1~5를 만들어 커밋·푸시한다.
+3. 맥: folder-renamer를 `docs/sheets-two-way-mac.md`대로 고친다.
+4. 두 PC가 `main`을 받은 뒤 Apps Script를 한 번 재배포한다(`docs/sheets-redeploy.md`).
+5. 배우 자료가 더 최신인 PC부터 첫 동기화를 하고, 동기화 창의 "값이 다른 칸" 목록을 확인한다.
