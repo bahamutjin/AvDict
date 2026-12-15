@@ -41,7 +41,9 @@ export function createPeople(dir) {
             .sort((a, b) => (a.ja < b.ja ? -1 : a.ja > b.ja ? 1 : 0))
             .map(row => ({ ...row, main: mains.get(row.ja) || '' }));
         backup();
-        replaceFile(CSV, toCsv(FIELDS, kept));
+        // 구글 시트에서 가져온 열(생년월일 등)도 버리지 않고 뒤에 이어 쓴다.
+        const extra = [...new Set(kept.flatMap(Object.keys))].filter(name => name && !FIELDS.includes(name));
+        replaceFile(CSV, toCsv([...FIELDS, ...extra], kept.map(row => ({ ...Object.fromEntries(extra.map(name => [name, ''])), ...row }))));
     }
 
     // { 일본어명: { ko, sizes } }. 사이즈가 여러 개인 배우는 used=true인 값을 쓴다.
@@ -184,5 +186,36 @@ export function createPeople(dir) {
         writeJson(TRANSLATIONS, { ...readJson(TRANSLATIONS), [title]: ko });
     }
 
-    return { people, codes, add, link, update, translated, saveTranslation, canFindSizes: true, sizeResults, findSizes, chooseSize };
+    // 구글 시트 '배우 정보'의 줄(rows: [[제목...], [값...]])을 합친다. 값이 다르면 CSV를 따른다.
+    // CSV에 없는 배우의 줄은 모두 추가하고, 있는 배우는 같은 이름 안에서 순서대로 짝지어 CSV의 빈 칸만 채운다
+    // (시트에만 있는 열 포함). CSV보다 많은 시트의 줄은 추가하지 않는다. { added, filled }
+    function mergeSheet([header = [], ...values]) {
+        const rows = readRows();
+        const groups = new Map();
+        for (const row of rows) groups.set(row.ja, [...(groups.get(row.ja) ?? []), row]);
+        const seen = new Map();
+        let added = 0;
+        let filled = 0;
+        for (const value of values) {
+            const sheet = Object.fromEntries(header.map((name, i) => [name, value[i] ?? '']));
+            if (!sheet.ja) continue;
+            const n = (seen.get(sheet.ja) ?? -1) + 1;
+            seen.set(sheet.ja, n);
+            if (!groups.has(sheet.ja)) {
+                rows.push(sheet);
+                added++;
+            } else if (n < groups.get(sheet.ja).length) {
+                const row = groups.get(sheet.ja)[n];
+                for (const [name, text] of Object.entries(sheet)) {
+                    if (!name || !text || trim(row[name])) continue;
+                    row[name] = text;
+                    filled++;
+                }
+            }
+        }
+        if (added || filled) writeRows(rows);
+        return { added, filled };
+    }
+
+    return { people, codes, add, link, update, mergeSheet, translated, saveTranslation, canFindSizes: true, sizeResults, findSizes, chooseSize };
 }

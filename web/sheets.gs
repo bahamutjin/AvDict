@@ -1,11 +1,23 @@
 /**
- * AvDict가 보낸 CSV의 바뀐 줄을 이 스프레드시트에 반영합니다.
+ * AvDict가 보낸 CSV의 바뀐 줄을 이 스프레드시트에 반영하고(doPost), 시트 내용을 AvDict에 줍니다(doGet).
  * 첫 열 값이 같은 줄을 한 묶음으로 보고, 받은 묶음의 줄만 고치거나 추가합니다(남는 줄은 지웁니다).
  * 받지 않은 줄과 CSV에 없는 열은 건드리지 않습니다.
  * 이 스크립트는 자신이 붙어 있는 스프레드시트만 열 수 있습니다.
  * @OnlyCurrentDoc
  */
-const VERSION = 2;
+const VERSION = 3;
+
+// 시트 하나의 내용을 화면에 보이는 글자 그대로 줍니다. 시트가 없으면 빈 목록입니다.
+function doGet(e) {
+  try {
+    const book = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = book.getSheetByName(e.parameter.name);
+    const rows = sheet && sheet.getLastRow() ? sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn()).getDisplayValues() : [];
+    return reply({ ok: true, version: VERSION, url: book.getUrl(), rows });
+  } catch (err) {
+    return reply({ ok: false, version: VERSION, error: String(err) });
+  }
+}
 
 function doPost(e) {
   const lock = LockService.getScriptLock();

@@ -50,7 +50,8 @@ const library = createLibrary(join(DATA, 'library.json'), {
     getPeople: store.people, knownActress: actresses.knownActress,
     titles: () => new Map((existsSync(WORKS) ? toRows(readFileSync(WORKS, 'utf-8')) : []).map(row => [row.품번, { title: row['한국어 제목'], date: row.발매일 }])),
 });
-const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS, '배우 정보': join(DATA, 'actress_sizes.csv') });
+const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS, '배우 정보': join(DATA, 'actress_sizes.csv') },
+    { '배우 정보': (rows) => store.mergeSheet(rows) });
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
 const CENSORED_WORDS = new URL('./censored_words.txt', import.meta.url);
