@@ -51,6 +51,8 @@ describe('폴더를 고를 때 배우 정보 받기', () => {
         expect(result.items.map(item => item.code)).toEqual(['SSIS-001']);
         expect(result.sheetNote).toBe('');
         expect((await api('sheets', {})).ready).toBe(false);
+        // 모아보기 탭은 읽은 뒤와 처음 열 때 모두 목록(items)을 받아야 한다.
+        for (const body of [{ paths: [join(dir, 'works')] }, {}]) expect((await api('library', body)).items).toBeInstanceOf(Array);
     });
 
     it('시트가 응답하지 않으면 15초 뒤 이 PC의 자료로 세 탭의 폴더를 읽고 알린다', async () => {

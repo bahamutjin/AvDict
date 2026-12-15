@@ -373,7 +373,7 @@ function followPath(before, after) {
 async function showLibrary({ drives, paths = drives ? otherDrives() : [], remove }) {
     if (remove) library.remove(remove);
     const { sheetNote = '' } = paths.length ? await readFolders(paths.every(isAbsolute) && paths[0], () => library.read(paths)) : {};
-    return { ...library.list(), sheetNote };
+    return { ...(await library.list()), sheetNote };
 }
 
 // 폴더를 배우 폴더(to)로 옮긴다. 옮길 폴더는 마지막으로 보낸 목록에서만 고른다.
