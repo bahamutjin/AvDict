@@ -13,8 +13,9 @@ const trim = (value) => (value ?? '').trim();
 
 // 배우 자료(actress_sizes.csv), 사이트별 쓰리사이즈 기록(size_lookups.json), 번역(translation_cache.json).
 // 쓰는 프로그램은 이 서버뿐이다. 읽기부터 쓰기까지는 다른 저장이 끼어들지 않도록 동기로 처리한다.
-export function createPeople(dir) {
-    const CSV = join(dir, 'actress_sizes.csv');
+// csv: 배우 자료 위치. 맥은 folder-renamer의 actress_sizes.csv를 함께 쓴다. backup은 그 옆에 남긴다.
+export function createPeople(dir, { csv = join(dir, 'actress_sizes.csv') } = {}) {
+    const CSV = csv;
     const LOOKUPS = join(dir, 'size_lookups.json');
     const TRANSLATIONS = join(dir, 'translation_cache.json');
 
@@ -33,11 +34,11 @@ export function createPeople(dir) {
         copyFileSync(CSV, copy);
     }
 
+    // 줄을 지우지 않는다. 이름만 있는 줄에도 구글 시트에서 받은 값(생년월일 등)이 있을 수 있다.
     function writeRows(rows) {
-        const hasSizes = new Set(rows.filter(row => trim(row.sizes)).map(row => row.ja));
-        // 같은 이름의 행이 지워지거나 새로 생겨도 대표 이름 연결을 유지한다.
+        // 같은 이름의 행이 새로 생겨도 대표 이름 연결을 유지한다.
         const mains = new Map(rows.filter(row => row.main).map(row => [row.ja, row.main]));
-        const kept = rows.filter(row => trim(row.sizes) || !hasSizes.has(row.ja))   // 사이즈가 생긴 배우의 이름만 있는 행은 지운다.
+        const kept = [...rows]
             .sort((a, b) => (a.ja < b.ja ? -1 : a.ja > b.ja ? 1 : 0))
             .map(row => ({ ...row, main: mains.get(row.ja) || '' }));
         backup();
@@ -86,12 +87,10 @@ export function createPeople(dir) {
 
     // ja를 대표 이름 main에 묶는다. main이 비어 있으면 푼다. 다른 이름이던 배우를 대표로 주면 대표를 서로 바꾼다.
     function link(ja, main) {
-        let rows = readRows();
+        const rows = readRows();
         const mains = new Map(rows.map(row => [row.ja, row.main || '']));
         if (!main) {
-            // 묶을 때 이름만 새로 만든 행은 남길 정보가 없으므로 지운다.
-            rows = rows.filter(row => row.ja !== ja || row.ko || row.sizes);
-            mains.set(ja, '');
+            mains.set(ja, '');   // 묶을 때 이름만 새로 만든 행도 지우지 않는다.
         } else {
             if (main === ja) throw new Error('같은 이름끼리는 묶을 수 없습니다.');
             if (!mains.has(main)) throw new Error(`대표 이름 ${main}이(가) 배우 정보에 없습니다.`);
@@ -107,7 +106,7 @@ export function createPeople(dir) {
     // ja의 대표 행. used=true이고 사이즈가 있는 것을 먼저 쓴다.
     function recordOf(ja, rows) {
         const same = rows.filter(row => trim(row.ja) === ja);
-        const row = same.find(r => trim(r.used).toLowerCase() === 'true' && trim(r.sizes)) || same[0];
+        const row = same.find(r => trim(r.used).toLowerCase() === 'true' && trim(r.sizes)) || same.find(r => trim(r.sizes)) || same[0];
         return row && { ja, ko: row.ko || '', sizes: row.sizes || '' };
     }
 
@@ -133,7 +132,9 @@ export function createPeople(dir) {
         const same = rows.filter(row => trim(row.ja) === ja);
         for (const row of same) row.used = 'false';   // 다른 값도 지우지 않고 남긴다.
         const changed = { ko, sizes, used: 'true', source: '(수동 편집)', updated: now() };
-        if (same.length) Object.assign(same[0], changed);
+        // 사이즈를 넣을 때는 이름만 있는 줄에 채운다. 없으면 첫 줄을 고친다.
+        const target = (sizes && same.find(row => !trim(row.sizes))) || same[0];
+        if (target) Object.assign(target, changed);
         else rows.push({ ja, original: '', main: main === ja ? '' : main, ...changed });
         writeRows(rows);
         recordLookup(ja, { chosen: { site, sizes } });
@@ -217,5 +218,12 @@ export function createPeople(dir) {
         return { added, filled };
     }
 
-    return { people, codes, add, link, update, mergeSheet, translated, saveTranslation, canFindSizes: true, sizeResults, findSizes, chooseSize };
+    // 구글 시트와 합친 배우 정보(rows: [[제목...], [값...]])로 CSV 전체를 바꾼다. 일본어명이 없는 줄만 뺀다.
+    // 모르는 열도 그대로 쓰고, 그날 처음 고칠 때 이전 파일을 backup에 남긴다.
+    function writeSheet([header = [], ...values]) {
+        writeRows(values.map(value => Object.fromEntries(header.map((name, i) => [name, value[i] ?? ''])))
+            .filter(row => trim(row.ja)));
+    }
+
+    return { people, codes, add, link, update, mergeSheet, writeSheet, translated, saveTranslation, canFindSizes: true, sizeResults, findSizes, chooseSize };
 }

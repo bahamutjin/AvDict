@@ -66,7 +66,7 @@ describe('people', () => {
         store.link('새이름', 'B');
         expect(mains().새이름).toBe('A');
         store.link('새이름', '');
-        expect(mains()).toEqual({ A: '', B: 'A', C: 'A' });
+        expect(mains()).toEqual({ A: '', B: 'A', C: 'A', 새이름: '' });   // 풀어도 줄은 남는다.
         expect(() => store.link('A', 'A')).toThrow('같은 이름');
         expect(() => store.link('A', '없음')).toThrow('배우 정보에 없습니다');
     });
@@ -91,6 +91,12 @@ describe('people', () => {
         expect(mains()).toHaveProperty('他人');
         store.update('他人', '別名', '고친 값', '', { resolve: 'existing' });
         expect(rows().map(row => [row.ja, row.ko])).toEqual([['別名', '새 이름'], ['旧姓', '옛 이름']]);
+    });
+
+    it('일본어명이 겹칠 때 있던 값은 people()처럼 사이즈가 있는 줄에서 가져온다', () => {
+        write('ja,ko,sizes,used\r\nA,new,,true\r\nA,ko3,S3,false\r\nB,b,,true\r\n');
+        expect(store.update('B', 'A', 'b', '').conflict.existing).toEqual({ ja: 'A', ko: 'ko3', sizes: 'S3' });
+        expect(store.people().A).toEqual({ ko: 'ko3', sizes: 'S3' });
     });
 
     it('사이트 값을 기록하고 등록하며, 못 읽은 사이트의 이전 값과 이미 등록된 사이즈는 지킨다', async () => {
@@ -121,6 +127,61 @@ describe('people', () => {
         ]);
         expect(readFileSync(join(dir, 'actress_sizes.csv'), 'utf-8').split('\r\n')[0]).toBe('\uFEFFja,ko,sizes,used,source,original,updated,main,생년월일');
         expect(store.mergeSheet([['ja', 'ko'], ['新名', '새 이름']])).toEqual({ added: 0, filled: 0 });
+    });
+
+    it('사이즈를 찾으면 이름만 있던 줄에 채우고 줄과 모르는 열을 지우지 않는다', () => {
+        const csv = 'ja,ko,sizes,used,source,original,updated,main,생년월일\r\n'
+            + 'A,에이,B80-W55-H80,true,x,x,,,\r\nA,에이,,true,MIDE-192 제목,MIDE-192 제목,,,2000-01-01\r\nB,비,,true,y,y,,,1999-09-09\r\n';
+        write(csv);
+        const before = store.people();
+        store.update('B', 'B', '비', 'B84-W58-H88');
+        expect(rows().filter(row => row.ja === 'B')).toMatchObject([{ sizes: 'B84-W58-H88', used: 'true', original: 'y', 생년월일: '1999-09-09' }]);
+        store.update('A', 'A', '에이', 'B90-W60-H90');
+        expect(rows().map(({ ja, sizes, used, original, 생년월일 }) => [ja, sizes, used, original, 생년월일])).toEqual([
+            ['A', 'B80-W55-H80', 'false', 'x', ''], ['A', 'B90-W60-H90', 'true', 'MIDE-192 제목', '2000-01-01'], ['B', 'B84-W58-H88', 'true', 'y', '1999-09-09']]);
+        expect(store.people()).toEqual({ ...before, A: { ko: '에이', sizes: 'B90-W60-H90' }, B: { ko: '비', sizes: 'B84-W58-H88' } });
+        expect(store.codes()).toEqual({ 'MIDE-192': ['A'] });
+    });
+
+    it('사이즈가 있는 배우의 이름만 있는 줄도 남기고, 고르는 값은 전과 같다', () => {
+        write('ja,ko,sizes,used,source,original,updated,main,생년월일\r\n'
+            + 'A,에이,B80-W55-H80,true,x,x,,,\r\nA,,,true,y,y,,,2000-01-01\r\nM,엠,,true,z,z,,A,\r\n');
+        const before = store.people();
+        expect(before).toEqual({ A: { ko: '에이', sizes: 'B80-W55-H80' }, M: { ko: '에이', sizes: 'B80-W55-H80', main: 'A', from: '엠' } });
+        store.add('C', '씨');
+        expect(rows()).toHaveLength(4);
+        expect(rows()[1]).toMatchObject({ ja: 'A', sizes: '', 생년월일: '2000-01-01' });
+        expect(store.people()).toEqual({ ...before, C: { ko: '씨', sizes: '' } });
+        store.link('M', '');
+        expect(rows().map(row => row.ja)).toEqual(['A', 'A', 'C', 'M']);
+    });
+
+    it('시트와 합친 줄로 CSV를 바꾸고, 그날 처음이면 이전 파일을 남긴다', () => {
+        write('ja,ko,sizes,used,source,original,updated,main\r\nB,비,,true,x,x,,\r\n');
+        const before = readFileSync(join(dir, 'actress_sizes.csv'), 'utf-8');
+        store.writeSheet([['ja', 'ko', 'sizes', '생년월일'], ['B', '비', 'B1', '1999-09-09'], ['A', '에이', '', ''], ['', '빈칸', '', ''], ['B', '', '', '2000-01-01']]);
+        expect(rows().map(({ ja, ko, sizes, used, 생년월일 }) => [ja, ko, sizes, used, 생년월일])).toEqual([
+            ['A', '에이', '', '', ''], ['B', '비', 'B1', '', '1999-09-09'], ['B', '', '', '', '2000-01-01']]);
+        store.writeSheet([['ja', 'ko'], ['A', '에이']]);
+        const [copy, ...others] = readdirSync(join(dir, 'backup'));
+        expect(others).toEqual([]);
+        expect(readFileSync(join(dir, 'backup', copy), 'utf-8')).toBe(before);
+    });
+
+    it('배우 CSV 위치를 따로 줄 수 있다', () => {
+        const other = mkdtempSync(join(tmpdir(), 'avdict-csv-'));
+        try {
+            const file = join(other, 'actress_sizes.csv');
+            writeFileSync(file, 'ja,ko,sizes,used\r\nA,에이,,true\r\n');
+            const shared = createPeople(dir, { csv: file });
+            expect(shared.people()).toEqual({ A: { ko: '에이', sizes: '' } });
+            shared.add('B', '비');
+            expect(readdirSync(dir)).toEqual([]);
+            expect(readdirSync(other).sort()).toEqual(['actress_sizes.csv', 'backup']);
+            expect(toRows(readFileSync(file, 'utf-8')).map(row => row.ja)).toEqual(['A', 'B']);
+        } finally {
+            rmSync(other, { recursive: true });
+        }
     });
 
     it('한국어 번역만 저장한다', () => {

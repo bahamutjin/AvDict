@@ -1,26 +1,135 @@
 import { createHash } from 'crypto';
-import { existsSync, readFileSync, watchFile, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, watchFile, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { parseEnv } from 'util';
-import { parseCsv } from './history.js';
+import { parseCsv, toCsv } from './history.js';
+import { replaceFile } from './save.js';
 
 const DELAY = 60 * 1000;         // 바뀐 뒤 보내기까지. 작업 중에 줄마다 보내지 않게 모은다.
 const RETRY = 5 * 60 * 1000;
 const SCRIPT_VERSION = 3;        // web/sheets.gs의 VERSION과 같아야 한다.
+const KEY = 'ja';                // 양방향 시트에서 줄을 찾는 열
 
-// CSV에서 바뀐 줄만 구글 시트에 옮긴다(CSV → 시트 한 방향). 시트에는 web/sheets.gs가 붙어 있어야 한다.
+// 줄 ID: ja의 앞뒤 공백을 지우고 NFC로 맞춘 값 + 같은 ja 안에서 몇 번째 줄인지(0부터). ja가 비면 ''(맞추지 않음).
+// web/sheets.gs의 rowIds와 똑같아야 한다.
+export function rowIds(values) {
+    const seen = Object.create(null);
+    return values.map((value) => {
+        const ja = String(value == null ? '' : value).trim().normalize('NFC');
+        if (!ja) return '';
+        seen[ja] = (seen[ja] || 0) + 1;
+        return ja + '\u0001' + (seen[ja] - 1);
+    });
+}
+
+const toObjects = ([header = [], ...rows]) => rows.map(row => Object.fromEntries(header.map((name, i) => [name, row[i] ?? ''])));
+const byId = (rows) => new Map(rowIds(rows.map(row => row[KEY])).map((id, i) => [id, rows[i]]).filter(([id]) => id));
+
+// CSV(local)와 시트(sheet)를 기준 사본(base, 마지막으로 맞춘 시트 내용)과 비교해 합친다. 모두 머리글이 첫 줄인 2차원 배열이며,
+// base가 null이면 첫 동기화다. 규칙은 docs/sheets-two-way-plan.md 2장.
+// - 한쪽에서만 바뀐 칸은 바뀐 값을, 양쪽에서 바뀐 칸은 CSV 값을 쓴다. 기준에 없는 줄은 빈 줄이 기준이다.
+// - CSV에 없는 열은 시트 값을 받고, 시트에 없는 열은 CSV 값을 쓴다(빈 값이면 쓰지 않음).
+// - 줄은 지우지 않는다. 시트에서 사라진 줄은 다시 쓰고, CSV에서 사라진 줄(기준에 있음)은 CSV로 가져오지 않는다.
+// - 첫 동기화는 빈 칸 채우기와 새 줄 추가만 하고, 값이 다른 칸은 시트 값을 둔 채 conflicts로 돌려준다.
+//   기준 사본에는 시트 값이 남으므로 다음 동기화에서는 CSV만 바뀐 칸이 되어 CSV 값을 쓴다.
+// 돌려주는 값: rows는 CSV에 쓸 줄(객체, 바뀌지 않았으면 null), changes는 시트에 보낼 { id, values },
+// table은 합친 뒤의 시트 내용(다음 기준 사본), pulled는 CSV로 받은 칸과 줄 수.
+export function mergeTable({ local, sheet, base }) {
+    const localHeader = local[0] ?? [];
+    const sheetHeader = sheet[0] ?? [];
+    const header = [...localHeader, ...sheetHeader.filter(name => name && !localHeader.includes(name))];
+    const sheetRows = toObjects(sheet);
+    const sheetById = byId(sheetRows);
+    const baseById = base && byId(toObjects(base));
+    const localRows = toObjects(local);
+    const ids = rowIds(localRows.map(row => row[KEY]));
+    const changes = [];
+    const conflicts = [];
+    const added = [];
+    let pulled = 0;
+
+    const rows = localRows.map((row, i) => {
+        const id = ids[i];
+        const now = id && sheetById.get(id);
+        if (!now) {
+            // CSV에만 있는 줄(새 줄이거나 시트에서 사라진 줄)은 시트 맨 아래에 쓴다.
+            if (id) {
+                changes.push({ id, values: { ...row } });
+                added.push({ ...row });
+            }
+            return Object.fromEntries(header.map(name => [name, row[name] ?? '']));
+        }
+        const before = baseById?.get(id) ?? {};
+        const merged = {};
+        const values = {};
+        for (const name of header) {
+            const mine = row[name];
+            const theirs = now[name];
+            merged[name] = mine;
+            if (name === KEY) continue;   // 표기만 다른 ja는 어느 쪽도 고치지 않는다.
+            if (mine === undefined) {   // CSV에 없는 열
+                merged[name] = theirs;
+                if (theirs) pulled++;
+            } else if (theirs === undefined) {   // 시트에 없는 열
+                if (mine) values[name] = mine;
+            } else if (mine === theirs) {
+                continue;
+            } else if (!baseById) {
+                if (!mine) {
+                    merged[name] = theirs;
+                    pulled++;
+                } else if (!theirs) {
+                    values[name] = mine;
+                } else {
+                    conflicts.push({ ja: row[KEY], nth: Number(id.split('\u0001')[1]), column: name, csv: mine, sheet: theirs });
+                }
+            } else if (mine === (before[name] ?? '')) {   // 시트에서만 바뀐 칸
+                merged[name] = theirs;
+                pulled++;
+            } else {
+                values[name] = mine;
+            }
+        }
+        if (Object.keys(values).length) {
+            changes.push({ id, values });
+            Object.assign(now, values);
+        }
+        return merged;
+    });
+
+    // 시트에만 있는 줄: 기준에도 있으면 CSV에서 지운 줄이므로 가져오지 않는다.
+    const known = new Set(ids);
+    const fromSheet = [...sheetById].filter(([id]) => !known.has(id) && !baseById?.has(id))
+        .map(([, row]) => Object.fromEntries(header.map(name => [name, row[name] ?? ''])));
+    pulled += fromSheet.length;
+
+    const tableHeader = [...sheetHeader, ...localHeader.filter(name => !sheetHeader.includes(name))];
+    return {
+        rows: pulled || header.length > localHeader.length ? [...rows, ...fromSheet] : null,
+        changes,
+        conflicts,
+        pulled,
+        table: [tableHeader, ...[...sheetRows, ...added].map(row => tableHeader.map(name => row[name] ?? ''))],
+    };
+}
+
+// CSV에서 바뀐 줄만 구글 시트에 옮긴다(CSV → 시트 한 방향, twoWay로 준 시트만 양방향). 시트에는 web/sheets.gs가 붙어 있어야 한다.
 // 첫 열 값이 같은 줄을 한 묶음으로 보고, 지난번에 보낸 뒤 바뀐 묶음만 보낸다. 시트는 그 묶음의 줄만
 // 고치거나 추가하며, CSV에 없는 줄과 열(다른 곳에서 시트에 넣은 것)은 그대로 둔다.
 // files: { 시트 이름: CSV 경로 }. 주소는 envFile의 SHEETS_URL이며, 없으면 아무것도 보내지 않는다.
-// pull: { 시트 이름: async (시트의 줄) => {} }. 보내기 전에 시트 내용을 받아 CSV에 합칠 시트만 준다.
-export function createSheetSync(envFile, files, pull = {}) {
+// twoWay: { 시트 이름: { write } }. 양방향으로 맞출 시트(배우 정보)만 준다. 묶음 대신 시트를 받아 CSV, 기준 사본과
+// 비교해 합치고(mergeTable), CSV에 받을 것이 있으면 write(줄 객체 목록)로 쓰며, 바뀐 칸과 새 줄만 보낸다.
+// 기준 사본은 envFile 옆 .sheets-base/시트 이름.csv이며 동기화에 성공했을 때만 바꾼다.
+export function createSheetSync(envFile, files, twoWay = {}) {
     // 마지막으로 보낸 묶음의 해시. 서버를 다시 켜도 바뀐 것만 보내도록 파일에 남긴다.
     const stateFile = join(dirname(envFile), '.sheets-sent.json');
     let state = { target: '', sheets: {} };
     try {
         state = JSON.parse(readFileSync(stateFile, 'utf-8'));
     } catch { /* 처음이면 모두 보낸다 */ }
-    const status = { rows: {}, time: '', error: '', sheet: '' };
+    const baseDir = join(dirname(envFile), '.sheets-base');
+    // conflicts: { 시트 이름: 첫 동기화에서 값이 달라 덮지 않은 칸 }. 서버를 끌 때까지 남긴다.
+    const status = { rows: {}, time: '', error: '', sheet: '', conflicts: {} };
     let timer;
     let running = Promise.resolve();   // 한 번에 하나씩 보낸다.
 
@@ -51,12 +160,17 @@ export function createSheetSync(envFile, files, pull = {}) {
     async function push(again) {
         const target = url();
         if (!target) throw new Error('.env에 SHEETS_URL이 없습니다.');
-        if (state.target !== target) state = { target, sheets: {} };
+        if (state.target !== target) {
+            // 다른 스프레드시트의 기준 사본과 비교하지 않도록 지우고 첫 동기화부터 한다.
+            state = { target, sheets: {} };
+            rmSync(baseDir, { recursive: true, force: true });
+            writeFileSync(stateFile, JSON.stringify(state));
+        }
         for (const [name, file] of Object.entries(files)) {
             if (!existsSync(file)) continue;
-            if (pull[name]) {
-                const { rows } = await request(`${target}?name=${encodeURIComponent(name)}`);
-                if (rows.length > 1) await pull[name](rows);
+            if (twoWay[name]) {
+                await both(target, name, file, twoWay[name].write);
+                continue;
             }
             const rows = parseCsv(readFileSync(file, 'utf-8').replace(/^﻿/, ''));
             if (!rows.length) continue;   // 빈 파일로 시트를 지우지 않는다.
@@ -73,6 +187,24 @@ export function createSheetSync(envFile, files, pull = {}) {
             writeFileSync(stateFile, JSON.stringify(state));
             status.rows[name] = body.length;
         }
+    }
+
+    async function both(target, name, file, write) {
+        const { rows: sheet } = await request(`${target}?name=${encodeURIComponent(name)}`);
+        // 시트를 받는 동안 CSV가 바뀌었을 수 있으므로 지금 읽고, 합친 줄을 쓸 때까지 기다리지 않는다.
+        const local = parseCsv(readFileSync(file, 'utf-8').replace(/^\uFEFF/, '')).map((row, _, [header]) => header.map((__, i) => row[i] ?? ''));
+        if (!local.length) return;   // 빈 파일로 시트를 지우지 않는다.
+        const baseFile = join(baseDir, `${name}.csv`);
+        const saved = existsSync(baseFile) ? parseCsv(readFileSync(baseFile, 'utf-8').replace(/^\uFEFF/, '')) : [];
+        const base = saved.length ? saved : null;   // 비어 있으면 첫 동기화로 본다.
+        const merged = mergeTable({ local, sheet, base });
+        if (merged.rows) await write(merged.rows);
+        if (merged.changes.length) await request(target, { name, key: KEY, header: local[0], changes: merged.changes });
+        const [header, ...rows] = merged.table;
+        mkdirSync(baseDir, { recursive: true });
+        replaceFile(baseFile, toCsv(header, rows.map(row => Object.fromEntries(header.map((column, i) => [column, row[i]])))));
+        if (!base) status.conflicts[name] = merged.conflicts;
+        status.rows[name] = (merged.rows ?? local.slice(1)).length;
     }
 
     // again: 바뀌지 않은 파일도 다시 보낸다. 실패하면 나중에 다시 시도한다.
