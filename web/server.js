@@ -1,5 +1,5 @@
 import { createServer } from 'http';
-import { execFile, spawn } from 'child_process';
+import { execFile } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, watchFile } from 'fs';
 import { readFile } from 'fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'path';
@@ -28,7 +28,7 @@ import { isCensored, parseWords, toTranslate, translateInOrder } from './uncenso
 import { watchVersion } from './version.js';
 import { updateWorks, worksIn } from './works.js';
 import { createBridge } from './bridge.js';
-import { chooseFolder, prepareChooser } from './windows.js';
+import { chooseFolder, prepareChooser, showFolder } from './platform.js';
 import { WAIT_LIMIT } from '../lib/chrome.js';
 
 const PORT = Number(process.env.PORT) || 4310;
@@ -375,7 +375,7 @@ async function gatherItem({ id, index, to }) {
 async function openFolder({ id, index }) {
     const path = await actualPath(library.itemOf(id, index).path);
     if (!path) throw new Error('폴더를 찾을 수 없습니다. 다시 읽어 주세요.');
-    spawn('explorer.exe', [`"${path}"`], { windowsVerbatimArguments: true, detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    showFolder(path);
     return {};
 }
 

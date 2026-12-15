@@ -11,9 +11,10 @@ web/undo.js          이름 변경 되돌리기 창(두 탭 공통)
 web/subtitles.js      자막 검사 화면(두 탭 공통), web/subtitlecat.js가 사이트를 읽음
 web/sheets.js        구글 시트 동기화 창(두 탭 공통), web/gsheet.js가 CSV를 보내고 web/sheets.gs가 시트에서 받음
 web/naming.js        폴더명 규칙(서버와 페이지가 함께 사용)
-start-web.cmd, web/start.js   더블클릭 실행(서버를 켜고 Chrome으로 화면을 염)
+start-web.cmd, start-web.command(맥), web/start.js   더블클릭 실행(서버를 켜고 Chrome으로 화면을 염)
 web/version.js       켜진 뒤 코드가 바뀌었는지 확인
-web/windows.js, web/choose-folder.ps1   폴더 선택 창
+web/platform.js      Windows·macOS에 따라 다른 부분(폴더 선택 창, 폴더 열기, 브라우저 열기, 배우 CSV 위치)
+web/windows.js, web/choose-folder.ps1   Windows 폴더 선택 창(platform.js가 부름)
 web/bridge.js        서버와 Chrome 확장 프로그램 연결(할 일을 주고 HTML을 받음)
 extension/           평소 쓰는 Chrome에서 페이지를 읽는 확장 프로그램. 고치면 manifest.json의 version을 올림
 web/paths.js         Windows 경로 함수(서버와 페이지가 함께 사용)
