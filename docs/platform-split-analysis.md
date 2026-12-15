@@ -245,12 +245,20 @@ M2에서 꼭 확인할 것:
 
 ### 바뀐 순서
 
-| 단계 | 내용 | 확인 |
+| 단계 | 내용 | 확인 | 상태(2026-12-16) |
+|---|---|---|---|
+| 1 | 맥에서 Chrome 확장 프로그램 시험 | `docs/mac-chrome-test.md`의 결과표 | 맥에서 할 일 |
+| 2 | 맥에서 Python과 Node의 배우 자료 결과 비교(6장 2단계) | 배우 수, 대표값, 묶은 이름, 쓰리사이즈가 같음 | 윈도우에서 코드로 비교함. 남은 차이는 `docs/sheets-two-way-mac.md`의 "맥에서 정할 것" |
+| 3 | `origin/windows`에서 `main`을 만들고 `web/platform.js`로 플랫폼 부분을 모은다. 윈도우 동작은 그대로 | 윈도우: `npm test`, `npm run test:features -- --offline` | **완료**(`105ee3a`). `main`은 아직 원격에 없음 |
+| 4 | 맥 어댑터(폴더 선택, `/Volumes`, agy 위치, 1단계 결과에 따른 Chrome), 배우 CSV 위치 설정, folder-renamer 호환 수정 | 맥: `npm test`, folder-renamer 테스트, 시험 서버 | 일부. 폴더 선택(osascript), Finder 열기, Chrome 열기, `start-web.command`, 배우 CSV 위치(`ACTRESS_CSV`)는 `main`에 있음. folder-renamer 수정은 작업 폴더에 있음(커밋 전). 남은 것은 아래 |
+| 5 | winAvDict, macAvDict 폴더로 받아 며칠 사용 | 두 PC에서 조회, 이름 변경, 이미지 저장 | 남음 |
+| 6 | `main`에서 배우 정보 양방향 동기화(`docs/sheets-two-way-plan.md`) → Apps Script 한 번 재배포 → 첫 동기화 | 계획 5장 | 코드 **완료**(`170802e`, `36875ea`). 재배포와 첫 동기화가 남음 |
+| 7 | 남은 윈도우 작업(배우 관리 탭, 폴더명 배우 등록)을 `main`에서 | 두 PC에서 테스트 | 남음 |
+
+4단계에서 남은 맥 항목:
+
+| 곳 | 지금 | 맥에서 생기는 일 |
 |---|---|---|
-| 1 | 맥에서 Chrome 확장 프로그램 시험 | `docs/mac-chrome-test.md`의 결과표 |
-| 2 | 맥에서 Python과 Node의 배우 자료 결과 비교(6장 2단계) | 배우 수, 대표값, 묶은 이름, 쓰리사이즈가 같음 |
-| 3 | `origin/windows`에서 `main`을 만들고 `web/platform.js`로 플랫폼 부분을 모은다. 윈도우 동작은 그대로 | 윈도우: `npm test`, `npm run test:features -- --offline` |
-| 4 | 맥 어댑터(폴더 선택, `/Volumes`, agy 위치, 1단계 결과에 따른 Chrome), 배우 CSV 위치 설정, folder-renamer 호환 수정 | 맥: `npm test`, folder-renamer 테스트, 시험 서버 |
-| 5 | winAvDict, macAvDict 폴더로 받아 며칠 사용 | 두 PC에서 조회, 이름 변경, 이미지 저장 |
-| 6 | `main`에서 배우 정보 양방향 동기화(`docs/sheets-two-way-plan.md`) → Apps Script 한 번 재배포 → 첫 동기화 | 계획 5장 |
-| 7 | 남은 윈도우 작업(배우 관리 탭, 폴더명 배우 등록)을 `main`에서 | 두 PC에서 테스트 |
+| `web/paths.js` `rootOf` | 드라이브 문자와 `\\서버\공유`만 안다 | `/Volumes/…` 경로에 `''`를 준다. `web/scan.js` `isGone`이 늘 `false`여서 앱 밖에서 옮긴 폴더를 `history.csv`에 고쳐 쓰지 않는다. 배우별 모아보기(`web/gather.js`)는 드라이브별로 묶지 못하고, 옮길 때 같은 디스크도 다른 드라이브로 센다 |
+| `web/server.js` `otherDrives` | `A:\`~`Z:\`만 찾는다 | 배우별 모아보기의 **모든 드라이브**가 맥에서 아무것도 찾지 못한다 |
+| `web/agy.js` `agyCli` | `AppData/Local/agy/bin/agy.exe` 고정 | 맥에서 agy를 찾지 못해 agy 번역, 제목 줄이기, 한국어 배우명이 안 된다 |

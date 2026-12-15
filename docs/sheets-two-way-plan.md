@@ -5,6 +5,8 @@
 
 > **2026-12-16 바뀜**: 맥도 Node 코드로 바꾸기로 해서, 이 작업은 두 브랜치와 cherry-pick이 아니라 공통 브랜치 `main`에서 한 번만 합니다. 순서는 `docs/platform-split-analysis.md` 8장의 6단계입니다. 맥의 folder-renamer가 할 일은 `docs/sheets-two-way-mac.md`에 있습니다.
 
+> **진행 상태(2026-12-16)**: 1~5는 `main`에 구현했습니다(`170802e` 공통 코드와 `people.js`, `36875ea` 서버와 화면 연결). 남은 것은 6장의 3~5번(맥 folder-renamer, Apps Script 재배포, 첫 동기화)입니다. 실제 구현은 아래 `## 인터페이스`에 있습니다.
+
 ## 전제
 
 | 누가 | 무엇을 |
@@ -60,7 +62,10 @@
 ### 첫 동기화(그 PC에 기준 사본이 없을 때)
 
 - 빈 칸 채우기와 새 줄 추가만 한다.
-- 값이 다른 칸은 덮지 않고 동기화 창에 목록으로 보여준다. 기준 사본은 CSV 값으로 남겨, 다음 동기화부터 그 칸은 CSV 값을 쓴다.
+- 값이 다른 칸은 덮지 않고 동기화 창에 목록으로 보여준다(서버를 끌 때까지).
+- 기준 사본에는 합친 뒤의 시트 내용을 남긴다. 그래서 값이 다른 칸은 기준 사본에 시트 값이 들어가고, 다음 동기화에서 "CSV만 기준과 다름"이 되어 CSV 값이 시트에 쓰인다. 결과(다음부터 CSV 값)는 처음 계획과 같다.
+- 시트 값이 맞으면 다음 동기화 전에 CSV를 그 값으로 고친다.
+- 기준 사본 파일이 비어 있으면 첫 동기화로 본다.
 
 ### CSV 쓰기
 
@@ -98,7 +103,91 @@
 ## 6. 순서
 
 1. `main`이 생기고 두 PC가 `main`으로 옮긴 뒤 시작한다(`docs/platform-split-analysis.md` 8장 1~5단계).
-2. `main`에서 1~5를 만들어 커밋·푸시한다.
-3. 맥: folder-renamer를 `docs/sheets-two-way-mac.md`대로 고친다.
+2. `main`에서 1~5를 만들어 커밋·푸시한다. **구현 완료**(`170802e`, `36875ea`). 푸시는 아직이다.
+3. 맥: folder-renamer를 `docs/sheets-two-way-mac.md`대로 고친다. **고친 코드가 folder-renamer 작업 폴더에 있다(커밋 전)**.
 4. 두 PC가 `main`을 받은 뒤 Apps Script를 한 번 재배포한다(`docs/sheets-redeploy.md`).
 5. 배우 자료가 더 최신인 PC부터 첫 동기화를 하고, 동기화 창의 "값이 다른 칸" 목록을 확인한다.
+
+## 인터페이스
+
+`main`의 실제 구현입니다(`170802e`, `36875ea`). 고치면 이 절도 고칩니다.
+
+### 파일
+
+| 파일 | 맡는 일 |
+|---|---|
+| `web/gsheet.js` | `rowIds`, `mergeTable`, `createSheetSync`(기준 사본, 첫 동기화의 값이 다른 칸) |
+| `web/sheets.gs` | `changes` 요청을 받아 줄 ID로 바뀐 칸만 쓰고 새 줄을 붙임. `rowIds`가 `gsheet.js`와 같음 |
+| `web/people.js` | `createPeople(dir, { csv })`, `writeSheet`, 줄을 지우지 않는 `writeRows`, `update`, `link` |
+| `web/platform.js` | `actressCsv(envFile, data)`: 배우 CSV 위치 |
+| `web/server.js` | 동기화 둘(`sheets`, `actorSheet`), `pullActresses`, `readFolders`의 `sheetNote`, `sheetsReport` |
+| `web/sheets.js`, `web/index.html` | 동기화 창 설명과 값이 다른 칸 표, 폴더를 읽은 뒤 `sheetNote` 표시 |
+| `test/gsheet.test.js`, `test/sheets-pull.test.js`, `test/people.test.js`, `test/platform.test.js` | 5장의 확인 |
+
+### 줄 ID (`rowIds(values)`)
+
+- `ja`의 앞뒤 공백을 지우고 NFC로 맞춘 값 + `\u0001` + 같은 `ja` 안에서 몇 번째 줄인지(0부터).
+- `ja`가 비면 `''`이며 맞추지 않는다.
+- `web/gsheet.js`와 `web/sheets.gs`의 `rowIds`는 글자까지 같아야 한다.
+
+### `mergeTable({ local, sheet, base })` (`web/gsheet.js`)
+
+인자는 모두 머리글이 첫 줄인 2차원 배열입니다. `local`은 CSV, `sheet`는 시트, `base`는 기준 사본이며 `null`이면 첫 동기화입니다.
+
+| 돌려주는 값 | 내용 |
+|---|---|
+| `rows` | CSV에 쓸 줄(객체 목록, 열은 CSV 열 + 시트에만 있고 이름이 빈 것이 아닌 열). 받을 칸·줄이 없고 시트에 새 열도 없으면 `null` |
+| `changes` | 시트에 보낼 `[{ id, values: { 열: 값 } }]`. 바뀐 칸만 있고, 시트에 없는 줄은 줄 전체 |
+| `conflicts` | 첫 동기화에서 값이 달라 덮지 않은 칸 `[{ ja, nth, column, csv, sheet }]`(`nth`는 같은 `ja` 안의 순서, 0부터) |
+| `pulled` | CSV로 받은 칸 수 + 줄 수 |
+| `table` | 합친 뒤의 시트 내용(다음 기준 사본). 열은 시트 열 + CSV에만 있는 열 |
+
+- `ja` 열은 비교하지 않는다(표기만 다른 `ja`를 어느 쪽도 고치지 않음).
+- CSV에 없는 열은 시트 값을 받고, 시트에 없는 열은 CSV 값이 있을 때만 쓴다.
+
+### `createSheetSync(envFile, files, twoWay = {})` (`web/gsheet.js`)
+
+- `files`: `{ 시트 이름: CSV 경로 }`. 주소는 `envFile`의 `SHEETS_URL`.
+- `twoWay`: `{ 시트 이름: { write(rows) } }`. 여기 준 시트만 양방향이다. `rows`는 `mergeTable`의 `rows`이며, `write`는 CSV 전체를 바꾼다.
+- 돌려주는 값: `{ start, sync(again), report }`. `sync`는 끝난 뒤의 `report()`를 돌려준다.
+- `report()`: `{ ready, rows, time, error, sheet, conflicts }`. `conflicts`는 `{ 시트 이름: mergeTable의 conflicts }`이며 첫 동기화에서만 채우고 서버를 끌 때까지 남는다.
+
+양방향 시트 한 번의 순서:
+
+1. 시트를 받는다(`GET ?name=`).
+2. 그다음 CSV를 읽는다(받는 동안 바뀌었을 수 있음). CSV가 비어 있으면 아무것도 하지 않는다.
+3. `mergeTable`로 합친다. `rows`가 있으면 `write(rows)`.
+4. `changes`가 있으면 시트에 보낸다.
+5. 기준 사본을 `table`로 바꾼다. 실패하면 기준 사본을 바꾸지 않는다.
+
+### 기준 사본
+
+- 위치: `envFile`과 같은 폴더의 `.sheets-base/시트 이름.csv`(git에서 뺌). 각 PC가 따로 가진다.
+- `SHEETS_URL`이 바뀌면 `.sheets-base/`를 지우고 첫 동기화부터 한다.
+- 파일이 없거나 비어 있으면 첫 동기화다.
+
+### Apps Script 요청 (`web/sheets.gs`, `VERSION = 3`)
+
+- 양방향: `POST { name, key: 'ja', header, changes: [{ id, values }] }`. `header`는 CSV 머리글.
+  - 열은 제목으로 맞춘다. 시트에 없는 `header` 열은 오른쪽에 새로 만든다.
+  - 줄 ID가 시트에 있으면 `values`의 칸 중 값이 다른 것만 쓴다. 없으면 시트 열 위치에 맞춰 맨 아래에 붙인다(시트에만 있는 열은 빈 칸).
+  - 줄을 지우지 않는다. `header`에 `key` 열이 없으면 "머리글에 ja 열이 없습니다." 오류.
+- 한 방향(작업 이력, 작품 목록): 지금의 `{ name, header, groups }` 그대로.
+
+### 배우 CSV (`web/people.js`, `web/platform.js`)
+
+- `createPeople(dir, { csv })`: `csv`는 배우 CSV 위치(기본 `dir/actress_sizes.csv`). `backup/`은 그 옆에 남긴다.
+- `writeSheet([header, ...values])`: 시트와 합친 배우 정보로 CSV 전체를 바꾼다. `ja`가 빈 줄만 빼고, 모르는 열도 쓴다.
+- `writeRows`: 줄을 지우지 않는다. `link`로 묶기를 풀어도 이름만 있는 줄을 남긴다.
+- `update`: 사이즈를 넣을 때 그 배우의 사이즈가 빈 줄에 채운다. 없으면 첫 줄을 고친다.
+- 대표 줄: `used=true`이고 사이즈가 있는 줄 → 사이즈가 있는 줄 → 첫 줄.
+- `actressCsv(envFile, data)`: 환경 변수 `AVDICT_ACTRESS_CSV` → `.env`의 `ACTRESS_CSV` → `data/actress_sizes.csv` 순서. 맥은 folder-renamer의 `actress_sizes.csv`를 준다.
+
+### 서버 (`web/server.js`)
+
+- 동기화를 둘로 나눈다. `sheets`는 작업 이력·작품 목록(한 방향), `actorSheet`는 배우 정보(양방향).
+- `pullActresses(limit = 15000)`: 배우 정보만 받는다. 시트를 연결하지 않았으면 바로 `''`. 받는 중에 다시 부르면 같은 받기를 기다린다.
+  - 15초를 넘기면 기다리지 않고 받기는 뒤에서 계속한다. 문구: " 구글 시트의 배우 정보를 15초 안에 받지 못해 이 PC의 배우 자료로 읽었습니다. 받기는 뒤에서 계속합니다."
+  - 실패하면: " 구글 시트의 배우 정보를 받지 못해 이 PC의 배우 자료로 읽었습니다(오류)."
+- `readFolders`가 폴더를 읽기 전에 `pullActresses`를 부르고 결과에 `sheetNote`를 붙인다. 조회, 정리한 폴더 점검, 배우별 모아보기가 함께 쓴다.
+- `/api/sheets`, `/api/sheets-sync`는 두 동기화의 상태를 `sheetsReport`로 합친다. `conflicts`는 배우 정보 쪽 값이다.

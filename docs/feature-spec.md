@@ -127,6 +127,12 @@ PORT=4396 npm run test:features -- --offline --only=1.  # 1번 항목만, AvDict
 
 실제 시트로 보내는 것은 사용자의 시트 주소가 필요해 자동으로 시험하지 않는다.
 
+배우 정보 양방향 동기화(`docs/sheets-two-way-plan.md`)는 번호 없이 단위 시험으로 확인한다.
+
+- 시트, CSV, 기준 사본 셋을 비교해 합치는 규칙과 첫 동기화의 값이 다른 칸: `test/gsheet.test.js`(실제 `web/sheets.gs`를 가짜 시트 위에서 실행)
+- 폴더를 고를 때 배우 정보를 받고, 시트가 응답하지 않으면 15초 뒤 이 PC의 자료로 세 탭의 폴더를 읽고 알림: `test/sheets-pull.test.js`
+- 사이즈를 찾으면 이름만 있는 줄에 채우고 줄을 지우지 않음: `test/people.test.js`
+
 ## 12. 안전
 
 | 번호 | 동작 |

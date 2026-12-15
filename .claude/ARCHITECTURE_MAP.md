@@ -9,7 +9,7 @@ web/check.js         정리한 폴더 점검 탭
 web/gather.js        배우별 모아보기 탭
 web/undo.js          이름 변경 되돌리기 창(두 탭 공통)
 web/subtitles.js      자막 검사 화면(두 탭 공통), web/subtitlecat.js가 사이트를 읽음
-web/sheets.js        구글 시트 동기화 창(두 탭 공통), web/gsheet.js가 CSV를 보내고 web/sheets.gs가 시트에서 받음
+web/sheets.js        구글 시트 동기화 창(두 탭 공통). web/gsheet.js가 작업 이력·작품 목록은 바뀐 묶음만 보내고, 배우 정보는 시트·CSV·기준 사본을 비교해 양방향으로 맞춤(mergeTable). web/sheets.gs가 시트에서 읽고 씀
 web/naming.js        폴더명 규칙(서버와 페이지가 함께 사용)
 start-web.cmd, start-web.command(맥), web/start.js   더블클릭 실행(서버를 켜고 Chrome으로 화면을 염)
 web/version.js       켜진 뒤 코드가 바뀌었는지 확인
@@ -35,7 +35,8 @@ test/                Vitest
 
 사용자 자료는 모두 `data/`에 있고 git에 올리지 않습니다. `AVDICT_DATA`로 위치를 바꿉니다.
 
-- 배우 자료: `actress_sizes.csv`. 고치기 전 파일은 하루에 하나씩 `backup/`에 남습니다. 키는 일본어명, `main`은 대표 이름입니다.
+- 배우 자료: `actress_sizes.csv`. 고치기 전 파일은 하루에 하나씩 그 옆 `backup/`에 남습니다. 키는 일본어명, `main`은 대표 이름입니다. 줄을 지우지 않습니다. 위치는 `.env`의 `ACTRESS_CSV`(또는 `AVDICT_ACTRESS_CSV`)로 바꾸며, 맥은 folder-renamer의 `actress_sizes.csv`를 씁니다(`web/platform.js` `actressCsv`).
+- 구글 시트: `.env` 옆의 `.sheets-sent.json`(보낸 묶음), `.sheets-base/`(배우 정보의 기준 사본, 마지막으로 맞춘 시트 내용. `SHEETS_URL`이 바뀌면 지움). 둘 다 PC마다 따로 가지며 git에 올리지 않습니다.
 - 번역: `translation_cache.json`, 사이트별 쓰리사이즈 기록: `size_lookups.json`
 - 그 밖의 파일: `actress_names.json`(품번별 배우), `history.csv`(이력, 백업은 `history.backup-*.csv`), `works.csv`(품번별 한국어·일본어 제목, 배우, 발매일, 쓰리사이즈, 직접 고친 값 유지), `subtitles.json`(자막 사이트 검색 결과), `.env`
 
