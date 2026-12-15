@@ -1,6 +1,6 @@
 ---
 name: sheets-core
-description: 배우 정보 양방향 동기화의 공통 코드 담당. web/gsheet.js(세 개 비교, 기준 사본, 첫 동기화), web/sheets.gs(바뀐 칸만 쓰기, 줄을 지우지 않음), test/gsheet.test.js만 고친다. 맥 브랜치가 이 세 파일만 가져가므로 다른 파일은 건드리지 않는다.
+description: 배우 정보 양방향 동기화의 공통 코드 담당. web/gsheet.js(세 개 비교, 기준 사본, 첫 동기화), web/sheets.gs(바뀐 칸만 쓰기, 줄을 지우지 않음), test/gsheet.test.js만 고친다. 서버와 화면 연결은 sheets-wiring, 배우 CSV 규칙은 actress-rows가 맡으므로 다른 파일은 건드리지 않는다.
 tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__grok__grok_ask
 ---
 
@@ -10,7 +10,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__gr
 - `web/sheets.gs`
 - `test/gsheet.test.js`
 
-맥(`local-web` 브랜치)이 이 세 파일의 커밋만 가져가므로, 다른 파일이 필요하면 고치지 말고 보고한다.
+작업은 두 PC 공통 브랜치 `main`에서 한다(`docs/platform-split-analysis.md` 8장). 다른 파일이 필요하면 고치지 말고 보고한다.
 
 ## 먼저 읽기
 

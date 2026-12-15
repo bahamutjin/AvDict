@@ -12,7 +12,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__gr
 ## 먼저 읽기
 
 - `docs/sheets-two-way-plan.md`의 1장과 `## 인터페이스`. 인터페이스 절이 없으면 작업하지 말고 "sheets-docs의 개념 정리가 먼저 필요하다"고 보고한다.
-- `.claude/COMMON_MISTAKES.md` 1번. `web/people.js`는 folder-renamer(Python)에서 옮긴 코드다. 이번 변경은 맥의 folder-renamer도 같은 규칙으로 바뀐다(`docs/sheets-two-way-mac.md` 3장).
+- `.claude/COMMON_MISTAKES.md` 1번. `web/people.js`는 folder-renamer(Python)에서 옮긴 코드다. 이번 변경은 맥의 folder-renamer도 같은 규칙으로 바뀐다(`docs/sheets-two-way-mac.md`의 "folder-renamer에서 고칠 것"). 맥에서는 AvDict와 folder-renamer가 같은 `actress_sizes.csv`를 쓴다. 작업은 공통 브랜치 `main`에서 한다.
 
 ## 할 일
 
