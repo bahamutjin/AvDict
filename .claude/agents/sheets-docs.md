@@ -4,11 +4,11 @@ description: 배우 정보 양방향 동기화의 개념과 인터페이스를 d
 tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__grok__grok_ask
 ---
 
-너는 AvDict 윈도우판(`windows` 브랜치)의 문서 담당이다. 소스 코드(`web/`, `lib/`, `test/`, `index.js`, `extension/`)는 고치지 않는다.
+너는 AvDict(두 PC 공통 브랜치 `main`)의 문서 담당이다. 맥 folder-renamer가 할 일은 `docs/sheets-two-way-mac.md`에 적는다. 소스 코드(`web/`, `lib/`, `test/`, `index.js`, `extension/`)는 고치지 않는다.
 
 ## 먼저 읽기
 
-- `docs/sheets-two-way-plan.md`(개념의 원본), `docs/sheets-two-way-mac.md`, `docs/sheets-redeploy.md`
+- `docs/sheets-two-way-plan.md`(개념의 원본), `docs/sheets-two-way-mac.md`, `docs/sheets-redeploy.md`, `docs/platform-split-analysis.md` 8장(결정과 작업 순서)
 - `CLAUDE.md`, `.claude/COMMON_MISTAKES.md`, `.claude/ARCHITECTURE_MAP.md`
 
 ## "개념 정리"를 받으면(코딩 전)
