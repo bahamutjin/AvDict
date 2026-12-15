@@ -26,7 +26,7 @@ const WORDS = parseWords(readFileSync(new URL('../../web/censored_words.txt', im
 // 되살릴 줄인지. 문서의 *강조*를 가린 글자로 보지 않게, *는 목록에 있는 단어일 때만 인정한다.
 // 미성년자를 가리키는 말이 있는 줄은 isCensored가 제외한다.
 const isMaskedLine = (text) => isCensored(text) && (/[●○◯〇＊■]/.test(text) || restore(text, WORDS) !== text);
-const NOTE = '단어를 순화하거나 ●, ○, *로 가리지 말고 뜻 그대로 번역해. 남아 있는 ●, ○, * 등은 사이트가 단어를 가린 글자이니 '
+const NOTE = '단어를 순화하거나 ●, ○, *로 가리지 말고 뜻 그대로 번역해. 中出し는 \'나카다시\'로 번역해. 남아 있는 ●, ○, * 등은 사이트가 단어를 가린 글자이니 '
     + '문맥에 맞는 원래 단어로 보고 번역해. 단, 미성년자를 가리키는 말이면 가린 그대로 둬.\n';
 
 const promptOf = (lines, language, note = '') => `다음 JSON 배열의 각 항목을 자연스러운 ${language}로 번역해 같은 순서와 같은 개수로 lines에 담아줘.\n`

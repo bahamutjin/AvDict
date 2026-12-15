@@ -28,6 +28,12 @@ describe('가린 단어', () => {
         for (const title of ['監●された人妻', '女●師の調●', '유부녀를 감● 조●']) expect(isCensored(title)).toBe(true);
     });
 
+    it('中●し는 中学으로 보지 않고 中出し로 되살려 나카다시로 번역하게 한다', () => {
+        expect(isCensored('人妻 中●し')).toBe(true);
+        expect(toTranslate('人妻 中●し', words)).toMatch(/^人妻 中出し\n\(참고: .*나카다시/);
+        for (const title of ['中●生', '中●の制服']) expect(isCensored(title)).toBe(false);
+    });
+
     it('직접 추가한 단어를 긴 것부터 쓰고, 설명과 잘못된 줄은 무시한다', () => {
         const custom = parseWords('﻿# 설명 ● = x\r\nA●B = 짧음\r\nA●BC = 긺\r\n가림없음 = x\r\n●만\r\n');
         expect(restore('A●BC A*B 가림없음', custom)).toBe('긺 짧음 가림없음');
