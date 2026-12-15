@@ -88,6 +88,13 @@ describe('맥', () => {
         expect(failed).toEqual([]);
     });
 
+    it('시동 디스크를 뺀 /Volumes 아래 볼륨을 다른 드라이브로 준다', () => {
+        const list = () => ['Macintosh HD', 'NAS', '.timemachine', '영상'];
+        const real = (path) => (path === '/Volumes/Macintosh HD/' ? '/' : path);
+        expect(createPlatform({ platform: 'darwin', list, real }).otherDrives()).toEqual(['/Volumes/NAS/', '/Volumes/영상/']);
+        expect(createPlatform({ platform: 'darwin', list: () => { throw new Error('없음'); } }).otherDrives()).toEqual([]);
+    });
+
     it('Finder로 폴더를 연다', () => {
         const { run, calls } = fakeRun();
         createPlatform({ platform: 'darwin', run }).showFolder('/Volumes/NAS/A, B');

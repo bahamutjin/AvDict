@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { movePath, nameOf, parentOf, rootOf } from '../web/paths.js';
+import { movePath, nameOf, parentOf, rootOf, separatorOf } from '../web/paths.js';
 import { movedOutside, savedImages, undoableRenames } from '../web/history.js';
 
 describe('Windows 경로', () => {
@@ -9,10 +9,17 @@ describe('Windows 경로', () => {
         expect(nameOf('A-1')).toBe('A-1');
     });
 
-    it('드라이브와 공유 폴더의 루트를 찾고, Mac 경로는 모른다고 본다', () => {
+    it('드라이브, 공유 폴더, 맥 볼륨의 루트를 찾고, 맥 시동 디스크는 모른다고 본다', () => {
         expect(rootOf('G:\\영상\\A-1')).toBe('G:\\');
         expect(rootOf('\\\\nas\\영상\\가\\A-1')).toBe('\\\\nas\\영상\\');
-        expect(rootOf('/Volumes/NAS/A-1')).toBe('');
+        expect(rootOf('/Volumes/NAS/A-1')).toBe('/Volumes/NAS/');
+        expect(rootOf('/Users/me/A-1')).toBe('');
+    });
+
+    it('맥 경로는 /, 윈도우 경로는 \\로 잇는다', () => {
+        expect(separatorOf('/Volumes/NAS/가')).toBe('/');
+        expect(separatorOf('G:\\가')).toBe('\\');
+        expect(separatorOf('\\\\nas\\가')).toBe('\\');
     });
 
     it('하위 경로만 옮기고 이름이 비슷한 폴더는 그대로 둔다', () => {

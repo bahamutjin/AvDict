@@ -28,7 +28,7 @@ import { isCensored, parseWords, toTranslate, translateInOrder } from './uncenso
 import { watchVersion } from './version.js';
 import { updateWorks, worksIn } from './works.js';
 import { createBridge } from './bridge.js';
-import { actressCsv, chooseFolder, prepareChooser, showFolder } from './platform.js';
+import { actressCsv, chooseFolder, otherDrives, prepareChooser, showFolder } from './platform.js';
 import { WAIT_LIMIT } from '../lib/chrome.js';
 
 const PORT = Number(process.env.PORT) || 4310;
@@ -368,8 +368,6 @@ function followPath(before, after) {
 }
 
 // 시스템 드라이브를 뺀 모든 드라이브
-const otherDrives = () => [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => `${letter}:\\`)
-    .filter(drive => drive !== rootOf(process.env.SystemRoot || 'C:\\Windows') && existsSync(drive));
 
 // '배우별 모아보기' 탭. drives: 모든 드라이브를 읽는다, paths: 이 위치를 읽는다, remove: 목록에서 뺀다. 없으면 저장한 목록을 준다.
 async function showLibrary({ drives, paths = drives ? otherDrives() : [], remove }) {

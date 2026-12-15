@@ -1,5 +1,5 @@
 // '배우별 모아보기' 탭: 여러 드라이브에 흩어진 작품을 배우별로 보여 주고, 고른 작품을 배우 폴더 하나로 옮긴다.
-import { nameOf, parentOf, rootOf } from '/paths.js';
+import { nameOf, parentOf, rootOf, separatorOf } from '/paths.js';
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, props, ...children) => {
@@ -9,9 +9,9 @@ const make = (tag, props, ...children) => {
 };
 const sizeText = (bytes) => (bytes >= 1024 ** 4 ? `${(bytes / 1024 ** 4).toFixed(2)}TB` : bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)}GB` : `${Math.ceil(bytes / 1024 ** 2)}MB`);
 const sum = (items) => items.reduce((total, { size }) => total + size, 0);
-const trimEnd = (path) => path.replace(/\\$/, '');
+const trimEnd = (path) => path.replace(/[\\/]$/, '');
 const driveOf = (path) => trimEnd(rootOf(path)) || path;
-const within = (path, folder) => path.toLowerCase().startsWith(`${trimEnd(folder).toLowerCase()}\\`);
+const within = (path, folder) => path.toLowerCase().startsWith(`${trimEnd(folder).toLowerCase()}${separatorOf(folder)}`);
 const grade = ({ rating }) => rating.match(/^A+/)?.[0].length ?? 0;
 const UNKNOWN = { ja: '', ko: '배우를 모르는 작품', sizes: '', homes: [] };
 
@@ -133,7 +133,7 @@ export function createGather({ api, say, job, watchProgress, pickFolder }) {
         try {
             const path = await pickFolder(target && parentOf(target));
             if (!path || open !== actor.ja) return;
-            added = nameOf(path).normalize('NFC').includes(actor.ja) ? path : `${trimEnd(path)}\\${actor.folder}`;
+            added = nameOf(path).normalize('NFC').includes(actor.ja) ? path : `${trimEnd(path)}${separatorOf(path)}${actor.folder}`;
             choose(added);
         } catch (err) {
             say(err.message, true);

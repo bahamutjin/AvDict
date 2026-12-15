@@ -252,13 +252,13 @@ M2에서 꼭 확인할 것:
 | 3 | `origin/windows`에서 `main`을 만들고 `web/platform.js`로 플랫폼 부분을 모은다. 윈도우 동작은 그대로 | 윈도우: `npm test`, `npm run test:features -- --offline` | **완료**(`105ee3a`). `main`은 아직 원격에 없음 |
 | 4 | 맥 어댑터(폴더 선택, `/Volumes`, agy 위치, 1단계 결과에 따른 Chrome), 배우 CSV 위치 설정, folder-renamer 호환 수정 | 맥: `npm test`, folder-renamer 테스트, 시험 서버 | 일부. 폴더 선택(osascript), Finder 열기, Chrome 열기, `start-web.command`, 배우 CSV 위치(`ACTRESS_CSV`)는 `main`에 있음. folder-renamer 수정은 작업 폴더에 있음(커밋 전). 남은 것은 아래 |
 | 5 | winAvDict, macAvDict 폴더로 받아 며칠 사용 | 두 PC에서 조회, 이름 변경, 이미지 저장 | 남음 |
-| 6 | `main`에서 배우 정보 양방향 동기화(`docs/sheets-two-way-plan.md`) → Apps Script 한 번 재배포 → 첫 동기화 | 계획 5장 | 코드 **완료**(`170802e`, `36875ea`). 재배포와 첫 동기화가 남음 |
+| 6 | `main`에서 배우 정보 양방향 동기화(`docs/sheets-two-way-plan.md`) → Apps Script 한 번 재배포 → 첫 동기화 | 계획 5장 | 코드 **완료**(`170802e`, `36875ea`). 재배포 **완료**(2026-12-16, 예전 `groups` 요청도 그대로 받음). 윈도우 첫 동기화 **완료**. 맥 첫 동기화가 남음 |
 | 7 | 남은 윈도우 작업(배우 관리 탭, 폴더명 배우 등록)을 `main`에서 | 두 PC에서 테스트 | 남음 |
 
-4단계에서 남은 맥 항목:
+4단계에서 남은 맥 항목(2026-12-16: `rootOf`와 `otherDrives`는 코드를 고쳤고, 맥에서 확인만 남음):
 
 | 곳 | 지금 | 맥에서 생기는 일 |
 |---|---|---|
-| `web/paths.js` `rootOf` | 드라이브 문자와 `\\서버\공유`만 안다 | `/Volumes/…` 경로에 `''`를 준다. `web/scan.js` `isGone`이 늘 `false`여서 앱 밖에서 옮긴 폴더를 `history.csv`에 고쳐 쓰지 않는다. 배우별 모아보기(`web/gather.js`)는 드라이브별로 묶지 못하고, 옮길 때 같은 디스크도 다른 드라이브로 센다 |
-| `web/server.js` `otherDrives` | `A:\`~`Z:\`만 찾는다 | 배우별 모아보기의 **모든 드라이브**가 맥에서 아무것도 찾지 못한다 |
-| `web/agy.js` `agyCli` | `AppData/Local/agy/bin/agy.exe` 고정 | 맥에서 agy를 찾지 못해 agy 번역, 제목 줄이기, 한국어 배우명이 안 된다 |
+| `web/paths.js` `rootOf` | **고침**: `/Volumes/이름/`도 루트로 본다. 모아보기(`web/gather.js`)도 맥 경로를 `/`로 잇는다(`separatorOf`). 고치기 전에는 | `/Volumes/…` 경로에 `''`를 준다. `web/scan.js` `isGone`이 늘 `false`여서 앱 밖에서 옮긴 폴더를 `history.csv`에 고쳐 쓰지 않는다. 배우별 모아보기(`web/gather.js`)는 드라이브별로 묶지 못하고, 옮길 때 같은 디스크도 다른 드라이브로 센다 |
+| `web/platform.js` `otherDrives` | **고침**: 맥은 시동 디스크를 뺀 `/Volumes/*`를 준다. 고치기 전에는 `A:\`~`Z:\`만 찾아서 | 배우별 모아보기의 **모든 드라이브**가 맥에서 아무것도 찾지 못한다 |
+| `web/agy.js` `agyCli` | `AppData/Local/agy/bin/agy.exe` 고정. 맥에서 agy가 설치된 위치(`which agy`)를 확인한 뒤 고친다 | 맥에서 agy를 찾지 못해 agy 번역, 제목 줄이기, 한국어 배우명이 안 된다 |

@@ -6,6 +6,8 @@
 
 **지금 쓰는 맥의 AvDict 폴더와 자료는 바꾸지 않습니다.** 시험용 폴더와 자료 복사본만 씁니다.
 
+> **시작 전 주의 (2026-12-16)**: Apps Script는 새 버전으로 재배포되었습니다. 맥의 지금 AvDict(`local-web`)는 배우 정보를 예전 묶음 방식으로 보내므로, 보낸 묶음 안의 남는 줄을 시트에서 지울 수 있습니다. **`local-web` AvDict는 켜지 않습니다.** 켜져 있으면 진행 중인 작업이 없는지 확인한 뒤 끕니다. 시험이 끝나면 5장대로 `main`으로 옮깁니다.
+
 ## 1. 준비
 
 1. 맥에서 지금 켜 둔 AvDict를 끕니다. 확장 프로그램은 4310 포트만 읽을 수 있어서(`extension/manifest.json`의 `host_permissions`) 시험 서버가 4310을 써야 합니다. 진행 중인 작업이 없는지 먼저 확인합니다.
@@ -85,8 +87,25 @@
 ## 4. 끝내기
 
 1. 시험 서버를 끄고(`Ctrl+C`) 확장 프로그램을 끄거나 그대로 둡니다(사용자에게 묻기).
-2. 지금 쓰던 맥 AvDict를 다시 켭니다.
+2. 예전(`local-web`) AvDict는 다시 켜지 않습니다. 5장대로 `main`으로 옮깁니다.
 3. `/tmp/avdict-test`와 받은 폴더는 지워도 됩니다(사용자에게 묻기).
+
+## 5. 맥을 `main`으로 옮기기
+
+시험 결과와 관계없이 합니다. 3번이나 5번 시험이 실패했으면 먼저 `web/platform.js`에 AppleScript 방식을 넣습니다(`docs/platform-split-analysis.md` 8장).
+
+1. 맥 AvDict 작업 폴더에서 `git fetch && git switch main` 후 `npm ci`. `npm test`가 통과하는지 봅니다.
+2. folder-renamer에서 `git pull`(`b373cc6`, AvDict 호환 수정).
+3. folder-renamer `.gitignore`에 `backup/`이 있는지 봅니다(AvDict가 배우 CSV 옆에 하루 하나씩 백업을 만듭니다).
+4. 맥 `.env`(AvDict 폴더)에 두 줄을 넣습니다.
+   - `ACTRESS_CSV=<folder-renamer 폴더>/actress_sizes.csv`
+   - `SHEETS_URL=` 윈도우와 같은 웹 앱 주소(배포 관리의 `…/exec`)
+5. 첫 동기화 전에 folder-renamer의 `actress_sizes.csv`를 따로 복사해 둡니다.
+6. `start-web.command`로 켭니다. 켜지면 맥의 첫 동기화가 돌아갑니다.
+7. 동기화 창의 "값이 다른 칸" 목록을 봅니다. 다음 동기화부터 이 칸에는 CSV 값이 시트에 쓰이므로, 시트 값이 맞으면 그 전에 CSV를 고칩니다.
+8. 시트 `배우 정보`의 줄 수가 줄지 않았고 `생년월일` 열이 남았는지, CSV 줄이 줄지 않았는지 봅니다.
+9. 확인할 것: 모아보기의 **모든 드라이브**가 `/Volumes`의 볼륨을 읽는지, 같은 볼륨 안에서 옮길 때 복사로 세지 않는지, 앱 밖에서 옮긴 폴더를 찾아 이력을 고치는지, `which agy` 위치(`web/agy.js`를 고칠 때 씀).
+10. 맥에서 정할 것((a)~(f))은 `docs/sheets-two-way-mac.md`에 있습니다.
 
 ## Claude Code에게
 
