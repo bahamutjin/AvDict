@@ -9,6 +9,7 @@ import { extractCode } from './scan.js';
 
 const ADD_SCRIPT = fileURLToPath(new URL('./add_actress.py', import.meta.url));
 const LINK_SCRIPT = fileURLToPath(new URL('./link_actress.py', import.meta.url));
+const MERGE_SCRIPT = fileURLToPath(new URL('./merge_sheet_actresses.py', import.meta.url));
 const TITLE_SCRIPT = fileURLToPath(new URL('./translate_title.py', import.meta.url));
 const SIZE_SCRIPT = fileURLToPath(new URL('./actress_size.py', import.meta.url));
 
@@ -87,6 +88,19 @@ export function createFolderRenamer(dir) {
         }
     }
 
+    // 구글 시트 '배우 정보'의 줄(rows: [[제목...], [값...]])을 CSV에 합친다. 값이 다르면 CSV를 따른다. { added, filled }
+    async function mergeSheet(rows) {
+        if (!existsSync(join(dir, 'common.py'))) return { added: 0, filled: 0 };
+        const child = promisify(execFile)('python3', [MERGE_SCRIPT, dir], { timeout: 30000, maxBuffer: 1024 * 1024 });
+        child.child.stdin.on('error', () => {});
+        child.child.stdin.end(JSON.stringify(rows));
+        try {
+            return JSON.parse((await child).stdout.trim().split('\n').pop());
+        } catch (err) {
+            throw new Error(`구글 시트의 배우 정보 가져오기 실패: ${(err.stderr || err.message).trim().split('\n').pop()}`);
+        }
+    }
+
     const python = join(dir, 'venv/bin/python');
     const canFindSizes = existsSync(python);
 
@@ -126,5 +140,5 @@ export function createFolderRenamer(dir) {
 
     const chooseSize = (ja, ko, site) => runSize('choose', { ja, ko, site });
 
-    return { people, codes, add, link, translated, translate, canTranslate: canFindSizes, canFindSizes, sizeResults, findSizes, chooseSize };
+    return { people, codes, add, link, mergeSheet, translated, translate, canTranslate: canFindSizes, canFindSizes, sizeResults, findSizes, chooseSize };
 }

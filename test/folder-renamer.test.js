@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
@@ -67,5 +67,13 @@ describe('folder-renamer', () => {
         writeFileSync(join(dir, 'size_lookups.json'), JSON.stringify({ 新名: { sites: { 'a.com': 'B80(C컵)-W55-H80' } } }));
         await shared.chooseSize('新名', '새 이름', 'a.com');
         expect(shared.people().旧名.sizes).toBe('B80(C컵)-W55-H80');
+
+        // 시트의 배우 정보를 합친다: CSV의 빈 칸만 채우고, 없는 배우와 열은 추가하고, 다른 값은 CSV를 따른다.
+        expect(await shared.mergeSheet([['ja', 'ko', 'sizes', '생년월일'], ['新名', '다른 이름', 'B90-W60-H90', '2000-01-01'],
+            ['新名', '새 이름', 'B81-W55-H80', ''], ['他人', '타인', '', '1999-09-09']])).toEqual({ added: 1, filled: 1 });
+        expect(shared.people().新名).toEqual({ ko: '새 이름', sizes: 'B80(C컵)-W55-H80' });
+        expect(shared.people().他人).toEqual({ ko: '타인', sizes: '' });
+        expect(readFileSync(join(dir, 'actress_sizes.csv'), 'utf-8')).toContain('2000-01-01');
+        expect(await shared.mergeSheet([['ja', 'ko'], ['新名', '새 이름']])).toEqual({ added: 0, filled: 0 });
     }, 60000);
 });

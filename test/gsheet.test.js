@@ -19,7 +19,7 @@ describe('createSheetSync', () => {
         writeFileSync(env, `SHEETS_URL=${URL}\n`);
         writeFileSync(files.이력, '﻿일시,제목,메모\r\n2026,"쉼표, ""따옴표""\n줄",\'=1+1\r\n2027,짧은 줄\r\n');
         writeFileSync(files.배우, 'ja,ko\n葵,아오이\n');
-        answer(() => Response.json({ ok: true, version: 2, url: 'https://docs.google.com/x' }));
+        answer(() => Response.json({ ok: true, version: 3, url: 'https://docs.google.com/x' }));
         vi.useFakeTimers();
         vi.spyOn(console, 'error').mockImplementation(() => {});
     });
@@ -60,6 +60,15 @@ describe('createSheetSync', () => {
         expect(bodies()).toEqual([{ name: '배우', header: ['ja', 'ko'], groups: { 楓: [['楓', '카에데']] } }]);
     });
 
+    it('보내기 전에 시트 내용을 받아 합칠 시트만 먼저 합친다', async () => {
+        answer(() => Response.json({ ok: true, version: 3, rows: [['ja', 'ko'], ['楓', '카에데']] }));
+        const pull = vi.fn(async () => writeFileSync(files.배우, 'ja,ko\n葵,아오이\n楓,카에데\n'));
+        await createSheetSync(env, files, { 배우: pull }).sync();
+        expect(pull).toHaveBeenCalledWith([['ja', 'ko'], ['楓', '카에데']]);
+        expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([[URL, 'POST'], [`${URL}?name=${encodeURIComponent('배우')}`, undefined], [URL, 'POST']]);
+        expect(JSON.parse(fetch.mock.calls[2][1].body).groups).toEqual({ 葵: [['葵', '아오이']], 楓: [['楓', '카에데']] });
+    });
+
     it('시트의 스크립트가 예전 버전이면 다시 배포하라고 알린다', async () => {
         answer(() => Response.json({ ok: false, error: 'TypeError' }));
         expect((await createSheetSync(env, files).sync()).error).toContain('새 버전으로 배포');
@@ -69,7 +78,7 @@ describe('createSheetSync', () => {
         answer(() => new Response('<html>로그인</html>'));
         const { sync, report } = createSheetSync(env, files);
         expect((await sync()).error).toContain('모든 사용자');
-        answer(() => Response.json({ ok: true, version: 2 }));
+        answer(() => Response.json({ ok: true, version: 3 }));
         await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
         await sync();
         expect(report()).toMatchObject({ error: '', rows: { 이력: 2, 배우: 1 } });

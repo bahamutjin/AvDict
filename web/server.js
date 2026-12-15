@@ -33,7 +33,8 @@ const actresses = createActresses(
 );
 const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
 const subtitleStore = createSubtitleStore(process.env.AVDICT_SUBTITLES || fileURLToPath(new URL('../subtitles.json', import.meta.url)));
-const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS, '배우 정보': join(FOLDER_RENAMER, 'actress_sizes.csv') });
+const sheets = createSheetSync(ENV_FILE, { '작업 이력': HISTORY, '작품 목록': WORKS, '배우 정보': join(FOLDER_RENAMER, 'actress_sizes.csv') },
+    { '배우 정보': (rows) => folderRenamer.mergeSheet(rows) });
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
 const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
