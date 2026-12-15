@@ -11,3 +11,4 @@ coverage/
 /.env
 /actress_names.json
 /data/
+/.sheets-sent.json

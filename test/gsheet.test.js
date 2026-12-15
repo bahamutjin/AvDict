@@ -19,7 +19,7 @@ describe('createSheetSync', () => {
         writeFileSync(env, `SHEETS_URL=${URL}\n`);
         writeFileSync(files.이력, '﻿일시,제목,메모\r\n2026,"쉼표, ""따옴표""\n줄",\'=1+1\r\n2027,짧은 줄\r\n');
         writeFileSync(files.배우, 'ja,ko\n葵,아오이\n');
-        answer(() => Response.json({ ok: true, url: 'https://docs.google.com/x' }));
+        answer(() => Response.json({ ok: true, version: 2, url: 'https://docs.google.com/x' }));
         vi.useFakeTimers();
         vi.spyOn(console, 'error').mockImplementation(() => {});
     });
@@ -30,27 +30,46 @@ describe('createSheetSync', () => {
         rmSync(dir, { recursive: true });
     });
 
-    it('CSV를 해석해 시트별로 보내고, 바뀐 파일만 다시 보낸다', async () => {
+    it('CSV를 해석해 첫 열 값별로 묶어 보내고, 바뀐 묶음만 다시 보낸다', async () => {
         const { sync } = createSheetSync(env, files);
         expect(await sync()).toMatchObject({ ready: true, rows: { 이력: 2, 배우: 1 }, error: '', sheet: 'https://docs.google.com/x' });
         expect(fetch.mock.calls[0][0]).toBe(URL);
         expect(bodies()).toEqual([
-            { name: '이력', rows: [['일시', '제목', '메모'], ['2026', '쉼표, "따옴표"\n줄', '=1+1'], ['2027', '짧은 줄', '']] },
-            { name: '배우', rows: [['ja', 'ko'], ['葵', '아오이']] },
+            { name: '이력', header: ['일시', '제목', '메모'], groups: { 2026: [['2026', '쉼표, "따옴표"\n줄', '=1+1']], 2027: [['2027', '짧은 줄', '']] } },
+            { name: '배우', header: ['ja', 'ko'], groups: { 葵: [['葵', '아오이']] } },
         ]);
 
         fetch.mockClear();
-        writeFileSync(files.배우, 'ja,ko\n葵,아오이 츠카사\n');
+        writeFileSync(files.배우, 'ja,ko\n葵,아오이 츠카사\n葵,아오이\n楓,카에데\n');
         writeFileSync(files.이력, '');   // 비어 버린 파일로 시트를 지우지 않는다.
         await sync();
-        expect(bodies().map(({ name }) => name)).toEqual(['배우']);
+        expect(bodies()).toEqual([{ name: '배우', header: ['ja', 'ko'], groups: { 葵: [['葵', '아오이 츠카사'], ['葵', '아오이']], 楓: [['楓', '카에데']] } }]);
+
+        fetch.mockClear();
+        await sync();
+        expect(fetch).not.toHaveBeenCalled();
+        await sync(true);   // 다시 보내기는 모든 묶음을 보낸다.
+        expect(bodies().map(({ name, groups }) => [name, Object.keys(groups)])).toEqual([['배우', ['葵', '楓']]]);
+    });
+
+    it('보낸 내용을 기억해 서버를 다시 켜도 바뀐 것만 보낸다', async () => {
+        await createSheetSync(env, files).sync();
+        fetch.mockClear();
+        writeFileSync(files.배우, 'ja,ko\n葵,아오이\n楓,카에데\n');
+        await createSheetSync(env, files).sync();
+        expect(bodies()).toEqual([{ name: '배우', header: ['ja', 'ko'], groups: { 楓: [['楓', '카에데']] } }]);
+    });
+
+    it('시트의 스크립트가 예전 버전이면 다시 배포하라고 알린다', async () => {
+        answer(() => Response.json({ ok: false, error: 'TypeError' }));
+        expect((await createSheetSync(env, files).sync()).error).toContain('새 버전으로 배포');
     });
 
     it('실패하면 알리고 5분 뒤 다시 보낸다', async () => {
         answer(() => new Response('<html>로그인</html>'));
         const { sync, report } = createSheetSync(env, files);
         expect((await sync()).error).toContain('모든 사용자');
-        answer(() => Response.json({ ok: true }));
+        answer(() => Response.json({ ok: true, version: 2 }));
         await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
         await sync();
         expect(report()).toMatchObject({ error: '', rows: { 이력: 2, 배우: 1 } });
