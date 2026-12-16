@@ -211,8 +211,8 @@ export function createFeedTab({ api, say, job }) {
         own && make('span', { className: 'badge', textContent: '본인' }), make('p', { textContent: text, title: original }),
         make('small', {}, link(`${name} @${account}`, `https://x.com/${account}`), ` · ${date} · `, link('모음 글', url)));
     function reactionBox(reaction) {
-        if (!reaction) return null;
-        const lines = [['소식', reaction.news], ['팬 반응', reaction.mood]].filter(([, text]) => text);
+        const lines = [['소식', reaction?.news], ['팬 반응', reaction?.mood]].filter(([, text]) => text);
+        if (!lines.length && !reaction?.posts.length) return null;
         return make('section', { className: 'reaction', ariaLabel: 'SNS 요약' },
             ...lines.flatMap(([label, text]) => [make('h3', { textContent: label }), make('p', { textContent: text })]),
             make('small', { textContent: `X 게시물 ${count(reaction.total)}개 요약 · ${reaction.date}` }),

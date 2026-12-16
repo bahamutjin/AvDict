@@ -90,8 +90,9 @@ export async function reactionsWithAgy(actor, posts, cli) {
         + '반응: 팬들이 무엇을 좋아하고 기대하거나 아쉬워하는지 한 문장(최대 3줄, 없으면 쓰지 마)\n'
         + '게시물 번호: 그 게시물의 자연스러운 번역(팬의 감상이나 본인 글이 잘 드러나는 것만 최대 5줄. 예: "12: 번역")\n'
         + '사람 이름은 한국어 발음으로 적어. 광고, 작품 소개문, 이름만 나열한 글은 빼. 성적인 묘사, 확인되지 않은 소문, 범죄·사생활 이야기, 비방은 쓰지 마. 원문에 없는 내용은 넣지 마.\n게시물:\n'
-        + list, cli, { seconds: 180, check: checkSummary });
+        + list, cli, { seconds: 180, check: text => (text ?? '').trim() });
     const result = parseReactions(answer);
-    if (!result.news.length && !result.mood.length && !result.quotes.length) throw new Error('Gemini AI Pro 요약 실패: 형식이 다른 답입니다.');
+    // 빈 답은 쓸 내용이 없다는 뜻이다(이름이 일반 낱말과 같은 배우 등).
+    if (answer && !result.news.length && !result.mood.length && !result.quotes.length) throw new Error('Gemini AI Pro 요약 실패: 형식이 다른 답입니다.');
     return result;
 }
