@@ -1,0 +1,79 @@
+// 피드 탭에 보여 줄 자료: 글, 글이나 순위에 나온 배우와 품번
+const values = result => result.rows.map(row => row.map(cell => cell.value ?? ''));
+const number = text => (text === '' ? null : Number(text));
+const HOT = 2;   // 최근 30일에 이만큼 언급되면 🔥
+
+// 배우는 일본어 대표 이름(ja), 작품은 품번(code)으로 서로를 가리킨다.
+export async function readFeed(run) {
+    const results = await run([
+        [`SELECT g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지"
+            FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인 WHERE g.상태 = '읽음' ORDER BY g."글 날짜" DESC, g."찾은 날" DESC`],
+        ['SELECT "게시글 주소", 종류, 값, 내용 FROM 게시글_태그'],
+        ['SELECT 종류, 값, 출처, 기간, 순위, 코멘트, "출처 주소" FROM 순위_기록 ORDER BY 기간 DESC, 순위'],
+        ['SELECT 종류, 값, "전체 글 수", "최근 30일 글 수" FROM 언급_순위'],
+        ['SELECT ja, ko, sizes, 생년월일 FROM 배우정보'],
+        ['SELECT ja, ko, 로마자, 데뷔일, 레이블, 소속사, 생년월일, 출신지, 키, 쓰리사이즈 FROM 배우정보_프로필'],
+        ['SELECT ja, 종류, 계정, 주소, 구분 FROM 배우정보_SNS ORDER BY 구분 DESC'],
+        [`SELECT ja, 종류, 경로 FROM 배우_이미지 ORDER BY CASE 종류 WHEN '프로필' THEN 0 WHEN '갤러리' THEN 1 WHEN '순위' THEN 2 ELSE 3 END, 순서, 날짜 DESC`],
+        ['SELECT 품번, "한국어 제목", "일본어 제목", 발매일 FROM 작품정보'],
+        ['SELECT 품번, ja FROM 작품_배우'],
+        ['SELECT 품번, 종류, 경로 FROM 작품_이미지 ORDER BY 품번, 순서'],
+        ["SELECT 품번 FROM 품번_속성 WHERE 속성 = 'LTX'"],
+    ]);
+    const [posts, tags, ranks, mentions, master, profiles, sns, photos, titles, casts, shots, ltx] = results.map(values);
+
+    const actors = new Map();
+    const works = new Map();
+    const find = (kind, value) => {
+        const map = kind === '배우' ? actors : works;
+        if (!map.has(value)) map.set(value, kind === '배우'
+            ? { ja: value, ko: '', roman: '', sizes: '', birth: '', debut: '', label: '', agency: '', home: '', height: '', images: [], sns: [], codes: [], ranks: [], notes: [], mentions: 0, recent: 0, hot: false }
+            : { code: value, ko: '', ja: '', date: '', actors: [], cover: '', shots: [], ltx: false, ranks: [], notes: [], mentions: 0, recent: 0, hot: false });
+        return map.get(value);
+    };
+
+    const feed = new Map(posts.map(([url, site, category, title, author, date, views, likes, comments, isLtx, summary, image]) => [url, {
+        url, site, category, title, author, date, views: number(views), likes: number(likes), comments: number(comments), ltx: Boolean(isLtx), summary, image, codes: [], actors: [],
+    }]));
+    for (const [url, kind, value, text] of tags) {
+        const post = feed.get(url);
+        if (!post) continue;
+        post[kind === '배우' ? 'actors' : 'codes'].push(value);
+        const item = find(kind, value);
+        if (text) item.notes.push({ text, url });
+    }
+    for (const [kind, value, source, period, rank, comment, url] of ranks) find(kind, value).ranks.push({ source, period, rank: Number(rank), comment, url });
+    // 소개는 최근 글부터
+    for (const { notes } of [...actors.values(), ...works.values()]) notes.sort((a, b) => feed.get(b.url).date.localeCompare(feed.get(a.url).date));
+    for (const [kind, value, all, recent] of mentions) {
+        const item = (kind === '배우' ? actors : works).get(value);
+        if (item) Object.assign(item, { mentions: Number(all), recent: Number(recent), hot: Number(recent) >= HOT });
+    }
+
+    for (const [ja, ko, roman, debut, label, agency, birth, home, height, sizes] of profiles) {
+        if (actors.has(ja)) Object.assign(actors.get(ja), { ko, roman, debut, label, agency, birth, home, height, sizes });
+    }
+    // 마스터 배우정보의 값이 먼저다.
+    for (const [ja, ko, sizes, birth] of master) {
+        const actor = actors.get(ja);
+        if (actor) Object.assign(actor, { ko: ko || actor.ko, sizes: sizes || actor.sizes, birth: birth || actor.birth });
+    }
+    for (const [ja, kind, account, url, role] of sns) actors.get(ja)?.sns.push({ kind, account, url, role });
+    for (const [ja, kind, path] of photos) {
+        const images = actors.get(ja)?.images;
+        if (images && !images.some(image => image.path === path)) images.push({ kind, path });
+    }
+    for (const [code, ko, ja, date] of titles) if (works.has(code)) Object.assign(works.get(code), { ko, ja, date });
+    for (const [code, ja] of casts) {
+        works.get(code)?.actors.push(ja);
+        actors.get(ja)?.codes.push(code);
+    }
+    for (const [code, kind, path] of shots) {
+        const work = works.get(code);
+        if (work && kind === '표지') work.cover = path;
+        else work?.shots.push(path);
+    }
+    for (const [code] of ltx) if (works.has(code)) works.get(code).ltx = true;
+    const byMentions = (a, b) => b.recent - a.recent || b.mentions - a.mentions || b.ranks.length - a.ranks.length;
+    return { posts: [...feed.values()], actors: [...actors.values()].sort(byMentions), works: [...works.values()].sort(byMentions) };
+}

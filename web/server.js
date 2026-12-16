@@ -67,7 +67,7 @@ const PULL_LIMIT = 15000;   // 폴더를 고를 때 배우 정보를 기다리�
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
 const CENSORED_WORDS = new URL('./censored_words.txt', import.meta.url);
-const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/gather.js': new URL('./gather.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
+const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/gather.js': new URL('./gather.js', import.meta.url), '/feed-tab.js': new URL('./feed-tab.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
 
 function run(file, args) {
     return new Promise((resolve) => {
@@ -489,7 +489,7 @@ const fetchPage = (url, readySelector) => bridge.read(url, readySelector);
 // 블로그 글 요약은 Gemini AI Pro(agy)에 맡긴다. 없으면 요약 없이 저장한다.
 const feed = createFeed({
     envFile: ENV_FILE, fetchPage, dataDir: DATA, describeWork,
-    summarize: text => (agyCli() ? summarizeWithAgy(text, agyCli()) : Promise.resolve('')),
+    summarize: (text, actor) => (agyCli() ? summarizeWithAgy(text, agyCli(), actor) : Promise.resolve('')),
 });
 
 // 구글 시트 한 장을 읽기만 한다(SHEETS_URL의 Apps Script doGet).
@@ -639,6 +639,7 @@ const API = {
     '/api/sheets': () => sheetsReport(sheets.report(), actorSheet.report()),
     '/api/sheets-sync': async () => sheetsReport(...await Promise.all([sheets.sync(true), actorSheet.sync(true)])),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
+    '/api/feed': () => feed.show(),
     '/api/feed-post': ({ url, again }) => feed.collectPost({ url, again }),
     '/api/feed-page': ({ url, page }) => feed.collectPage({ url, page }),
     '/api/feed-collect': ({ url, pages, again }) => feed.collect({ url, pages, again }),
@@ -708,6 +709,13 @@ const server = createServer(async (req, res) => {
         } catch (err) {
             return send(502, { error: `커버를 받지 못했습니다. ${err.message}` });
         }
+    }
+
+    if (req.method === 'GET' && req.url.startsWith('/feed/')) {
+        const image = await (async () => feed.image(decodeURIComponent(req.url.slice(1))))().catch(() => null);
+        if (!image) return send(404, { error: '이미지가 없습니다.' });
+        res.writeHead(200, { 'Content-Type': image.type, 'Cache-Control': 'private, max-age=86400' });
+        return res.end(image.bytes);
     }
 
     const handler = handlerOf(req);
