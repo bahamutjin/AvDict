@@ -496,7 +496,7 @@ const feed = createFeed({
     async linkNames(names) {
         for (const { ja, main, ko } of names) {
             store.add(main, ko);
-            await actresses.link(ja, main);
+            await actresses.link(ja, main, ko);
         }
         if (actorSheet.report().ready) await actorSheet.sync(true);
     },

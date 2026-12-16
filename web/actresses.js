@@ -161,8 +161,8 @@ export function createActresses(ownFile, shared) {
     const list = () => Object.entries(shared.people()).map(([ja, { ko, sizes, main = '', from = ko }]) => ({ ja, ko: from, sizes, main }));
 
     // ja를 main과 같은 배우로 묶는다(main이 비면 푼다). 바뀐 뒤 ja가 가리키는 배우를 돌려준다.
-    async function link(ja, main) {
-        await shared.link(ja, main);
+    async function link(ja, main, ko) {
+        await shared.link(ja, main, ko);
         return castOf('', { actresses: [ja] })[0];
     }
 

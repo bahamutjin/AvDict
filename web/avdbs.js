@@ -43,7 +43,7 @@ export function parseActorNames(html) {
     const $ = cheerio.load(html);
     const text = selector => $(selector).first().text().replace(/\s+/g, ' ').trim();
     const split = names => names.split(/[（()）/]/).map(name => name.trim()).filter(Boolean);
-    const ko = text('.inner_name_kr').replace(/\s*\(.*$/, '');
+    const ko = text('.inner_name_kr').replace(/\s*[(/].*$/, '');
     const [ja = '', ...spellings] = split(text('.inner_name_cn'));
     const same = name => name.replace(/\s/g, '') === ko.replace(/\s/g, '');
     const aliases = new Map(spellings.map(name => [name, { ja: name, ko, kind: '표기 차이' }]));

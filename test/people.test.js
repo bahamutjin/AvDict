@@ -118,6 +118,14 @@ describe('people', () => {
         error.mockRestore();
     });
 
+    it('대표를 바꾸면 새 대표의 빈 칸만 예전 이름의 값으로 채운다', () => {
+        write('ja,ko,sizes,used,source,original,updated,main,생년월일\r\n旧名,구명,B1,true,,,,,2000-01-01\r\n新名,,,true,,,,,\r\n他名,타명,B9,true,,,,,1999-01-01\r\n');
+        store.link('旧名', '新名', '신명');
+        expect(rows().find(row => row.ja === '新名')).toMatchObject({ ko: '신명', sizes: 'B1', 생년월일: '2000-01-01', main: '' });
+        store.link('新名', '他名', '다른 이름');
+        expect(rows().find(row => row.ja === '他名')).toMatchObject({ ko: '타명', sizes: 'B9', 생년월일: '1999-01-01' });
+    });
+
     it('사이즈를 찾으면 이름만 있던 줄에 채우고 줄과 모르는 열을 지우지 않는다', () => {
         const csv = 'ja,ko,sizes,used,source,original,updated,main,생년월일\r\n'
             + 'A,에이,B80-W55-H80,true,x,x,,,\r\nA,에이,,true,MIDE-192 제목,MIDE-192 제목,,,2000-01-01\r\nB,비,,true,y,y,,,1999-09-09\r\n';

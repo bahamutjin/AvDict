@@ -86,7 +86,8 @@ export function createPeople(dir, { csv = join(dir, 'actress_sizes.csv') } = {})
     }
 
     // ja를 대표 이름 main에 묶는다. main이 비어 있으면 푼다. 다른 이름이던 배우를 대표로 주면 대표를 서로 바꾼다.
-    function link(ja, main) {
+    // 대표의 빈 칸은 ja의 값(사이즈, 생년월일 등)과 ko로 채운다. 한국어명은 이름마다 다르므로 ja에서 가져오지 않는다.
+    function link(ja, main, ko = '') {
         const rows = readRows();
         const mains = new Map(rows.map(row => [row.ja, row.main || '']));
         if (!main) {
@@ -99,6 +100,13 @@ export function createPeople(dir, { csv = join(dir, 'actress_sizes.csv') } = {})
             mains.set(ja, '');
             for (const [name, old] of mains) if (name === ja || old === ja) mains.set(name, top);
             mains.set(top, '');
+            const target = rows.find(row => row.ja === top);
+            const from = rows.find(row => row.ja === ja && row.used === 'true' && row.sizes) ?? rows.find(row => row.ja === ja);
+            const filled = rows.some(row => row.ja === top && row.sizes);
+            for (const name of Object.keys(from).filter(key => key === 'sizes' || !FIELDS.includes(key))) {
+                if (from[name] && !target[name] && !(name === 'sizes' && filled)) target[name] = from[name];
+            }
+            target.ko ||= ko;
         }
         writeRows(rows.map(row => ({ ...row, main: mains.get(row.ja) })));
     }
