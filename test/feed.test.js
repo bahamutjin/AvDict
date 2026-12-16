@@ -101,7 +101,7 @@ it('공지와 중복을 빼고 새 글에만 태그를 붙인다', async () => {
 
 it('태그 저장 실패 시 페이지 전체를 되돌린다', async () => {
     const { collectPage } = setup(async () => row('a', '글') + row('b', 'LTX ABC-123'));
-    db.exec('CREATE TABLE 게시글_태그 (주소 TEXT, 종류 TEXT, 값 TEXT CHECK (0))');
+    db.exec('CREATE TABLE 게시글_태그 ("게시글 주소" TEXT, 종류 TEXT, 값 TEXT CHECK (0))');
     await expect(collectPage({ url })).rejects.toThrow(/CHECK/);
     expect(db.isTransaction).toBe(false);
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name='게시글'").get()).toBeUndefined();
@@ -252,7 +252,7 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
         [`${ksk}/ko/rankings-ko/b-ko/`]: post('기존(既存/Ki Son): 인터뷰', '<p>SSIS-001 이야기. 소속사는 ACT.</p>'),
     };
     const summarize = vi.fn(async text => `- 요약 ${text.length}`);
-    const { collectKsk } = setup(vi.fn(), undefined, undefined, summarize);
+    const { collect } = setup(vi.fn(), undefined, undefined, summarize);
     db.exec(`DROP TABLE 배우정보;
         CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '',
             main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
@@ -268,8 +268,8 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
         if (src.startsWith(ksk)) return pages[src] ? new Response(pages[src]) : new Response('', { status: 404 });
         return turso(src, init);
     });
-    await expect(collectKsk({ url: 'https://example.org/ko/category/x/' })).rejects.toThrow(/kskjapan/);
-    expect(await collectKsk({ url: `${ksk}/ko/category/rankings-ko` })).toEqual({ found: 2, read: 2, skipped: 0, failed: [], actors: 3, sns: 2 });
+    await expect(collect({ url: 'https://example.org/ko/category/x/' })).rejects.toThrow(/목록 주소/);
+    expect(await collect({ url: `${ksk}/ko/category/rankings-ko` })).toEqual({ found: 2, read: 2, skipped: 0, failed: [], actors: 3, sns: 2 });
     expect(db.prepare('SELECT ja, ko, 데뷔일, 소속사, 생년월일, 키, 쓰리사이즈 FROM 배우정보_프로필 ORDER BY ja').all()).toEqual([
         { ja: '新人', ko: '신인', 데뷔일: '2026-10-01', 소속사: 'LINX', 생년월일: '2004-01-02', 키: '160cm', 쓰리사이즈: 'B88(F컵)-W58-H86' },
         { ja: '既存', ko: '기존', 데뷔일: '', 소속사: 'ACT', 생년월일: '', 키: '158cm', 쓰리사이즈: 'B80(C컵)-W55-H80' },
@@ -288,14 +288,14 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
         { 종류: '배우', 값: '新人', '전체 글 수': 1, '사이트 수': 1 }, { 종류: '배우', 값: '既存', '전체 글 수': 2, '사이트 수': 1 },
         { 종류: '품번', 값: 'SSIS-001', '전체 글 수': 2, '사이트 수': 1 },
     ]);
-    expect(db.prepare('SELECT ja, 종류, 경로, "원본 주소" FROM 배우_이미지 ORDER BY ja, 종류').all()).toEqual([
-        { ja: '新人', 종류: 'SNS', 경로: join('feed', 'actors', '新人', 'blog.kskjapan-store.com_ko_rankings-ko_a-ko_.jpg'), '원본 주소': 'https://pbs.twimg.com/media/p.jpg' },
-        { ja: '新人', 종류: '프로필', 경로: join('feed', 'actors', '新人', 'profile.jpg'), '원본 주소': 'https://pbs.twimg.com/profile_images/1/a_400x400.jpg' },
+    expect(db.prepare('SELECT ja, 종류, 경로, "출처 주소" AS 출처 FROM 배우_이미지 ORDER BY ja, 종류').all()).toEqual([
+        { ja: '新人', 종류: 'SNS', 경로: join('feed', 'actors', '新人', 'blog.kskjapan-store.com_ko_rankings-ko_a-ko_.jpg'), 출처: `${ksk}/ko/rankings-ko/a-ko/` },
+        { ja: '新人', 종류: '프로필', 경로: join('feed', 'actors', '新人', 'profile.jpg'), 출처: '' },
         // 두 글의 대표 이미지가 같은 주소라 먼저 받은 파일을 쓴다.
-        { ja: '既存', 종류: '글', 경로: join('feed', 'blog.kskjapan-store.com', 'a-ko', '1.png'), '원본 주소': '' },
+        { ja: '既存', 종류: '글', 경로: join('feed', 'blog.kskjapan-store.com', 'a-ko', '1.png'), 출처: expect.stringContaining('/b-ko/') },
     ]);
     expect(readFileSync(join(dir, 'feed', 'actors', '新人', 'profile.jpg'))).toEqual(Buffer.from([8]));
-    expect(await collectKsk({ url: `${ksk}/ko/category/rankings-ko/` })).toMatchObject({ read: 0, skipped: 2 });
+    expect(await collect({ url: `${ksk}/ko/category/rankings-ko/` })).toMatchObject({ read: 0, skipped: 2 });
     expect(summarize).toHaveBeenCalledTimes(2);
 });
 
@@ -309,14 +309,14 @@ it('메모리레인 순위: 한국어명만 있는 배우는 아는 이름일 �
             <h4>1위 신인(Shin, 新人)</h4><ul><li>2025년 12월 데뷔</li></ul><p>평가</p>`),
         [`${site}/works/`]: post('2025년 AV 시장 총결산! 인기 품번', `<h5>2위 신인(Shin, 新人)</h5><ul><li>품번 : SNOS-008</li></ul><p>평</p><h5>1위 MIDA-039(가, 나)</h5><p>공동</p>`),
     };
-    const { collectRanking } = setup(vi.fn());
+    const { collect } = setup(vi.fn());
     db.exec(`DROP TABLE 배우정보;
         CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '',
             main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
         INSERT INTO 배우정보 (ja, ko) VALUES ('既存', '기존 배우');`);
     const turso = fetch;
     vi.stubGlobal('fetch', async (src, init) => (src.startsWith(site) ? new Response(pages[src] ?? '', { status: pages[src] ? 200 : 404 }) : turso(src, init)));
-    expect(await collectRanking({ url: `${site}/category/rank/` })).toMatchObject({ found: 2, read: 2, failed: [], ranks: 4 });
+    expect(await collect({ url: `${site}/category/rank/` })).toMatchObject({ found: 2, read: 2, failed: [], ranks: 4 });
     expect(db.prepare('SELECT 종류, 값, 순위, 출처, 기간 FROM 순위_기록 ORDER BY 종류, 순위').all()).toEqual([
         { 종류: '배우', 값: '新人', 순위: 1, 출처: '종합', 기간: '2026-1분기' }, { 종류: '배우', 값: '既存', 순위: 100, 출처: '종합', 기간: '2026-1분기' },
         { 종류: '품번', 값: 'MIDA-039', 순위: 1, 출처: '종합', 기간: '2025-연간' }, { 종류: '품번', 값: 'SNOS-008', 순위: 2, 출처: '종합', 기간: '2025-연간' },
@@ -332,16 +332,63 @@ it('메모리레인 일반 글: 품번·배우 태그와 프로필 빈 칸, 요�
         [`${site}/rookie/`]: `<meta property="article:published_time" content="2026-12-07T10:00:00+09:00"><h1>1월 신인</h1><div class="entry-content">
             <h2>히이라기 리츠(Ritsu Hiiragi, 柊りつ)</h2><table><tr><td>품번</td><td>MIDA-886</td></tr><tr><td>출시일</td><td>2027.01.05</td></tr><tr><td>소개</td><td>소개 글</td></tr></table></div>`,
     };
-    const { collectRanking } = setup(vi.fn(), undefined, undefined, async () => '요약');
+    const { collect } = setup(vi.fn(), undefined, undefined, async () => '요약');
     db.exec(`DROP TABLE 배우정보;
         CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '',
             main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
         INSERT INTO 배우정보 (ja, ko, main) VALUES ('柊りつ', '직접 고친 이름', '대표');`);
     const turso = fetch;
     vi.stubGlobal('fetch', async (src, init) => (src.startsWith(site) ? new Response(pages[src] ?? '', { status: pages[src] ? 200 : 404 }) : turso(src, init)));
-    expect(await collectRanking({ url: `${site}/category/new/` })).toEqual({ found: 1, read: 1, skipped: 0, failed: [], ranks: 0, gallery: 0, actors: 1 });
+    expect(await collect({ url: `${site}/category/new/` })).toEqual({ found: 1, read: 1, skipped: 0, failed: [], ranks: 0, gallery: 0, actors: 1 });
     expect(db.prepare('SELECT 종류, 값 FROM 게시글_태그 ORDER BY 종류').all()).toEqual([{ 종류: '배우', 값: '대표' }, { 종류: '품번', 값: 'MIDA-886' }]);
     expect(db.prepare('SELECT 분류, 요약, 상태, "글 날짜" FROM 게시글').all()).toEqual([{ 분류: '신인소개', 요약: '요약', 상태: '읽음', '글 날짜': '2026-12-07' }]);
-    expect(db.prepare('SELECT ja, ko, 데뷔일 FROM 배우정보_프로필').all()).toEqual([{ ja: '柊りつ', ko: '히이라기 리츠', 데뷔일: '2027-01-05' }]);
+    expect(db.prepare('SELECT ja, ko, 데뷔일 FROM 배우정보_프로필').all()).toEqual([{ ja: '대표', ko: '히이라기 리츠', 데뷔일: '2027-01-05' }]);
     expect(db.prepare('SELECT ko FROM 배우정보').all()).toEqual([{ ko: '직접 고친 이름' }]);
+});
+
+it('AV연구회: 구간마다 순위를 저장하고, 작품_배우 뷰는 배우 문자열을 대표 이름으로 나눈다', async () => {
+    const page = 'https://av-kenkyukai.com/av-kenkyukai/popular-av-work/';
+    const card = (id, title) => `<div class="popular-titles-parts pw-card"><a href="/av-kenkyukai/work/av-work-${id}/"><img src="https://pics.dmm.co.jp/${id}.jpg">
+        <div class="popular-titles-parts-text"><p>${title}</p></div></a></div>`;
+    const { collect } = setup(vi.fn());
+    db.exec(`CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '',
+            배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '', 쓰리사이즈 TEXT NOT NULL DEFAULT '');
+        INSERT INTO 작품정보 (품번, 배우) VALUES ('ABC-001', '가나(別名), 新人'), ('ABC-002', '');
+        INSERT INTO 배우정보 VALUES ('別名', '가나', '代表');`);
+    const turso = fetch;
+    vi.stubGlobal('fetch', async (src, init) => {
+        if (src === page) return new Response(`<h2>直近24時間のホット</h2>${card('aaa00001', '題')}${card('bbb00002', '長い...')}<h2>今月のホット</h2>${card('bbb00002', '長い...')}`);
+        if (src.startsWith('https://pics.dmm.co.jp/')) return new Response(new Uint8Array([src.length, src.includes('aaa') ? 1 : 2]), { headers: { 'Content-Type': 'image/jpeg' } });
+        return turso(src, init);
+    });
+    expect(await collect({ url: page })).toEqual({ found: 3, ranks: 3, covers: 2, failed: [] });
+    expect(db.prepare('SELECT 출처, 값, 순위 FROM 순위_기록 ORDER BY 출처, 순위').all()).toEqual([
+        { 출처: 'AV연구회 24시간', 값: 'AAA-001', 순위: 1 }, { 출처: 'AV연구회 24시간', 값: 'BBB-002', 순위: 2 }, { 출처: 'AV연구회 월간', 값: 'BBB-002', 순위: 1 },
+    ]);
+    expect(db.prepare('SELECT 품번, "일본어 제목" AS t FROM 작품정보 WHERE 배우 = \'\' ORDER BY 품번').all()).toEqual([{ 품번: 'AAA-001', t: '題' }, { 품번: 'ABC-002', t: '' }, { 품번: 'BBB-002', t: '' }]);
+    expect(db.prepare('SELECT 품번, 경로 FROM 작품_이미지 ORDER BY 품번').all()).toEqual([
+        { 품번: 'AAA-001', 경로: 'feed/works/AAA-001/_cover.jpg' }, { 품번: 'BBB-002', 경로: 'feed/works/BBB-002/_cover.jpg' }]);
+    expect(db.prepare('SELECT 품번, ja FROM 작품_배우 ORDER BY ja').all()).toEqual([{ 품번: 'ABC-001', ja: '代表' }, { 품번: 'ABC-001', ja: '新人' }]);
+});
+
+it('eenuki: 최근 쪽만 읽고 품번과 배우를 태그로 저장한다', async () => {
+    const site = 'https://eenuki.ldblog.jp';
+    const { collect } = setup(vi.fn());
+    const turso = fetch;
+    const seen = [];
+    // 블로그는 같은 제목의 다른 글이 있다.
+    const post = `<div id="main"><article><h1 class="article-title"><a href="#">つばさ舞 | エロ画像まとめ</a></h1>
+        <div class="article-body"><div class="article-body-inner"><div><h3>#つばさ舞</h3><p>SSIS-826</p></div></div></div></article></div>`;
+    const list = id => `<div id="main"><article class="article"><h1 class="article-title"><a href="${site}/archives/${id}.html">글</a></h1></article></div>`;
+    vi.stubGlobal('fetch', async (src, init) => {
+        if (!src.startsWith(site)) return turso(src, init);
+        seen.push(src.slice(site.length));
+        return new Response(src.includes('/archives/') ? post : list(src.includes('p=2') ? 2 : 1));
+    });
+    const result = await collect({ url: `${site}/`, pages: 2 });
+    expect(seen.slice(0, 2)).toEqual(['/', '/?p=2']);
+    expect(result).toEqual({ found: 2, read: 2, skipped: 0, failed: [] });
+    expect(db.prepare('SELECT count(*) AS n FROM 게시글').get()).toEqual({ n: 2 });
+    expect(db.prepare('SELECT DISTINCT 종류, 값 FROM 게시글_태그 ORDER BY 종류').all()).toEqual([{ 종류: '배우', 값: 'つばさ舞' }, { 종류: '품번', 값: 'SSIS-826' }]);
+    await expect(collect({ url: `${site}/`, pages: 0 })).rejects.toThrow(/쪽수/);
 });

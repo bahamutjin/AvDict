@@ -56,11 +56,13 @@ const FIXTURE_HTML = `
 `;
 
 describe('parseAvKenkyukaiList', () => {
-    it('parses fields, section names, and deduplicates by url keeping the first', () => {
+    it('parses fields, section names, and keeps the rank of each section', () => {
         const result = parseAvKenkyukaiList(FIXTURE_HTML, PAGE_URL);
 
         expect(result.lastPage).toBe(1);
-        expect(result.posts).toHaveLength(2);
+        expect(result.posts.map(post => [post.section, post.rank, post.id])).toEqual([
+            ['直近24時間のホット', 1, 'av-work-bib00047'], ['直近24時間のホット', 2, 'av-work-h_237ambs00083'], ['今週のホット', 1, 'av-work-bib00047'],
+        ]);
 
         expect(result.posts[0]).toEqual({
             id: 'av-work-bib00047',
@@ -69,6 +71,7 @@ describe('parseAvKenkyukaiList', () => {
             thumbnail: 'https://pics.dmm.co.jp/digital/video/bib00047/bib00047pl.jpg',
             actresses: ['亜希菜', '小谷理紗'],
             section: '直近24時間のホット',
+            rank: 1,
             category: '인기작품',
             date: '',
             codes: ['BIB-047'],
@@ -83,6 +86,7 @@ describe('parseAvKenkyukaiList', () => {
             thumbnail: 'https://pics.dmm.co.jp/digital/video/h_237ambs00083/h_237ambs00083pl.jpg',
             actresses: ['烏丸まどか'],
             section: '直近24時間のホット',
+            rank: 2,
             category: '인기작품',
             date: '',
             codes: ['AMBS-083'],

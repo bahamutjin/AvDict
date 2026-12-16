@@ -4,7 +4,15 @@
 const COLLECTORS = [
     ['kone.gg', /^\/s\/pornvideo/, 'kone'],
     ['blog.kskjapan-store.com', /^\/ko\/category\//, 'ksk'],
+    ['memory-lane.co.kr', /^\/category\//, 'memorylane'],
+    ['av-kenkyukai.com', /^\/av-kenkyukai\/popular-av-work\/$/, 'kenkyukai'],
+    ['eenuki.ldblog.jp', /^\/$/, 'eenuki'],
 ];
+
+export function collectorOf(url) {
+    if (!URL.canParse(url) || new URL(url).protocol !== 'https:') return '';
+    return COLLECTORS.find(([host, pattern]) => host === domainOf(url) && pattern.test(new URL(url).pathname))?.[2] ?? '';
+}
 
 // 요약 언어. 시트 지침대로 외국어 글은 한국어로 요약한다.
 const LANGUAGES = {
@@ -41,13 +49,11 @@ export function sitesFromSheet(rows) {
         const site = sites.get(domain) ?? { 도메인: domain, 이름: name.split('-')[0].trim(), 로그인: false, 언어: LANGUAGES[domain] ?? '' };
         site.로그인 ||= login;
         sites.set(domain, site);
-        const path = new URL(url).pathname;
-        const collector = COLLECTORS.find(([host, pattern]) => host === domain && pattern.test(path))?.[2] ?? '';
         // 같은 주소가 두 줄이면(시트에서 잘린 주소) 앞 줄을 쓴다.
         if (!addresses.has(url)) {
             addresses.set(url, {
                 주소: url, 도메인: domain, 경로: readablePath(url), 구분: cell(row, '구분'), 이름: name, 메모: memo,
-                지침: cell(row, '지침'), 수집기: collector, '참고 건수': cell(row, '참고 건수'), 추가일: cell(row, '추가일'),
+                지침: cell(row, '지침'), 수집기: collectorOf(url), '참고 건수': cell(row, '참고 건수'), 추가일: cell(row, '추가일'),
                 '최종 참고일': cell(row, '최종 참고일'),
             });
         }

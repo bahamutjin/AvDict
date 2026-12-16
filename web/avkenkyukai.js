@@ -18,6 +18,7 @@ export function parseAvKenkyukaiList(html, pageUrl = DEFAULT_URL) {
     const posts = [];
     const seen = new Set();
     let section = '';
+    let rank = 0;
 
     $('h2, div.popular-titles-parts.pw-card').each((_, el) => {
         const node = $(el);
@@ -34,8 +35,10 @@ export function parseAvKenkyukaiList(html, pageUrl = DEFAULT_URL) {
         if (!id) return;
 
         const url = parsed.origin + parsed.pathname;
-        if (seen.has(url)) return;
-        seen.add(url);
+        // 구간마다 따로 매긴 순위라, 같은 작품이 다른 구간에 또 나올 수 있다.
+        if (seen.has(`${section}\n${url}`)) return;
+        seen.add(`${section}\n${url}`);
+        rank = posts.at(-1)?.section === section ? rank + 1 : 1;
 
         const title = node.find('.popular-titles-parts-text p').first().text().trim();
         const imgSrc = node.find('img').first().attr('src')?.trim() || '';
@@ -57,6 +60,7 @@ export function parseAvKenkyukaiList(html, pageUrl = DEFAULT_URL) {
             thumbnail,
             actresses,
             section,
+            rank,
             category: '인기작품',
             date: '',
             codes,

@@ -24,6 +24,6 @@ it('시트 줄을 도메인별 사이트와 하위 주소로 나누고 수집기
     expect(addresses.map(a => [a.이름, a.수집기, a.경로])).toEqual([
         ['코네-비디오가게', 'kone', '/s/pornvideo'], ['코네-작품', 'kone', '/s/pornvideo/abc'],
         ['KSK재팬-랭킹', '', '/category/rankings/'], ['KSK재팬-신인', 'ksk', '/ko/category/newcomers-ko/'],
-        ['메모리레인-신인', '', '/category/%ec%8b%a0%ec%9d%b8%ec%86%8c%ea%b0%9'], ['AVDBS-메인', '', '/'],
+        ['메모리레인-신인', 'memorylane', '/category/%ec%8b%a0%ec%9d%b8%ec%86%8c%ea%b0%9'], ['AVDBS-메인', '', '/'],
     ]);
 });

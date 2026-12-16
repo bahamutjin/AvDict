@@ -1,0 +1,87 @@
+// 피드 표(Turso). 설명은 docs/feed-portal-spec.md 4장.
+// 배우는 어느 표에서나 대표 이름(배우정보.main, 없으면 ja)으로, 품번은 'SSIS-001' 형식으로 적는다.
+// 날짜는 'YYYY-MM-DD', 파일 경로는 data 아래 경로를 '/'로 적는다(Windows도 같음).
+export const feedSchema = [
+    // 구글 시트 「뮤즈-사이트」에서 옮긴 사이트 목록. 시트가 원본이고 여기는 덮어쓴다.
+    `CREATE TABLE IF NOT EXISTS 사이트 (
+        도메인 TEXT PRIMARY KEY, 이름 TEXT NOT NULL DEFAULT '', 로그인 TEXT NOT NULL DEFAULT 'false',
+        언어 TEXT NOT NULL DEFAULT '', 메모 TEXT NOT NULL DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS 사이트_주소 (
+        주소 TEXT PRIMARY KEY, 도메인 TEXT NOT NULL, 경로 TEXT NOT NULL DEFAULT '', 구분 TEXT NOT NULL DEFAULT '',
+        이름 TEXT NOT NULL DEFAULT '', 메모 TEXT NOT NULL DEFAULT '', 지침 TEXT NOT NULL DEFAULT '',
+        수집기 TEXT NOT NULL DEFAULT '', "참고 건수" TEXT NOT NULL DEFAULT '', 추가일 TEXT NOT NULL DEFAULT '',
+        "최종 참고일" TEXT NOT NULL DEFAULT ''
+    )`,
+    // 출처 주소: 이 글을 찾은 목록 주소(사이트_주소.주소)
+    `CREATE TABLE IF NOT EXISTS 게시글 (
+        주소 TEXT PRIMARY KEY, 도메인 TEXT NOT NULL, "글 ID" TEXT NOT NULL DEFAULT '', "출처 주소" TEXT NOT NULL DEFAULT '',
+        분류 TEXT NOT NULL DEFAULT '', 제목 TEXT NOT NULL, "정규화 제목" TEXT NOT NULL, 작성자 TEXT NOT NULL DEFAULT '',
+        "글 날짜" TEXT NOT NULL DEFAULT '', "시간 원문" TEXT NOT NULL DEFAULT '', 조회 INTEGER, 추천 INTEGER, 댓글 INTEGER,
+        LTX TEXT NOT NULL DEFAULT '', 요약 TEXT NOT NULL DEFAULT '', "대표 이미지" TEXT NOT NULL DEFAULT '', "이미지 수" INTEGER NOT NULL DEFAULT 0,
+        상태 TEXT NOT NULL DEFAULT '새 글', "찾은 날" TEXT NOT NULL DEFAULT '', "읽은 날" TEXT
+    )`,
+    // 코네는 같은 글을 다시 올리는 일이 많아 제목이 같으면 넣지 않는다. 블로그는 같은 제목의 다른 글이 있다.
+    `CREATE UNIQUE INDEX IF NOT EXISTS 게시글_제목 ON 게시글 ("정규화 제목") WHERE 도메인 = 'kone.gg'`,
+    'CREATE INDEX IF NOT EXISTS 게시글_날짜 ON 게시글 ("글 날짜")',
+    // 종류: 품번 / 배우. 내용: 그 글이 그 배우·작품을 다룬 부분(소개, 추천 이유, 요약 한 줄)
+    `CREATE TABLE IF NOT EXISTS 게시글_태그 (
+        "게시글 주소" TEXT NOT NULL, 종류 TEXT NOT NULL, 값 TEXT NOT NULL, 내용 TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY ("게시글 주소", 종류, 값)
+    )`,
+    'CREATE INDEX IF NOT EXISTS 게시글_태그_값 ON 게시글_태그 (종류, 값)',
+    `CREATE TABLE IF NOT EXISTS 품번_속성 (
+        품번 TEXT NOT NULL, 속성 TEXT NOT NULL, "처음 본 글" TEXT NOT NULL DEFAULT '', "처음 본 날" TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (품번, 속성)
+    )`,
+    // 사이트가 발표한 순위. 기간: '2026-11', '2026-상반기', '2025-연간', 매일 바뀌는 순위는 읽은 날.
+    // 코멘트는 순위 평가 글 그대로. 한 주소에 여러 순위가 있거나(24시간·주간) 같은 주소의 내용이 날마다 바뀔 수 있다.
+    `CREATE TABLE IF NOT EXISTS 순위_기록 (
+        "출처 주소" TEXT NOT NULL, 출처 TEXT NOT NULL DEFAULT '', 기간 TEXT NOT NULL DEFAULT '', 종류 TEXT NOT NULL, 값 TEXT NOT NULL,
+        순위 INTEGER NOT NULL, 코멘트 TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY ("출처 주소", 출처, 기간, 종류, 값)
+    )`,
+    'CREATE INDEX IF NOT EXISTS 순위_기록_값 ON 순위_기록 (종류, 값)',
+    // 글에 적힌 배우 프로필. 쓰리사이즈·생년월일은 마스터 배우정보가 우선이고 여기는 글에 적힌 값을 남긴다.
+    `CREATE TABLE IF NOT EXISTS 배우정보_프로필 (
+        ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', 로마자 TEXT NOT NULL DEFAULT '',
+        데뷔일 TEXT NOT NULL DEFAULT '', 레이블 TEXT NOT NULL DEFAULT '', 소속사 TEXT NOT NULL DEFAULT '',
+        생년월일 TEXT NOT NULL DEFAULT '', 출신지 TEXT NOT NULL DEFAULT '', 키 TEXT NOT NULL DEFAULT '',
+        쓰리사이즈 TEXT NOT NULL DEFAULT '', "출처 주소" TEXT NOT NULL DEFAULT '', 갱신일 TEXT NOT NULL DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS 배우정보_SNS (
+        ja TEXT NOT NULL, 종류 TEXT NOT NULL, 계정 TEXT NOT NULL, 주소 TEXT NOT NULL, 구분 TEXT NOT NULL DEFAULT '',
+        "출처 주소" TEXT NOT NULL DEFAULT '', "처음 본 날" TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 주소)
+    )`,
+    // 받은 이미지 파일. 같은 원본 주소(쿼리 제외)는 다시 받지 않고, 내용(해시)이 같으면 먼저 받은 파일을 쓴다.
+    `CREATE TABLE IF NOT EXISTS 이미지 (
+        "원본 주소" TEXT PRIMARY KEY, "원본 파일명" TEXT NOT NULL DEFAULT '', 해시 TEXT NOT NULL, 크기 INTEGER NOT NULL DEFAULT 0,
+        형식 TEXT NOT NULL DEFAULT '', 경로 TEXT NOT NULL, "받은 날" TEXT NOT NULL DEFAULT ''
+    )`,
+    'CREATE INDEX IF NOT EXISTS 이미지_해시 ON 이미지 (해시)',
+    'CREATE INDEX IF NOT EXISTS 이미지_경로 ON 이미지 (경로)',
+    // 종류: 글 / SNS / 순위(글마다 한 장, 출처 주소는 게시글), 갤러리(출처 주소는 배우 페이지, 순서 1~12), 프로필(한 장)
+    `CREATE TABLE IF NOT EXISTS 배우_이미지 (
+        ja TEXT NOT NULL, 종류 TEXT NOT NULL, "출처 주소" TEXT NOT NULL DEFAULT '', 순서 INTEGER NOT NULL DEFAULT 0,
+        경로 TEXT NOT NULL, 날짜 TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 종류, "출처 주소", 순서)
+    )`,
+    // 종류: 표지 / 스크린샷
+    `CREATE TABLE IF NOT EXISTS 작품_이미지 (
+        품번 TEXT NOT NULL, 종류 TEXT NOT NULL, 순서 INTEGER NOT NULL DEFAULT 0, 경로 TEXT NOT NULL,
+        "출처 주소" TEXT NOT NULL DEFAULT '', PRIMARY KEY (품번, 종류, 순서)
+    )`,
+    // 작품정보.배우 '한국어명(일본어명), 일본어명'을 한 명씩 나눈 것
+    `CREATE VIEW IF NOT EXISTS 작품_배우 AS
+        SELECT DISTINCT x.품번, COALESCE(NULLIF(m.main, ''), x.ja) AS ja FROM (
+            SELECT w.품번, CASE WHEN e.value LIKE '%(%)' THEN rtrim(substr(e.value, instr(e.value, '(') + 1), ')') ELSE e.value END AS ja
+            FROM 작품정보 w, json_each('[' || replace(json_quote(w.배우), ', ', '","') || ']') e WHERE e.value <> ''
+        ) x LEFT JOIN 배우정보 m ON m.ja = x.ja`,
+    // 품번·배우가 언급된 글 수. 최근 30일 글 수가 많을수록 요즘 많이 언급되는 배우·작품이다.
+    `CREATE VIEW IF NOT EXISTS 언급_순위 AS
+        SELECT t.종류, t.값, COUNT(*) AS "전체 글 수",
+            SUM(COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날") >= date('now', '+9 hours', '-30 days')) AS "최근 30일 글 수",
+            COUNT(DISTINCT g.도메인) AS "사이트 수",
+            MAX(substr(COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날"), 1, 10)) AS "최근 언급일"
+        FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소"
+        GROUP BY t.종류, t.값`,
+].map(sql => [sql]);
