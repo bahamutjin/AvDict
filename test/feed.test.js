@@ -400,6 +400,9 @@ it('eenuki: 최근 쪽만 읽고, 배우 정보에 있는 이름의 X 게시물�
     expect(db.prepare('SELECT 소식, 반응, "글 수" AS n, 날짜 FROM 배우_반응').all()).toEqual([{ 소식: '새 작품', 반응: '기대', n: 1, 날짜: '2026-12-16' }]);
     expect(db.prepare('SELECT 번역 FROM 배우_SNS글').all()).toEqual([{ 번역: '번역' }]);
     expect(await updateReactions({})).toEqual({ done: 0, failed: [], left: 0 });
+    db.exec("INSERT INTO 배우정보 (ja, ko, main) VALUES ('新名子', '', ''); UPDATE 배우정보 SET main = '新名子' WHERE ja = 'つばさ舞'");
+    expect(await updateReactions({})).toEqual({ done: 1, failed: [], left: 0 });
+    expect(db.prepare('SELECT r.ja, s.ja AS 글 FROM 배우_반응 r, 배우_SNS글 s').all()).toEqual([{ ja: '新名子', 글: '新名子' }]);
     expect(db.prepare('SELECT DISTINCT 종류, 값 FROM 게시글_태그 ORDER BY 종류').all()).toEqual([{ 종류: '배우', 값: 'つばさ舞' }, { 종류: '품번', 값: 'SSIS-826' }]);
     await expect(collect({ url: `${site}/`, pages: 0 })).rejects.toThrow(/쪽수/);
 });

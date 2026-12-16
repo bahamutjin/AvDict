@@ -32,6 +32,9 @@ it('본인 계정에 쓰는 이름을 대표로 하고, 다른 사람일 수 있
         { ja: '旧名子', ko: '구명자', kind: '예전 활동명', state: '확인' }, { ja: '別人子', ko: '별인자', kind: '예전 활동명', state: '후보' },
         { ja: '新字', ko: '신', kind: '표기 차이', state: '후보' }] });
     expect(decideNames(actor, ['旧名 子💍'], []).main.ja).toBe('旧名子');
+    const renamed = { ...actor, aliases: [{ ja: '新しい名', ko: '새이름', kind: '예전 활동명' }] };
+    expect(decideNames(renamed, [], [], { 新: 4, 新しい名: 12 }).main.ja).toBe('新しい名');
+    expect(decideNames(renamed, [], [], { 新: 5, 新しい名: 12 }).main.ja).toBe('新');
 });
 
 it('이름이 바뀐 듯한 배우만 고르고 대표 이름으로 준다', () => {

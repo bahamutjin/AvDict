@@ -498,7 +498,12 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const waiting = `FROM (SELECT ja, COUNT(*) AS n FROM 배우_SNS글 GROUP BY ja) p LEFT JOIN 배우_반응 r ON r.ja = p.ja
             WHERE p.n > COALESCE(r."글 수", 0) AND (p.ja IN (SELECT ja FROM 배우정보) OR p.ja IN (SELECT ja FROM 배우정보_프로필)
                 OR p.ja IN (SELECT t.값 FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소" WHERE t.종류 = '배우' AND g.분류 <> '${SNS_POSTS}'))`;
-        const results = await run([...feedSchema, [`SELECT p.ja, p.n ${waiting} ORDER BY r.ja IS NOT NULL, p.n DESC, p.ja LIMIT ?`, [limit]]]);
+        // 나중에 묶은 이름의 게시물은 대표 이름으로 옮겨 함께 요약한다.
+        const linked = "SELECT ja FROM 배우정보 WHERE main <> ''";
+        const results = await run([...feedSchema,
+            [`UPDATE OR IGNORE 배우_SNS글 SET ja = (SELECT main FROM 배우정보 WHERE ja = 배우_SNS글.ja) WHERE ja IN (${linked})`],
+            [`DELETE FROM 배우_SNS글 WHERE ja IN (${linked})`], [`DELETE FROM 배우_반응 WHERE ja IN (${linked})`],
+            [`SELECT p.ja, p.n ${waiting} ORDER BY r.ja IS NOT NULL, p.n DESC, p.ja LIMIT ?`, [limit]]]);
         const failed = [];
         let done = 0;
         await mapLimit(values(results.at(-1)), 2, async ([ja, total]) => {
@@ -557,9 +562,14 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
         const [screen] = await run([[`SELECT DISTINCT 작성자 FROM 배우_SNS글 WHERE lower(계정) = lower(?)
             OR lower(계정) IN (SELECT lower(계정) FROM 배우정보_SNS WHERE ja = ? AND 종류 = 'X')`, [actor.x, ja]]]);
-        const { main, rows } = decideNames(actor, values(screen).flat(), people);
+        const all = JSON.stringify([actor, ...actor.aliases].map(name => name.ja));
+        const [counts] = await run([['SELECT value, (SELECT COUNT(*) FROM 배우_SNS글 WHERE instr(원문, value)) FROM json_each(?)', [all]]]);
+        const { main, rows } = decideNames(actor, values(screen).flat(), people, Object.fromEntries(values(counts).map(([name, n]) => [name, Number(n)])));
         await run([
-            ['DELETE FROM 배우_활동명 WHERE 이름 = 대표 AND 이름 IN (SELECT value FROM json_each(?))', [JSON.stringify([ja, ...rows.map(row => row.ja)])]],
+            // 대표가 바뀌었으면 전에 저장한 줄을 새 대표로 옮긴다.
+            ['DELETE FROM 배우_활동명 WHERE 이름 = 대표 AND 이름 IN (SELECT value FROM json_each(?))', [all]],
+            ['UPDATE OR REPLACE 배우_활동명 SET 대표 = ? WHERE 대표 IN (SELECT value FROM json_each(?))', [main.ja, all]],
+            ['DELETE FROM 배우_활동명 WHERE 이름 = 대표 AND 대표 = ?', [main.ja]],
             insert(main.ja, main.ja, main.ko, '현재', 0, '확인', actor.url),
             ...rows.map((row, i) => insert(main.ja, row.ja, row.ko, row.kind, i + 1, row.state, actor.url)),
         ]);

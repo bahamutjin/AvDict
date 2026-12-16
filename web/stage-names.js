@@ -17,13 +17,16 @@ export function nameCandidates({ people, titles, comments, tweets }) {
 }
 
 // actor: avdbs의 이름들. screenNames: 본인 X 계정의 표시 이름. people: 배우 정보 [{ ja, ko, birth, main }]
-// 대표는 본인 계정에 쓰는 이름, 없으면 avdbs의 지금 이름이다. 다른 사람일 수 있는 이름은 '후보'로 남긴다.
+// counts: 모은 X 게시물에 나온 횟수 { 일본어명: 수 }. avdbs가 개명을 늦게 반영할 때가 있다.
+// 대표는 본인 계정에 쓰는 이름, 없으면 요즘 게시물에 훨씬 많이 나오는 이름(4자 이상), 없으면 avdbs의 지금 이름이다. 다른 사람일 수 있는 이름은 '후보'로 남긴다.
 // avdbs에 없어도 한국어명이 같고 생년월일이 어긋나지 않는 배우는 후보로 넣는다.
-export function decideNames(actor, screenNames, people) {
+export function decideNames(actor, screenNames, people, counts = {}) {
     const births = Object.fromEntries(people.map(({ ja, birth }) => [ja, birth]));
     const names = [{ ja: actor.ja, ko: actor.ko, kind: '예전 활동명' }, ...actor.aliases];
     const used = names.filter(({ ja }) => screenNames.some(name => bare(name).includes(bare(ja)))).sort((a, b) => b.ja.length - a.ja.length)[0];
-    const main = used ?? names[0];
+    const times = ({ ja }) => counts[ja] ?? 0;
+    const often = names.filter(name => [...name.ja].length > 3 && times(name) >= 10 && times(name) >= 3 * times(names[0])).sort((a, b) => times(b) - times(a))[0];
+    const main = used ?? often ?? names[0];
     const rows = names.filter(name => name !== main).map(({ ja, ko, kind }) => {
         const birth = births[ja];
         const sure = birth === undefined || (birth && actor.birth ? birth === actor.birth : [...ja].length > 2);
