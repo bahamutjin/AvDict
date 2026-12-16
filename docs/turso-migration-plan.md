@@ -6,7 +6,9 @@
 
 - 지금은 `web/gsheet.js`가 Apps Script 웹 앱(`SHEETS_URL`)으로 시트를 읽고 씁니다. 스크립트 버전(`SCRIPT_VERSION`)이 바뀔 때마다 두 PC에서 재배포가 필요하고, 응답이 느려 폴더를 고를 때 최대 15초(`PULL_LIMIT`)를 기다립니다.
 - 자료는 작아서(작업 이력 약 530줄, 작품 목록 약 160줄, 배우 정보 약 1,050줄, 합쳐 1MB 미만) 무료 DB로 충분합니다.
-- 사용량 추정: 하루 동기화 50번 × 배우 정보 약 1,700줄 읽기 = 하루 약 8.5만 줄, 한 달 약 250만 줄. 쓰기는 한 번에 몇 줄. Turso 무료 한도(월 읽기 수억 줄, 저장 수 GB, 쉬어도 멈추지 않음) 안에 넉넉히 들어갑니다. **한도는 진행 전에 공식 페이지에서 다시 확인합니다.**
+- 사용량 추정: 하루 동기화 50번 × 배우 정보 약 1,700줄 읽기 = 하루 약 8.5만 줄, 한 달 약 250만 줄. 쓰기는 한 번에 몇 줄. Turso 무료 한도 안에 넉넉히 들어갑니다(2026-12-17 turso.tech/pricing 확인: 월 읽기 5억 줄, 월 쓰기 1,000만 줄, 저장 5GB, DB 100개). 한도를 넘으면 요금 없이 막힙니다(`BLOCKED`).
+- **트랜잭션은 5초 안에 끝나야 하고, 연결은 10초 동안 요청이 없으면 닫힙니다**(docs.turso.tech/sdk/http/reference). 맥에서 도쿄 DB까지 요청 한 번은 연결을 다시 쓰면 약 0.3초, 새로 맺으면 약 1.3초입니다.
+- 무료 요금제는 오래 쓰지 않으면 그룹이 보관(archive)되어 `turso group unarchive tokyo`로 풀어야 합니다. Gemini는 10일이라고 했지만 원문에서 기간은 확인하지 못했습니다.
 
 ## 2. 바꾸지 않는 것
 
@@ -81,11 +83,11 @@ Turso HTTP API(`POST <주소>/v2/pipeline`, `Authorization: Bearer <토큰>`)로
 |---|---|---|---|---|---|
 | — | 계획 문서 | Claude | 끝남 | — | `f6e7f1f` |
 | — | 3장 구현(`web/turso.js` 등)과 시험 | Claude | 끝남 | — | `1e6378b`, `origin/main`에 푸시. `npm test` 313개 통과. 로컬 `turso dev`로 확인 |
-| A | 구현 검토(`web/turso.js`, `web/gsheet.js`, `scripts/sheets-to-turso.mjs`, `test/turso.test.js`): 트랜잭션, 일부만 저장되는 경우, SQL 이스케이프, 주소 검사 | Codex(`codex:codex-rescue`, 읽기만) | **다음** | — | 프롬프트에 "`data/`·`.env` 읽지 말 것" |
+| A | 구현 검토(`web/turso.js`, `web/gsheet.js`, `scripts/sheets-to-turso.mjs`, `test/turso.test.js`): 트랜잭션, 일부만 저장되는 경우, SQL 이스케이프, 주소 검사 | Codex(`codex:codex-rescue`, 읽기만) | 끝남 | — | 고칠 것: 첫 요청 실패 때 ROLLBACK 없음, 옮기기 비교가 COMMIT 뒤, 잘못된 토큰이 오류 메시지에 나옴, baton 없는 응답 확인. 보류: `RAISE(ROLLBACK)` 트리거, 큰 `_r` |
 | B | 같은 파일 두 번째 검토(A와 다른 관점) | Grok(`grok:grok-delegate`, `--write` 없이) | **다음** | — | 차단은 `.grok/config.toml`. 실패하면 한 번 다시 맡기고, 그래도 안 되면 Codex |
-| C | Turso 무료 한도를 공식 페이지에서 다시 확인(1장) | Gemini(`agy --mode plan`, 읽기만) | **다음** | — | 실패하면 Codex |
-| D | 4장 1번: `avdict` DB를 도쿄(`aws-ap-northeast-1`)에 만들고 주소·토큰 받기 | Claude | **다음** | — | 클라우드 자원을 만들므로 실행 전에 사용자 확인. 맥의 `turso` CLI는 로그인됨, 지금 DB는 `my-db`(us-west-2)뿐 |
-| E | A·B에서 나온 문제 고치기 | Codex(`--write`) | 안 함 | A, B | 테스트 실행과 커밋은 Claude. `npm test` 전체 통과 |
+| C | Turso 무료 한도를 공식 페이지에서 다시 확인(1장) | Gemini(`agy --mode plan`, 읽기만) | 끝남 | — | 1장에 적음. 5초 트랜잭션 제한은 원문 확인 |
+| D | 4장 1번: `avdict` DB를 도쿄(`aws-ap-northeast-1`)에 만들고 주소·토큰 받기 | Claude | 끝남 | — | 그룹 `tokyo`, 주소 `libsql://avdict-bahamutjin.aws-ap-northeast-1.turso.io`. 시험용 토큰은 맥 세션 임시 폴더에만 둠(git에 없음) |
+| E | A·B에서 나온 문제 고치기. 5초 제한 때문에 트랜잭션을 요청 한 번(`batch`와 조건)으로 보내는 방식도 검토 | Codex(`--write`) | **다음** | A, B | 테스트 실행과 커밋은 Claude. `npm test` 전체 통과 |
 | F | 4장 2번: 실제 DB로 시험 | Claude | 안 함 | D, E | 자료 복사본, 임시 `.env`, `PORT=4399` 시험 서버만 씀(`.claude/COMMON_MISTAKES.md` 3번). 세 표 모두 "같음", 값이 다른 칸 0개. 끝나면 시험용 표 지움 |
 | G | 이 표와 README 최신화 | Codex(`--write`, 문서만) | 안 함 | F | Claude가 결과를 읽고 커밋 |
 | H | 4장 3~6번: 두 PC 전환 | 사용자(맥 확인은 Claude) | 안 함 | G | 두 PC를 같은 날. 날짜 미정 |
