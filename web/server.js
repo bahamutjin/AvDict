@@ -642,6 +642,7 @@ const API = {
     '/api/feed-post': ({ url, again }) => feed.collectPost({ url, again }),
     '/api/feed-page': ({ url, page }) => feed.collectPage({ url, page }),
     '/api/feed-ksk': ({ url, again }) => feed.collectKsk({ url, again }),
+    '/api/feed-ranking': ({ url, again }) => feed.collectRanking({ url, again }),
     '/api/feed-sites': async () => feed.saveSites(await readSheet('뮤즈-사이트')),
     '/api/login': (body) => waitForLogin(body.site, bridge.login),
 };

@@ -113,7 +113,8 @@ function bodyText($, root) {
         .map((_, e) => $(e).text().trim().replace(/\s+/g, ' ')).get().filter(Boolean);
 }
 
-// 글 하나: { title, date, category, image, actors: [{ ko, ja, roman, debut, label, agency, birth, home, height, sizes, sns }], codes, text }
+// 글 하나: { title, date, category, image, actors: [{ ko, ja, roman, debut, label, agency, birth, home, height, sizes, sns, tweets }], codes, text }
+// tweets: 그 배우 부분에 임베드된 X 게시물 번호
 export function parseKskPost(html) {
     const $ = load(html);
     const title = $('article h1, h1.entry-title').first().text().trim();
@@ -125,7 +126,8 @@ export function parseKskPost(html) {
     const actors = [];
     const add = (person, text, debut = '', agency = '') => {
         const profile = profileOf(text, year);
-        actors.push({ ...person, ...profile, debut: profile.debut || debut, agency: profile.agency || agency, sns: snsLinks(text) });
+        const tweets = [...new Set([...text.matchAll(/(?:twitter|x)\.com\/\w+\/status\/(\d+)/g)].map(m => m[1]))];
+        actors.push({ ...person, ...profile, debut: profile.debut || debut, agency: profile.agency || agency, sns: snsLinks(text), tweets });
     };
 
     const [single] = names(title);

@@ -34,7 +34,7 @@ it('단독 글은 제목의 배우와 프로필 줄을 읽는다', () => {
     expect(post.actors).toEqual([{
         ko: '키즈키 아마네', ja: '希月あまね', roman: 'Amane Kizuki', debut: '2026-10-02', label: 'IdeaPocket', agency: 'T-Powers',
         birth: '2001-08-16', home: '가나가와현', height: '167cm', sizes: 'B103(K컵)-W67-H90',
-        sns: [{ kind: 'X', account: 'Kizukiamane', url: 'https://x.com/Kizukiamane', role: '' }],
+        sns: [{ kind: 'X', account: 'Kizukiamane', url: 'https://x.com/Kizukiamane', role: '' }], tweets: [],
     }]);
 });
 
@@ -47,6 +47,7 @@ it('총정리는 공개일 아래 배우마다, 여러 명이면 이름으로 �
         <p>마시로 유리네: 소속사는 Rhythm Promotion(리듬 프로모션). 2000년 3월 4일생, 도쿄도 출신, 신장 154cm, B105(K)-W64-H95.</p>
         <p>사가라 치나: 소속사는 LINX였습니다. 신장 161cm.</p>
         <p>사가라 치나 게시물: 본인 X(https://x.com/china/status/1) 계정 https://x.com/china_s</p>`));
+    expect(post.actors.map(actor => actor.tweets)).toEqual([[], ['1']]);
     expect(post.actors.map(({ ko, debut, agency, birth, home, height, sizes, sns }) => ({ ko, debut, agency, birth, home, height, sizes, sns: sns.length })))
         .toEqual([
             { ko: '마시로 유리네', debut: '2026-11-05', agency: 'Rhythm Promotion', birth: '2000-03-04', home: '도쿄도', height: '154cm', sizes: 'B105(K컵)-W64-H95', sns: 0 },

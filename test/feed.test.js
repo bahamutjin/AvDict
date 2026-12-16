@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -137,18 +137,19 @@ it('이미지 20개까지 시도하고 각 품번에 백업한 뒤 읽은 글은
     const { collectPost } = setup(fetchPage);
     const turso = fetch;
     const image = vi.fn(async src => {
-        const type = ['image/webp', 'text/html', 'image/jpeg'][Number(new URL(src).pathname.slice(1))];
-        return new Response(new Uint8Array([1, 2]), { headers: { 'Content-Type': type || 'text/plain' } });
+        const n = Number(new URL(src).pathname.slice(1));
+        const type = ['image/webp', 'text/html', 'image/jpeg'][n];
+        return new Response(new Uint8Array([1, n]), { headers: { 'Content-Type': type || 'text/plain' } });
     });
     vi.stubGlobal('fetch', (src, init) => src.startsWith('https://gimel.') ? image(src, init) : turso(src, init));
     await expect(collectPost({ url: 'https://example.org/s/pornvideo/' + id })).rejects.toThrow(/주소/);
     expect(await collectPost({ url: address + '?q=x' })).toEqual({
         url: address, images: 20, saved: 2, failed: 18, codes: ['ABC-123', 'DEF-456'], actors: [],
     });
-    for (const name of ['1.webp', '2.jpg']) {
-        expect(readFileSync(join(dir, 'feed', 'kone.gg', id, name))).toEqual(Buffer.from([1, 2]));
+    for (const [name, n] of [['1.webp', 0], ['2.jpg', 2]]) {
+        expect(readFileSync(join(dir, 'feed', 'kone.gg', id, name))).toEqual(Buffer.from([1, n]));
         for (const code of ['ABC-123', 'DEF-456']) {
-            expect(readFileSync(join(dir, 'backup', code, `kone_${id}_${name}`))).toEqual(Buffer.from([1, 2]));
+            expect(readFileSync(join(dir, 'backup', code, `kone_${id}_${name}`))).toEqual(Buffer.from([1, n]));
         }
     }
     expect(db.prepare('SELECT * FROM 게시글').get()).toMatchObject({
@@ -157,8 +158,27 @@ it('이미지 20개까지 시도하고 각 품번에 백업한 뒤 읽은 글은
     expect(await collectPost({ url: address })).toMatchObject({ saved: 0, images: 2 });
     expect(fetchPage).toHaveBeenCalledTimes(1);
     expect(image).toHaveBeenCalledTimes(20);
+    // 다시 읽어도 이미 받은 원본(2개)은 받지 않는다.
     await collectPost({ url: address, again: true });
-    expect(image).toHaveBeenCalledTimes(40);
+    expect(image).toHaveBeenCalledTimes(38);
+    expect(db.prepare('SELECT "원본 주소", "원본 파일명", 크기, 형식, 경로 FROM 이미지 ORDER BY 경로').all()).toEqual([
+        { '원본 주소': 'https://gimel.mittere.io/0', '원본 파일명': '0', 크기: 2, 형식: 'webp', 경로: join('feed', 'kone.gg', id, '1.webp') },
+        { '원본 주소': 'https://gimel.mittere.io/2', '원본 파일명': '2', 크기: 2, 형식: 'jpg', 경로: join('feed', 'kone.gg', id, '2.jpg') },
+    ]);
+});
+
+it('원본 주소가 달라도 내용이 같은 이미지는 한 번만 저장한다', async () => {
+    const id = 'c'.repeat(22);
+    const fetchPage = vi.fn().mockResolvedValue(`<article><header><h1>ABC-123</h1></header>
+        <img src="https://gimel.mittere.io/a?v=1"><img src="https://gimel.mittere.io/b?v=1"></article>`);
+    const { collectPost } = setup(fetchPage);
+    const turso = fetch;
+    vi.stubGlobal('fetch', (src, init) => (src.startsWith('https://gimel.')
+        ? new Response(new Uint8Array([9, 9]), { headers: { 'Content-Type': 'image/png' } }) : turso(src, init)));
+    expect(await collectPost({ url: 'https://kone.gg/s/pornvideo/' + id })).toMatchObject({ saved: 2 });
+    expect(readdirSync(join(dir, 'feed', 'kone.gg', id))).toEqual(['1.png']);
+    expect(readdirSync(join(dir, 'backup', 'ABC-123'))).toEqual([`kone_${id}_1.png`]);
+    expect(db.prepare('SELECT count(DISTINCT 해시) AS n, count(*) AS rows FROM 이미지').get()).toEqual({ n: 1, rows: 2 });
 });
 
 it('목록에서 찾은 품번 없는 글도 읽고 크기 제한을 넘긴 이미지는 제외한다', async () => {
@@ -182,7 +202,7 @@ it('목록에서 찾은 품번 없는 글도 읽고 크기 제한을 넘긴 이�
 
 it('품번 조회 결과로 작품정보와 배우정보의 빈 칸만 채우고 없는 배우를 더한다', async () => {
     const id = 'b'.repeat(22);
-    const fetchPage = vi.fn().mockResolvedValue('<article><header><h1>[LTX] ABC-123 DEF-456 NOP-789</h1></header></article>');
+    const fetchPage = vi.fn().mockResolvedValue('<article><header><h1>[LTX] ABC-123 DEF-456 NOP-789</h1></header><img src="https://gimel.mittere.io/x?v=1"></article>');
     const describeWork = vi.fn(async code => ({
         'ABC-123': { titleJa: '新しい題', titleKo: '새 제목', date: '2025-01-02', cast: [{ ja: '新人', ko: '신인', sizes: 'B80(C컵)-W58-H84' }, { ja: '既存', ko: '', sizes: '' }] },
         'DEF-456': { titleJa: '題', titleKo: '', date: '', cast: [] },
@@ -194,8 +214,18 @@ it('품번 조회 결과로 작품정보와 배우정보의 빈 칸만 채우고
             배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '', 쓰리사이즈 TEXT NOT NULL DEFAULT '');
         INSERT INTO 배우정보 (ja, ko) VALUES ('既存', '기존');
         INSERT INTO 작품정보 (품번, "한국어 제목") VALUES ('ABC-123', '직접 고친 제목');`);
+    const turso = fetch;
+    vi.stubGlobal('fetch', (src, init) => (src.startsWith('https://gimel.')
+        ? new Response(new Uint8Array([3]), { headers: { 'Content-Type': 'image/webp' } }) : turso(src, init)));
     const result = await collectPost({ url: 'https://kone.gg/s/pornvideo/' + id });
     expect(result.works.map(work => work.code)).toEqual(['ABC-123', 'DEF-456']);
+    // 글에 나온 배우마다 글의 첫 이미지를 대표 이미지로 둔다.
+    // 같은 파일을 다시 저장하지 않고 글의 이미지를 가리킨다.
+    const first = join('feed', 'kone.gg', id, '1.webp');
+    expect(db.prepare('SELECT ja, 종류, 경로 FROM 배우_이미지 ORDER BY ja').all()).toEqual([
+        { ja: '新人', 종류: '글', 경로: first }, { ja: '既存', 종류: '글', 경로: first },
+    ]);
+    expect(readFileSync(join(dir, first))).toEqual(Buffer.from([3]));
     expect(db.prepare('SELECT * FROM 작품정보 ORDER BY 품번').all()).toEqual([
         { 품번: 'ABC-123', '한국어 제목': '직접 고친 제목', '일본어 제목': '新しい題', 배우: '신인(新人), 既存', 발매일: '2025-01-02', 쓰리사이즈: 'B80(C컵)-W58-H84' },
         { 품번: 'DEF-456', '한국어 제목': '', '일본어 제목': '題', 배우: '', 발매일: '', 쓰리사이즈: '' },
@@ -217,6 +247,7 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
         [`${ksk}/ko/rankings-ko/a-ko/`]: post('11월 랭킹', `<h2>1위: 신인(新人/Shin Jin) (LINX 소속)</h2>
             <p>데뷔: 2026년 10월 1일 생년월일: 2004년 1월 2일 프로필: 160cm / B88(F)-W58-H86</p>
             <p>SNS: X @shin(https://x.com/shin) / Instagram @shin.ig(https://www.instagram.com/shin.ig/)</p>
+            <blockquote class="twitter-tweet">https://twitter.com/shin/status/123456</blockquote>
             <h2>2위: 기존(既存/Ki Son)</h2><p>SSIS-001 출연. 신장 158cm, B80(C)-W55-H80.</p>`),
         [`${ksk}/ko/rankings-ko/b-ko/`]: post('기존(既存/Ki Son): 인터뷰', '<p>SSIS-001 이야기. 소속사는 ACT.</p>'),
     };
@@ -229,6 +260,11 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
     const turso = fetch;
     vi.stubGlobal('fetch', async (src, init) => {
         if (src.startsWith(ksk + '/wp-content/')) return new Response(new Uint8Array([7]), { headers: { 'Content-Type': 'image/png' } });
+        if (src.startsWith('https://cdn.syndication.twimg.com/tweet-result?id=123456')) return Response.json({
+            mediaDetails: [{ type: 'photo', media_url_https: 'https://pbs.twimg.com/media/p.jpg' }],
+            user: { profile_image_url_https: 'https://pbs.twimg.com/profile_images/1/a_normal.jpg' },
+        });
+        if (src.startsWith('https://pbs.twimg.com/')) return new Response(new Uint8Array([src.includes('profile') ? 8 : 6]), { headers: { 'Content-Type': 'image/jpeg' } });
         if (src.startsWith(ksk)) return pages[src] ? new Response(pages[src]) : new Response('', { status: 404 });
         return turso(src, init);
     });
@@ -252,6 +288,13 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
         { 종류: '배우', 값: '新人', '전체 글 수': 1, '사이트 수': 1 }, { 종류: '배우', 값: '既存', '전체 글 수': 2, '사이트 수': 1 },
         { 종류: '품번', 값: 'SSIS-001', '전체 글 수': 2, '사이트 수': 1 },
     ]);
+    expect(db.prepare('SELECT ja, 종류, 경로, "원본 주소" FROM 배우_이미지 ORDER BY ja, 종류').all()).toEqual([
+        { ja: '新人', 종류: 'SNS', 경로: join('feed', 'actors', '新人', 'blog.kskjapan-store.com_ko_rankings-ko_a-ko_.jpg'), '원본 주소': 'https://pbs.twimg.com/media/p.jpg' },
+        { ja: '新人', 종류: '프로필', 경로: join('feed', 'actors', '新人', 'profile.jpg'), '원본 주소': 'https://pbs.twimg.com/profile_images/1/a_400x400.jpg' },
+        // 두 글의 대표 이미지가 같은 주소라 먼저 받은 파일을 쓴다.
+        { ja: '既存', 종류: '글', 경로: join('feed', 'blog.kskjapan-store.com', 'a-ko', '1.png'), '원본 주소': '' },
+    ]);
+    expect(readFileSync(join(dir, 'feed', 'actors', '新人', 'profile.jpg'))).toEqual(Buffer.from([8]));
     expect(await collectKsk({ url: `${ksk}/ko/category/rankings-ko/` })).toMatchObject({ read: 0, skipped: 2 });
     expect(summarize).toHaveBeenCalledTimes(2);
 });

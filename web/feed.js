@@ -1,11 +1,15 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { extractCodes, koreaToday, parseKoneList, parseKonePost } from './kone.js';
 import { parseKskList, parseKskPost } from './ksk.js';
 import { sitesFromSheet } from './feed-sites.js';
+import { tweetImages } from './tweets.js';
+import { parseMemoryLaneList } from './memorylane.js';
+import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { tursoRun, tursoTarget } from './turso.js';
 
 const schema = [
@@ -21,6 +25,12 @@ const schema = [
     [`CREATE TABLE IF NOT EXISTS 품번_속성 (
         품번 TEXT, 속성 TEXT, "처음 본 글" TEXT, "처음 본 날" TEXT, PRIMARY KEY (품번, 속성)
     )`],
+    // 받은 이미지. 같은 원본 주소(쿼리 제외)는 다시 받지 않고, 내용(해시)이 같으면 먼저 받은 파일을 쓴다.
+    [`CREATE TABLE IF NOT EXISTS 이미지 (
+        "원본 주소" TEXT PRIMARY KEY, "원본 파일명" TEXT NOT NULL DEFAULT '', 해시 TEXT NOT NULL, 크기 INTEGER NOT NULL DEFAULT 0,
+        형식 TEXT NOT NULL DEFAULT '', 경로 TEXT NOT NULL, "받은 날" TEXT NOT NULL DEFAULT ''
+    )`],
+    ['CREATE INDEX IF NOT EXISTS 이미지_해시 ON 이미지 (해시)'],
 ];
 
 // 블로그 글에서 읽은 배우 프로필과 SNS. 키는 마스터 배우정보와 같은 일본어명(ja)이다.
@@ -35,6 +45,11 @@ const actorSchema = [
         ja TEXT NOT NULL, 종류 TEXT NOT NULL, 계정 TEXT NOT NULL, 주소 TEXT NOT NULL, 구분 TEXT NOT NULL DEFAULT '',
         "출처 주소" TEXT NOT NULL DEFAULT '', "처음 본 날" TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 주소)
     )`],
+    // 배우가 언급된 글마다 대표 이미지 한 장(게시글 주소), 프로필 사진은 'profile' 한 장. 파일은 data/feed/actors/<ja>/
+    [`CREATE TABLE IF NOT EXISTS 배우_이미지 (
+        ja TEXT NOT NULL, "게시글 주소" TEXT NOT NULL, 종류 TEXT NOT NULL DEFAULT '', 경로 TEXT NOT NULL,
+        "원본 주소" TEXT NOT NULL DEFAULT '', 날짜 TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, "게시글 주소")
+    )`],
     // 품번·배우가 언급된 글 수. 최근 30일 글 수가 많을수록 요즘 많이 언급되는 배우·작품이다.
     [`CREATE VIEW IF NOT EXISTS 언급_순위 AS
         SELECT t.종류, t.값, COUNT(DISTINCT t."게시글 주소") AS "전체 글 수",
@@ -46,6 +61,32 @@ const actorSchema = [
         GROUP BY t.종류, t.값`],
 ];
 const KSK = 'https://blog.kskjapan-store.com';
+// 공개 사이트에서 동시에 읽는 글 수. 사이트가 빠른 연속 접속을 막지 않을 만큼만.
+const PUBLIC_LIMIT = 4;
+
+// items를 limit개씩 동시에 처리한다. 결과 순서는 items와 같다.
+async function mapLimit(items, limit, fn) {
+    const results = new Array(items.length);
+    let next = 0;
+    const worker = async () => {
+        while (next < items.length) {
+            const i = next++;
+            results[i] = await fn(items[i], i);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    return results;
+}
+const MEMORY_LANE = 'https://memory-lane.co.kr';
+
+// 사이트가 발표한 순위. 기간은 '2026-11', '2026-상반기', '2025-연간'. 코멘트는 그 배우에 대한 순위 평가 글 그대로.
+const rankSchema = [
+    [`CREATE TABLE IF NOT EXISTS 순위_기록 (
+        "출처 주소" TEXT NOT NULL, 종류 TEXT NOT NULL, 값 TEXT NOT NULL, 순위 INTEGER NOT NULL,
+        출처 TEXT NOT NULL DEFAULT '', 기간 TEXT NOT NULL DEFAULT '', 코멘트 TEXT NOT NULL DEFAULT '', 날짜 TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY ("출처 주소", 종류, 값)
+    )`],
+];
 
 // 1단계: 구글 시트 「뮤즈-사이트」에서 옮긴 사이트 목록. 시트가 원본이고 여기는 덮어쓴다.
 const siteSchema = [
@@ -150,6 +191,145 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             .map(name => [`ALTER TABLE 게시글 ADD COLUMN "${name}" ${name === '이미지 수' ? 'INTEGER' : 'TEXT'}`]);
     }
 
+    // 이미지를 받아 base(확장자 없는 data 아래 경로)에 저장한다. 이미 받은 원본이거나 내용이 같으면 그 파일을 쓴다.
+    // 반환: { path, bytes }(bytes는 새로 저장했을 때만) 또는 null(받지 못함)
+    // 같은 원본을 동시에 받는 경우(병렬 수집) 먼저 시작한 다운로드를 기다린다.
+    const pendingImages = new Map();
+    function storeImage(run, src, referer, base) {
+        if (!URL.canParse(src)) return Promise.resolve(null);
+        const key = new URL(src).origin + new URL(src).pathname;
+        // 기다린 쪽은 새로 저장한 것이 아니므로 bytes를 주지 않는다(백업을 두 번 하지 않게).
+        if (pendingImages.has(key)) return pendingImages.get(key).then(stored => stored && { path: stored.path, bytes: null });
+        const job = fetchImage(run, src, referer, base, key).finally(() => pendingImages.delete(key));
+        pendingImages.set(key, job);
+        return job;
+    }
+
+    async function fetchImage(run, src, referer, base, key) {
+        const [known] = await run([...schema, ['SELECT 경로 FROM 이미지 WHERE "원본 주소" = ?', [key]]]).then(r => r.slice(-1));
+        if (known.rows.length) return { path: known.rows[0][0].value, bytes: null };
+        const image = await download(src, referer).catch(() => null);
+        if (!image) return null;
+        const hash = createHash('sha256').update(image.bytes).digest('hex');
+        const [same] = await run([['SELECT 경로 FROM 이미지 WHERE 해시 = ? LIMIT 1', [hash]]]);
+        const path = same.rows.length ? same.rows[0][0].value : `${base}.${image.ext}`;
+        if (!same.rows.length) await save(join(dataDir, path), image.bytes);
+        const last = new URL(src).pathname.split('/').pop() || '';
+        const original = URL.canParse(`x:${last}`) ? (() => { try { return decodeURIComponent(last); } catch { return last; } })() : last;
+        await run([[`INSERT OR REPLACE INTO 이미지 ("원본 주소", "원본 파일명", 해시, 크기, 형식, 경로, "받은 날") VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [key, original, hash, image.bytes.length, image.ext, path, koreaToday()]]]);
+        return { path, bytes: same.rows.length ? null : image.bytes };
+    }
+
+    const actorFolder = ja => join('feed', 'actors', ja.replace(/[\\/:*?"<>|]/g, '_'));
+
+    // 배우_이미지에 넣을 문장을 만든다. 이미 있으면(같은 글) 받지 않는다. src가 data 아래 경로(feed/…)면 그 파일을 가리킨다.
+    async function actorImage(ja, key, kind, src, referer, date, saved, run) {
+        if (!src || saved.has(`${ja}\n${key}`)) return null;
+        const name = kind === '프로필' ? 'profile' : key.replace(/^https?:\/\//, '').replace(/[^\w.-]+/g, '_').slice(-80);
+        const stored = src.startsWith('feed/') ? { path: src } : await storeImage(run, src, referer, join(actorFolder(ja), name));
+        if (!stored) return null;
+        const path = stored.path;
+        saved.add(`${ja}\n${key}`);
+        return [`INSERT OR REPLACE INTO 배우_이미지 (ja, "게시글 주소", 종류, 경로, "원본 주소", 날짜) VALUES (?, ?, ?, ?, ?, ?)`,
+            [ja, key, kind, path, src.startsWith('feed/') ? '' : src, date]];
+    }
+
+    async function savedImages(run) {
+        const [result] = await run([...actorSchema, ['SELECT ja, "게시글 주소" FROM 배우_이미지']]).then(r => r.slice(-1));
+        return new Set(values(result).map(([ja, key]) => `${ja}\n${key}`));
+    }
+
+    // memory-lane 「AV판매순위」 분류: 모든 글의 배우 순위, 프로필, 순위 사진, 1~10위 갤러리
+    async function collectRanking({ url, again = false }) {
+        const source = URL.canParse(url) ? new URL(url) : null;
+        const path = source?.pathname.replace(/\/?$/, '/');
+        if (source?.origin !== MEMORY_LANE || source.username || source.password || !/^\/category\/[^/]+\/$/.test(path)) {
+            throw new Error('memory-lane 분류 목록 주소를 확인하세요.');
+        }
+        const run = database();
+        await run([...await columnChanges(run), ...actorSchema, ...rankSchema]);
+        const first = parseMemoryLaneList(await fetchText(MEMORY_LANE + path), MEMORY_LANE + path);
+        const posts = [...first.posts];
+        for (let page = 2; page <= first.lastPage; page++) {
+            posts.push(...parseMemoryLaneList(await fetchText(`${MEMORY_LANE}${path}page/${page}/`), MEMORY_LANE + path).posts);
+        }
+        const [read] = await run([['SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL', ['memory-lane.co.kr']]]);
+        const done = new Set(values(read).map(([address]) => address));
+        const result = { found: posts.length, read: 0, skipped: 0, failed: [], ranks: 0, gallery: 0 };
+        const galleries = new Set();
+        const todo = posts.filter(post => again === true || !done.has(post.url));
+        result.skipped = posts.length - todo.length;
+        await mapLimit(todo, PUBLIC_LIMIT, async post => {
+            try {
+                const counts = await saveRankingPost(run, post, galleries);
+                result.read++;
+                result.ranks += counts.ranks;
+                result.gallery += counts.gallery;
+            } catch (err) {
+                result.failed.push({ url: post.url, error: err.message });
+            }
+        });
+        if (result.ranks) cache = null;
+        return result;
+    }
+
+    async function saveRankingPost(run, { url, title: listTitle, thumbnail }, galleries) {
+        const ranking = parseMemoryLaneRanking(await fetchText(url));
+        const today = koreaToday();
+        const title = ranking.title || listTitle;
+        const known = new Map((await actorNames(run)).map(name => [name.ja, name.main || name.ja]));
+        const saved = await savedImages(run);
+        const cover = thumbnail ? await storeImage(run, thumbnail, MEMORY_LANE + '/', join('feed', 'memory-lane.co.kr', url.split('/').filter(Boolean).pop().slice(0, 80), '1')) : null;
+        const statements = [
+            [`INSERT OR IGNORE INTO 게시글 (주소, 도메인, "글 ID", "출처 주소", 분류, 제목, "정규화 제목", 작성자, "글 날짜", "찾은 날")
+                VALUES (?, 'memory-lane.co.kr', ?, ?, 'AV판매순위', ?, ?, '메모리레인', ?, ?)`,
+                [url, url.split('/').filter(Boolean).pop(), url, title, title.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(), ranking.date, today]],
+            [`UPDATE 게시글 SET 상태 = '읽음', "읽은 날" = ?, "대표 이미지" = COALESCE(NULLIF(?, ''), "대표 이미지"), "이미지 수" = ? WHERE 주소 = ?`,
+                [today, cover?.path || '', cover ? 1 : 0, url]],
+        ];
+        let gallery = 0;
+        for (const entry of ranking.entries) {
+            const ja = known.get(entry.ja) || entry.ja;
+            statements.push(['INSERT OR IGNORE INTO 게시글_태그 ("게시글 주소", 종류, 값) VALUES (?, \'배우\', ?)', [url, ja]]);
+            statements.push([`INSERT OR REPLACE INTO 순위_기록 ("출처 주소", 종류, 값, 순위, 출처, 기간, 코멘트, 날짜) VALUES (?, '배우', ?, ?, ?, ?, ?, ?)`,
+                [url, ja, entry.rank, ranking.source, ranking.period, entry.comment, ranking.date]]);
+            statements.push([fillEmpty('배우정보_프로필', 'ja', ['ko', '로마자', '데뷔일', '생년월일', '키', '쓰리사이즈', '"출처 주소"']), [
+                entry.ja, entry.ko, entry.roman, entry.debut, entry.birth, entry.height, entry.sizes, url]]);
+            statements.push([fillEmpty('배우정보', 'ja', ['ko', 'sizes', '생년월일']), [entry.ja, entry.ko, entry.sizes, entry.birth]]);
+            const shot = await actorImage(ja, url, '순위', entry.image, MEMORY_LANE + '/', ranking.date, saved, run);
+            if (shot) statements.push(shot);
+            // 갤러리 버튼이 있는 배우(1~10위)만, 배우마다 한 번 받는다.
+            if (entry.comment && !galleries.has(ja) && ![...saved].some(key => key.startsWith(`${ja}\n`) && key.includes('#gallery/'))) {
+                galleries.add(ja);
+                for (const row of await galleryImages(run, ja, entry, saved)) {
+                    statements.push(row);
+                    gallery++;
+                }
+            }
+        }
+        await run(statements);
+        return { ranks: ranking.entries.length, gallery };
+    }
+
+    // 배우 페이지의 갤러리 사진(최대 12장). 사이트가 다른 배우 페이지를 거는 때가 있어 일본어명이 같을 때만 쓴다.
+    async function galleryImages(run, ja, entry, saved) {
+        const candidates = [entry.gallery, `${MEMORY_LANE}/${encodeURIComponent(entry.ko.replace(/\s+/g, '-'))}/`]
+            .filter(link => URL.canParse(link) && new URL(link).origin === MEMORY_LANE);
+        for (const link of candidates) {
+            const page = parseMemoryLaneGallery(await fetchText(link).catch(() => ''));
+            if (page.ja !== entry.ja || !page.images.length) continue;
+            const rows = [];
+            for (const [i, src] of page.images.slice(0, 12).entries()) {
+                const key = `${link}#gallery/${i + 1}`;
+                const row = await actorImage(ja, key, '갤러리', src, MEMORY_LANE + '/', '', saved, run);
+                if (row) rows.push(row);
+            }
+            return rows;
+        }
+        return [];
+    }
+
     // kskjapan 블로그: 분류 목록 주소면 모든 페이지의 글을, 글 주소면 그 글 하나를 읽는다.
     async function collectKsk({ url, again = false }) {
         const source = URL.canParse(url) ? new URL(url) : null;
@@ -172,11 +352,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const [read] = await run([[`SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL`, [new URL(KSK).hostname]]]);
         const done = new Set(values(read).map(([address]) => address));
         const result = { found: urls.length, read: 0, skipped: 0, failed: [], actors: 0, sns: 0 };
-        for (const address of urls) {
-            if (done.has(address) && again !== true) {
-                result.skipped++;
-                continue;
-            }
+        const todo = urls.filter(address => again === true || !done.has(address));
+        result.skipped = urls.length - todo.length;
+        await mapLimit(todo, PUBLIC_LIMIT, async address => {
             try {
                 const counts = await saveKskPost(run, address);
                 result.read++;
@@ -185,7 +363,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             } catch (err) {
                 result.failed.push({ url: address, error: err.message });
             }
-        }
+        });
         if (result.actors) cache = null;
         return result;
     }
@@ -199,9 +377,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const known = new Map((await actorNames(run)).map(name => [name.ja, name.main || name.ja]));
         const summary = summarize ? await summarize(post.text).catch(() => '') : '';
         const image = post.image && URL.canParse(post.image) && new URL(post.image).origin === KSK
-            ? await download(post.image, KSK + '/').catch(() => null) : null;
-        const imagePath = image ? join('feed', domain, id, '1.' + image.ext) : '';
-        if (image) await save(join(dataDir, imagePath), image.bytes);
+            ? await storeImage(run, post.image, KSK + '/', join('feed', domain, id, '1')) : null;
+        const imagePath = image?.path || '';
 
         const normalized = post.title.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
         const statements = [
@@ -215,8 +392,24 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const tag = (kind, value) => statements.push(['INSERT OR IGNORE INTO 게시글_태그 ("게시글 주소", 종류, 값) VALUES (?, ?, ?)', [url, kind, value]]);
         for (const code of post.codes) tag('품번', code);
         let sns = 0;
+        const saved = await savedImages(run);
         for (const actor of post.actors) {
-            tag('배우', known.get(actor.ja) || actor.ja);
+            const ja = known.get(actor.ja) || actor.ja;
+            // 이 글의 대표 이미지: 배우 부분의 X 게시물 사진, 없으면 단독 글의 대표 이미지. 프로필 사진은 X 작성자 사진.
+            let photo = '';
+            for (const tweet of actor.tweets.slice(0, 3)) {
+                const found = await tweetImages(tweet);
+                if (!photo) photo = found.photo;
+                if (found.profile) {
+                    const profile = await actorImage(ja, 'profile', '프로필', found.profile, 'https://x.com/', today, saved, run);
+                    if (profile) statements.push(profile);
+                }
+                if (photo) break;
+            }
+            const single = post.actors.length === 1 && image ? imagePath : '';
+            const shot = await actorImage(ja, url, photo ? 'SNS' : '글', photo || single, photo ? 'https://x.com/' : KSK + '/', post.date, saved, run);
+            if (shot) statements.push(shot);
+            tag('배우', ja);
             statements.push([fillEmpty('배우정보_프로필', 'ja', ['ko', '로마자', '데뷔일', '레이블', '소속사', '생년월일', '출신지', '키', '쓰리사이즈', '"출처 주소"']), [
                 actor.ja, actor.ko, actor.roman, actor.debut, actor.label, actor.agency, actor.birth, actor.home, actor.height, actor.sizes, url,
             ]]);
@@ -283,26 +476,36 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const images = post.images.slice(0, 20);
         const paths = [];
         for (const src of images) {
-            const image = await download(src).catch(() => null);
-            if (!image) continue;
-            const name = (paths.length + 1) + '.' + image.ext;
-            const path = join('feed', 'kone.gg', id, name);
-            await save(join(dataDir, path), image.bytes);
-            for (const code of codes.length ? codes : ['_품번없음']) {
-                await save(join(backupDir, code, `kone_${id}_${name}`), image.bytes);
+            const stored = await storeImage(run, src, 'https://kone.gg/', join('feed', 'kone.gg', id, String(paths.length + 1)));
+            if (!stored) continue;
+            // 새로 받은 파일만 품번 폴더에 백업한다(같은 이미지는 한 번만).
+            if (stored.bytes) {
+                for (const code of codes.length ? codes : ['_품번없음']) {
+                    await save(join(backupDir, code, `kone_${id}_${stored.path.split(/[\\/]/).pop()}`), stored.bytes);
+                }
             }
-            paths.push(path);
+            paths.push(stored.path);
         }
         await run([[`UPDATE 게시글 SET "대표 이미지" = ?, "이미지 수" = ?, "읽은 날" = ?, 상태 = '읽음',
             "글 날짜" = COALESCE(NULLIF(?, ''), "글 날짜") WHERE 주소 = ?`,
             [paths[0] ?? '', paths.length, koreaToday(), post.date, url]]]);
         const result = { url, images: images.length, saved: paths.length, failed: images.length - paths.length, codes, actors };
-        if (!describeWork) return result;
-        const works = await saveWorks(run, url, codes, describeWork);
+        const works = describeWork ? await saveWorks(run, url, codes, describeWork) : [];
         if (works.length) cache = null;   // 새로 더한 배우를 다음 글에서 찾게 한다.
-        return { ...result, works };
+        // 이 글에 나온 배우마다 글의 첫 이미지를 대표 이미지로 둔다.
+        const named = new Set([...actors, ...works.flatMap(work => work.cast.map(actor => actor.ja).filter(Boolean))]);
+        if (paths[0] && named.size) {
+            const saved = await savedImages(run);
+            const rows = [];
+            for (const ja of named) {
+                const row = await actorImage(ja, url, '글', paths[0], '', post.date.slice(0, 10), saved, run);
+                if (row) rows.push(row);
+            }
+            if (rows.length) await run(rows);
+        }
+        return describeWork ? { ...result, works } : result;
     }
-    return { collectPage, collectPost, collectKsk, saveSites };
+    return { collectPage, collectPost, collectKsk, collectRanking, saveSites };
 }
 
 // 빈 칸만 채운다. 이미 값이 있으면 그대로 둔다(바뀐 값은 동기화가 맡음).
