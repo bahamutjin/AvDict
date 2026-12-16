@@ -129,7 +129,7 @@ it('한글 띄어쓰기와 일본어 별명을 대표 이름으로 합친다', a
     expect(db.prepare("SELECT 값 FROM 게시글_태그 WHERE 종류='배우'").all()).toEqual(Array(3).fill({ 값: '山岸逢花' }));
 });
 
-it('이미지 20개까지 시도하고 각 품번에 백업한 뒤 읽은 글은 건너뛴다', async () => {
+it('본문 이미지를 모두 시도하고 각 품번에 백업한 뒤 읽은 글은 건너뛴다', async () => {
     const id = 'a'.repeat(22);
     const address = 'https://kone.gg/s/pornvideo/' + id;
     const imgs = Array.from({ length: 21 }, (_, i) => `<img src="https://gimel.mittere.io/${i}?v=x">`).join('');
@@ -144,7 +144,7 @@ it('이미지 20개까지 시도하고 각 품번에 백업한 뒤 읽은 글은
     vi.stubGlobal('fetch', (src, init) => src.startsWith('https://gimel.') ? image(src, init) : turso(src, init));
     await expect(collectPost({ url: 'https://example.org/s/pornvideo/' + id })).rejects.toThrow(/주소/);
     expect(await collectPost({ url: address + '?q=x' })).toEqual({
-        url: address, images: 20, saved: 2, failed: 18, codes: ['ABC-123', 'DEF-456'], actors: [],
+        url: address, images: 21, saved: 2, failed: 19, codes: ['ABC-123', 'DEF-456'], actors: [],
     });
     for (const [name, n] of [['1.webp', 0], ['2.jpg', 2]]) {
         expect(readFileSync(join(dir, 'feed', 'kone.gg', id, name))).toEqual(Buffer.from([1, n]));
@@ -157,14 +157,30 @@ it('이미지 20개까지 시도하고 각 품번에 백업한 뒤 읽은 글은
     });
     expect(await collectPost({ url: address })).toMatchObject({ saved: 0, images: 2 });
     expect(fetchPage).toHaveBeenCalledTimes(1);
-    expect(image).toHaveBeenCalledTimes(20);
+    expect(image).toHaveBeenCalledTimes(21);
     // 다시 읽어도 이미 받은 원본(2개)은 받지 않는다.
     await collectPost({ url: address, again: true });
-    expect(image).toHaveBeenCalledTimes(38);
+    expect(image).toHaveBeenCalledTimes(40);
     expect(db.prepare('SELECT "원본 주소", "원본 파일명", 크기, 형식, 경로 FROM 이미지 ORDER BY 경로').all()).toEqual([
         { '원본 주소': 'https://gimel.mittere.io/0', '원본 파일명': '0', 크기: 2, 형식: 'webp', 경로: join('feed', 'kone.gg', id, '1.webp') },
         { '원본 주소': 'https://gimel.mittere.io/2', '원본 파일명': '2', 크기: 2, 형식: 'jpg', 경로: join('feed', 'kone.gg', id, '2.jpg') },
     ]);
+});
+
+it('이미지를 받다 끊기면 다시 받고, 공유 기간으로 계산한 만료일을 저장한다', async () => {
+    const id = 'e'.repeat(22);
+    const fetchPage = vi.fn().mockResolvedValue(`<main><header><h1>ABC-123</h1><time>12. 16. 20:09</time></header>
+        <div class="article-prose"><img src="https://gimel.mittere.io/a"><p>${'A'.repeat(68)}</p><p>14일</p></div></main>`);
+    const { collectPost } = setup(fetchPage);
+    const turso = fetch;
+    const image = vi.fn()
+        .mockRejectedValueOnce(new Error('끊김'))
+        .mockResolvedValueOnce(new Response('', { status: 503 }))
+        .mockResolvedValue(new Response('png', { headers: { 'Content-Type': 'image/png' } }));
+    vi.stubGlobal('fetch', (src, init) => (src.startsWith('https://gimel.') ? image(src, init) : turso(src, init)));
+    expect(await collectPost({ url: 'https://kone.gg/s/pornvideo/' + id })).toMatchObject({ saved: 1, failed: 0 });
+    expect(image).toHaveBeenCalledTimes(3);
+    expect(db.prepare('SELECT 만료일 FROM 게시글').get().만료일).toMatch(/^20\d\d-12-30$/);
 });
 
 it('원본 주소가 달라도 내용이 같은 이미지는 한 번만 저장한다', async () => {

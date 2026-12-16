@@ -62,6 +62,20 @@ export function parseKoneList(html, pageUrl) {
     return { loggedIn, posts, lastPage };
 }
 
+// 공유 글에 적힌 기간('30일', 'ㄱㄱ 30')을 작성일에 더한 날짜. 공유 글인지는 긴 영숫자 문자열이 있는지로만 보고, 그 내용은 풀거나 저장하지 않는다.
+function expiryDate(body, date) {
+    const encoded = /[A-Za-z0-9+/]{24,}={0,2}/g;
+    const text = body.find('*').addBack().contents().map((_, node) => (node.type === 'text' ? node.data : '')).get()
+        .join('\n').replace(/https?:\/\/\S+/g, ' ');
+    if (!date || !encoded.test(text)) return '';
+    const match = text.replace(encoded, ' ').match(/(?<![\d.]|월\s*)(\d{1,3})\s*일(?!\s*(?:전|차|에|날))|ㄱㄱ\s*(\d{1,3})(?!\d)/);
+    const days = Number(match?.[1] ?? match?.[2]);
+    if (!days) return '';
+    const day = new Date(date.slice(0, 10) + 'T00:00:00Z');
+    day.setUTCDate(day.getUTCDate() + days);
+    return day.toISOString().slice(0, 10);
+}
+
 export function parseKonePost(html) {
     const $ = load(html);
     const article = $('article').first();
@@ -88,6 +102,6 @@ export function parseKonePost(html) {
         title, author: field('.author, [rel="author"], [data-author]'), date,
         category: field('.category, [data-category]'), views: field('.views, [data-views]'),
         likes: field('.likes, [data-likes]'), comments: field('.comments, [data-comments]') || '0',
-        images: [...images.values()],
+        images: [...images.values()], expires: expiryDate(body, date),
     };
 }

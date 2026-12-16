@@ -175,7 +175,16 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
     async function fetchImage(run, src, referer, base, key) {
         const [known] = await run([['SELECT 경로 FROM 이미지 WHERE "원본 주소" = ?', [key]]]);
         if (known.rows.length) return { path: known.rows[0][0].value, bytes: null };
-        const image = await download(src, referer).catch(() => null);
+        // 끊기거나 서버가 바쁘면 다시 받는다(모두 3번).
+        let image = null;
+        for (let left = 2; left >= 0; left--) {
+            try {
+                image = await download(src, referer);
+                break;
+            } catch {
+                if (left) await new Promise(resolve => setTimeout(resolve, 1000));
+            }
+        }
         if (!image) return null;
         const hash = createHash('sha256').update(image.bytes).digest('hex');
         const [same] = await run([['SELECT 경로 FROM 이미지 WHERE 해시 = ? LIMIT 1', [hash]]]);
@@ -671,7 +680,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const inserted = await run([...statements, lookup]);
         if (!inserted.at(-1).rows.length) return { url, images: 0, saved: 0, failed: 0, codes, actors };
 
-        const images = post.images.slice(0, 20);
+        const { images } = post;
         const paths = [];
         for (const src of images) {
             const stored = await storeImage(run, src, 'https://kone.gg/', posix.join('feed', 'kone.gg', id, String(paths.length + 1)));
@@ -685,8 +694,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             paths.push(stored.path);
         }
         await run([[`UPDATE 게시글 SET "대표 이미지" = ?, "이미지 수" = ?, "읽은 날" = ?, 상태 = '읽음',
-            "글 날짜" = COALESCE(NULLIF(?, ''), "글 날짜") WHERE 주소 = ?`,
-            [paths[0] ?? '', paths.length, koreaToday(), post.date, url]]]);
+            "글 날짜" = COALESCE(NULLIF(?, ''), "글 날짜"), 만료일 = ? WHERE 주소 = ?`,
+            [paths[0] ?? '', paths.length, koreaToday(), post.date, post.expires, url]]]);
         const result = { url, images: images.length, saved: paths.length, failed: images.length - paths.length, codes, actors };
         const works = describeWork ? await saveWorks(run, url, codes, describeWork) : [];
         if (works.length) cache = null;   // 새로 더한 배우를 다음 글에서 찾게 한다.
@@ -753,6 +762,10 @@ async function download(src, referer = 'https://kone.gg/') {
         headers: { 'User-Agent': AGENT, Referer: referer },
         redirect: 'error', signal: AbortSignal.timeout(15000),
     });
+    if (response.status === 429 || response.status >= 500) {
+        await response.body?.cancel();
+        throw new Error(`HTTP ${response.status}`);
+    }
     const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     const ext = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/gif': 'gif' }[type];
     const limit = 15 * 1024 * 1024;

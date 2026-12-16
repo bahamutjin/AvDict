@@ -19,7 +19,7 @@ export const feedSchema = [
         분류 TEXT NOT NULL DEFAULT '', 제목 TEXT NOT NULL, "정규화 제목" TEXT NOT NULL, 작성자 TEXT NOT NULL DEFAULT '',
         "글 날짜" TEXT NOT NULL DEFAULT '', "시간 원문" TEXT NOT NULL DEFAULT '', 조회 INTEGER, 추천 INTEGER, 댓글 INTEGER,
         LTX TEXT NOT NULL DEFAULT '', 요약 TEXT NOT NULL DEFAULT '', "대표 이미지" TEXT NOT NULL DEFAULT '', "이미지 수" INTEGER NOT NULL DEFAULT 0,
-        상태 TEXT NOT NULL DEFAULT '새 글', "찾은 날" TEXT NOT NULL DEFAULT '', "읽은 날" TEXT
+        상태 TEXT NOT NULL DEFAULT '새 글', "찾은 날" TEXT NOT NULL DEFAULT '', "읽은 날" TEXT, 만료일 TEXT NOT NULL DEFAULT ''
     )`,
     // 코네는 같은 글을 다시 올리는 일이 많아 제목이 같으면 넣지 않는다. 블로그는 같은 제목의 다른 글이 있다.
     `CREATE UNIQUE INDEX IF NOT EXISTS 게시글_제목 ON 게시글 ("정규화 제목") WHERE 도메인 = 'kone.gg'`,

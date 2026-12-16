@@ -699,6 +699,7 @@ function handlerOf({ method, url, headers }) {
 
 async function readJson(req, limit) {
     let text = '';
+    req.setEncoding('utf8');   // 조각 경계에서 한글이 깨지지 않게
     for await (const chunk of req) {
         text += chunk;
         if (text.length > limit) throw new Error('요청이 너무 큽니다.');

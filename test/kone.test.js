@@ -56,7 +56,7 @@ it('글 머리와 본문 이미지만 읽고 공유 링크와 중복 이미지�
             <img src="https://example.org/d">aHR0cHM6Ly9leGFtcGxlLm9yZw==</div></article>`);
         expect(post).toEqual({
             title: 'PRED-153', author: 'cookoo', category: 'AV', date: '2026-12-16 20:09',
-            views: '10944', likes: '11', comments: '0', images: ['https://gimel.mittere.io/c?v=1'],
+            views: '10944', likes: '11', comments: '0', images: ['https://gimel.mittere.io/c?v=1'], expires: '',
         });
         expect(JSON.stringify(post)).not.toContain('aHR0cHM6');
     } finally {
@@ -69,4 +69,23 @@ it('article이 없으면 main의 본문(article-prose)에서 이미지를 읽고
         <div class="article-prose"><div class="tiptap"><img src="https://gimel.mittere.io/body?v=1"></div></div>
         <a class="group/article" href="/s/pornvideo/x"><img class="max-h-40" src="https://gimel.mittere.io/thumb"></a></main>`);
     expect(post.images).toEqual(['https://gimel.mittere.io/body?v=1']);
+});
+
+it('공유 글의 기간으로 만료일을 계산하고, 공유 글이 아니거나 기간이 없으면 비운다', () => {
+    vi.useFakeTimers();
+    try {
+        vi.setSystemTime(new Date('2026-12-17T00:00:00Z'));
+        const code = 'A'.repeat(68);
+        const expires = body => parseKonePost(`<main><header><h1>제목</h1><time>12. 16. 20:09</time></header>
+            <div class="article-prose">${body}</div></main>`).expires;
+        expect(expires(`<p>1 테라 30일간 입니다</p><p>${code}</p>`)).toBe('2027-01-15');
+        expect(expires(`<p>1</p><p>14일ㅍㅍ</p>${code}`)).toBe('2026-12-30');
+        expect(expires(`<p>${code}</p>ㄱㄱ 30ㅂㅂ`)).toBe('2027-01-15');
+        expect(expires(`<p>${code}</p>공유기간 2일`)).toBe('2026-12-18');
+        expect(expires(`<p>${code}</p>12월 8일에 올린 글, 3일 전 작품`)).toBe('');
+        expect(expires(`<p>${code}</p>`)).toBe('');
+        expect(expires('<p>작업에 3일 걸림</p>')).toBe('');
+    } finally {
+        vi.useRealTimers();
+    }
 });
