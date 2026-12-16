@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { extractCodes, koreaToday, parseKoneList, parseKonePost } from './kone.js';
+import { parseKskList, parseKskPost } from './ksk.js';
 import { tursoRun, tursoTarget } from './turso.js';
 
 const schema = [
@@ -20,6 +21,30 @@ const schema = [
         품번 TEXT, 속성 TEXT, "처음 본 글" TEXT, "처음 본 날" TEXT, PRIMARY KEY (품번, 속성)
     )`],
 ];
+
+// 블로그 글에서 읽은 배우 프로필과 SNS. 키는 마스터 배우정보와 같은 일본어명(ja)이다.
+const actorSchema = [
+    [`CREATE TABLE IF NOT EXISTS 배우정보_프로필 (
+        ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', 로마자 TEXT NOT NULL DEFAULT '',
+        데뷔일 TEXT NOT NULL DEFAULT '', 레이블 TEXT NOT NULL DEFAULT '', 소속사 TEXT NOT NULL DEFAULT '',
+        생년월일 TEXT NOT NULL DEFAULT '', 출신지 TEXT NOT NULL DEFAULT '', 키 TEXT NOT NULL DEFAULT '',
+        쓰리사이즈 TEXT NOT NULL DEFAULT '', "출처 주소" TEXT NOT NULL DEFAULT '', 갱신일 TEXT NOT NULL DEFAULT ''
+    )`],
+    [`CREATE TABLE IF NOT EXISTS 배우정보_SNS (
+        ja TEXT NOT NULL, 종류 TEXT NOT NULL, 계정 TEXT NOT NULL, 주소 TEXT NOT NULL, 구분 TEXT NOT NULL DEFAULT '',
+        "출처 주소" TEXT NOT NULL DEFAULT '', "처음 본 날" TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 주소)
+    )`],
+    // 품번·배우가 언급된 글 수. 최근 30일 글 수가 많을수록 요즘 많이 언급되는 배우·작품이다.
+    [`CREATE VIEW IF NOT EXISTS 언급_순위 AS
+        SELECT t.종류, t.값, COUNT(DISTINCT t."게시글 주소") AS "전체 글 수",
+            COUNT(DISTINCT CASE WHEN COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날") >= date('now', '+9 hours', '-30 days')
+                THEN t."게시글 주소" END) AS "최근 30일 글 수",
+            COUNT(DISTINCT g.도메인) AS "사이트 수",
+            MAX(substr(COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날"), 1, 10)) AS "최근 언급일"
+        FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소"
+        GROUP BY t.종류, t.값`],
+];
+const KSK = 'https://blog.kskjapan-store.com';
 
 const compact = name => name.normalize('NFC').replace(/\s/g, '');
 const values = result => result.rows.map(row => row.map(cell => cell.value ?? ''));
@@ -62,7 +87,10 @@ function addPost(statements, post, source, actors) {
     return index;
 }
 
-export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homedir(), 'Documents') }) {
+// describeWork(품번): 품번 조회로 얻은 작품 정보 { titleJa, titleKo, date, cast: [{ ja, ko, sizes }] } 또는 null.
+// 주면 작품정보·배우정보 마스터의 빈 칸을 채우고 없는 배우를 더한다.
+// summarize(글): 블로그 본문 요약. 없거나 실패하면 요약 없이 저장한다.
+export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homedir(), 'Documents'), describeWork, summarize }) {
     let cache;
     function database() {
         const env = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf-8')) : {};
@@ -81,6 +109,96 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             cache = { names, until: Date.now() + 300000 };
         }
         return cache.names;
+    }
+
+    // 게시글에 나중에 더한 열
+    async function columnChanges(run) {
+        const info = await run([...schema, ['PRAGMA table_info(게시글)']]);
+        const columns = values(info.at(-1)).map(row => row[1]);
+        return ['대표 이미지', '이미지 수', '읽은 날', '요약'].filter(name => !columns.includes(name))
+            .map(name => [`ALTER TABLE 게시글 ADD COLUMN "${name}" ${name === '이미지 수' ? 'INTEGER' : 'TEXT'}`]);
+    }
+
+    // kskjapan 블로그: 분류 목록 주소면 모든 페이지의 글을, 글 주소면 그 글 하나를 읽는다.
+    async function collectKsk({ url, again = false }) {
+        const source = URL.canParse(url) ? new URL(url) : null;
+        const path = source?.pathname.replace(/\/?$/, '/');
+        const list = path?.match(/^\/ko\/category\/[\w-]+\/$/);
+        if (source?.origin !== KSK || source.username || source.password || (!list && !/^\/ko\/[\w-]+\/[\w-]+\/$/.test(path))) {
+            throw new Error('kskjapan 블로그의 분류 목록이나 글 주소를 확인하세요.');
+        }
+        const run = database();
+        await run([...await columnChanges(run), ...actorSchema]);
+        let urls = [KSK + path];
+        if (list) {
+            const first = parseKskList(await fetchText(KSK + path), KSK + path);
+            const found = new Set(first.urls);
+            for (let page = 2; page <= first.lastPage; page++) {
+                for (const link of parseKskList(await fetchText(`${KSK}${path}page/${page}/`), KSK + path).urls) found.add(link);
+            }
+            urls = [...found];
+        }
+        const [read] = await run([[`SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL`, [new URL(KSK).hostname]]]);
+        const done = new Set(values(read).map(([address]) => address));
+        const result = { found: urls.length, read: 0, skipped: 0, failed: [], actors: 0, sns: 0 };
+        for (const address of urls) {
+            if (done.has(address) && again !== true) {
+                result.skipped++;
+                continue;
+            }
+            try {
+                const counts = await saveKskPost(run, address);
+                result.read++;
+                result.actors += counts.actors;
+                result.sns += counts.sns;
+            } catch (err) {
+                result.failed.push({ url: address, error: err.message });
+            }
+        }
+        if (result.actors) cache = null;
+        return result;
+    }
+
+    async function saveKskPost(run, url) {
+        const post = parseKskPost(await fetchText(url));
+        if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
+        const id = new URL(url).pathname.split('/').filter(Boolean).pop();
+        const domain = new URL(KSK).hostname;
+        const today = koreaToday();
+        const known = new Map((await actorNames(run)).map(name => [name.ja, name.main || name.ja]));
+        const summary = summarize ? await summarize(post.text).catch(() => '') : '';
+        const image = post.image && URL.canParse(post.image) && new URL(post.image).origin === KSK
+            ? await download(post.image, KSK + '/').catch(() => null) : null;
+        const imagePath = image ? join('feed', domain, id, '1.' + image.ext) : '';
+        if (image) await save(join(dataDir, imagePath), image.bytes);
+
+        const normalized = post.title.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+        const statements = [
+            [`INSERT OR IGNORE INTO 게시글 (주소, 도메인, "글 ID", "출처 주소", 분류, 제목, "정규화 제목", 작성자, "글 날짜", "찾은 날")
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [url, domain, id, url, post.category, post.title, normalized, 'The JAV Actress Wire', post.date, today]],
+            [`UPDATE 게시글 SET 상태 = '읽음', "읽은 날" = ?, 요약 = COALESCE(NULLIF(?, ''), 요약),
+                "대표 이미지" = COALESCE(NULLIF(?, ''), "대표 이미지"), "이미지 수" = ? WHERE 주소 = ?`,
+                [today, summary, imagePath, image ? 1 : 0, url]],
+        ];
+        const tag = (kind, value) => statements.push(['INSERT OR IGNORE INTO 게시글_태그 ("게시글 주소", 종류, 값) VALUES (?, ?, ?)', [url, kind, value]]);
+        for (const code of post.codes) tag('품번', code);
+        let sns = 0;
+        for (const actor of post.actors) {
+            tag('배우', known.get(actor.ja) || actor.ja);
+            statements.push([fillEmpty('배우정보_프로필', 'ja', ['ko', '로마자', '데뷔일', '레이블', '소속사', '생년월일', '출신지', '키', '쓰리사이즈', '"출처 주소"']), [
+                actor.ja, actor.ko, actor.roman, actor.debut, actor.label, actor.agency, actor.birth, actor.home, actor.height, actor.sizes, url,
+            ]]);
+            statements.push(['UPDATE 배우정보_프로필 SET 갱신일 = ? WHERE ja = ?', [today, actor.ja]]);
+            statements.push([fillEmpty('배우정보', 'ja', ['ko', 'sizes', '생년월일']), [actor.ja, actor.ko, actor.sizes, actor.birth]]);
+            for (const link of actor.sns) {
+                sns++;
+                statements.push([`INSERT OR IGNORE INTO 배우정보_SNS (ja, 종류, 계정, 주소, 구분, "출처 주소", "처음 본 날")
+                    VALUES (?, ?, ?, ?, ?, ?, ?)`, [actor.ja, link.kind, link.account, link.url, link.role, url, today]]);
+            }
+        }
+        await run(statements);
+        return { actors: post.actors.length, sns };
     }
 
     async function collectPage({ url, page = 1 }) {
@@ -111,12 +229,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
         url = source.origin + source.pathname;
         const run = database();
-        const info = await run([...schema, ['PRAGMA table_info(게시글)']]);
-        const columns = values(info.at(-1)).map(row => row[1]);
-        const changes = [];
-        for (const name of ['대표 이미지', '이미지 수', '읽은 날']) {
-            if (!columns.includes(name)) changes.push([`ALTER TABLE 게시글 ADD COLUMN "${name}" ${name === '이미지 수' ? 'INTEGER' : 'TEXT'}`]);
-        }
+        const changes = await columnChanges(run);
         const lookup = ['SELECT "읽은 날", "이미지 수" FROM 게시글 WHERE 주소 = ?', [url]];
         const tags = ['SELECT 종류, 값 FROM 게시글_태그 WHERE "게시글 주소" = ? ORDER BY rowid', [url]];
         const results = await run([...changes, lookup, tags]);
@@ -152,9 +265,41 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         await run([[`UPDATE 게시글 SET "대표 이미지" = ?, "이미지 수" = ?, "읽은 날" = ?, 상태 = '읽음',
             "글 날짜" = COALESCE(NULLIF(?, ''), "글 날짜") WHERE 주소 = ?`,
             [paths[0] ?? '', paths.length, koreaToday(), post.date, url]]]);
-        return { url, images: images.length, saved: paths.length, failed: images.length - paths.length, codes, actors };
+        const result = { url, images: images.length, saved: paths.length, failed: images.length - paths.length, codes, actors };
+        if (!describeWork) return result;
+        const works = await saveWorks(run, url, codes, describeWork);
+        if (works.length) cache = null;   // 새로 더한 배우를 다음 글에서 찾게 한다.
+        return { ...result, works };
     }
-    return { collectPage, collectPost };
+    return { collectPage, collectPost, collectKsk };
+}
+
+// 빈 칸만 채운다. 이미 값이 있으면 그대로 둔다(바뀐 값은 동기화가 맡음).
+const fillEmpty = (table, key, columns) => `INSERT INTO ${table} (${[key, ...columns].join(', ')})
+    VALUES (${[key, ...columns].map(() => '?').join(', ')})
+    ON CONFLICT(${key}) DO UPDATE SET ${columns.map(c => `${c} = CASE WHEN ${table}.${c} = '' THEN excluded.${c} ELSE ${table}.${c} END`).join(', ')}`;
+
+async function saveWorks(run, url, codes, describeWork) {
+    const works = [];
+    for (const code of codes) {
+        const work = await describeWork(code).catch(() => null);
+        if (work) works.push({ code, ...work });
+    }
+    const statements = [];
+    for (const { code, titleJa, titleKo, date, cast } of works) {
+        const named = cast.filter(actor => actor.ja);
+        statements.push([fillEmpty('작품정보', '품번', ['"한국어 제목"', '"일본어 제목"', '배우', '발매일', '쓰리사이즈']), [
+            code, titleKo || '', titleJa || '',
+            named.map(({ ja, ko }) => (ko ? `${ko}(${ja})` : ja)).join(', '), date || '',
+            named.map(actor => actor.sizes).filter(Boolean).join(', '),
+        ]]);
+        for (const { ja, ko, sizes } of named) {
+            statements.push([fillEmpty('배우정보', 'ja', ['ko', 'sizes']), [ja, ko || '', sizes || '']]);
+            statements.push(['INSERT OR IGNORE INTO 게시글_태그 ("게시글 주소", 종류, 값) VALUES (?, \'배우\', ?)', [url, ja]]);
+        }
+    }
+    if (statements.length) await run(statements);
+    return works;
 }
 
 async function save(path, bytes) {
@@ -162,9 +307,18 @@ async function save(path, bytes) {
     await writeFile(path, bytes);
 }
 
-async function download(src) {
+const AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
+
+// 로그인이 필요 없는 공개 페이지
+async function fetchText(url) {
+    const response = await fetch(url, { headers: { 'User-Agent': AGENT }, redirect: 'follow', signal: AbortSignal.timeout(30000) });
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    return response.text();
+}
+
+async function download(src, referer = 'https://kone.gg/') {
     const response = await fetch(src, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36', Referer: 'https://kone.gg/' },
+        headers: { 'User-Agent': AGENT, Referer: referer },
         redirect: 'error', signal: AbortSignal.timeout(15000),
     });
     const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();

@@ -66,14 +66,14 @@ afterEach(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-function setup(fetchPage, settings = 'TURSO_URL=libsql://sample.turso.io\nTURSO_TOKEN=test') {
+function setup(fetchPage, settings = 'TURSO_URL=libsql://sample.turso.io\nTURSO_TOKEN=test', describeWork, summarize) {
     dir = mkdtempSync(join(tmpdir(), 'feed-'));
     const envFile = join(dir, 'settings');
     writeFileSync(envFile, settings);
     db = new DatabaseSync(':memory:');
     db.exec('CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT, main TEXT)');
     vi.stubGlobal('fetch', fakeTurso(db));
-    return createFeed({ envFile, fetchPage, dataDir: dir, backupDir: join(dir, 'backup') });
+    return createFeed({ envFile, fetchPage, dataDir: dir, backupDir: join(dir, 'backup'), describeWork, summarize });
 }
 
 it('공지와 중복을 빼고 새 글에만 태그를 붙인다', async () => {
@@ -178,4 +178,80 @@ it('목록에서 찾은 품번 없는 글도 읽고 크기 제한을 넘긴 이�
     expect(await collectPost({ url: 'https://kone.gg/s/pornvideo/' + id })).toMatchObject({ saved: 1, failed: 1 });
     expect(readFileSync(join(dir, 'backup', '_품번없음', `kone_${id}_1.png`), 'utf8')).toBe('png');
     expect(db.prepare('SELECT 상태 FROM 게시글').all()).toEqual([{ 상태: '읽음' }]);
+});
+
+it('품번 조회 결과로 작품정보와 배우정보의 빈 칸만 채우고 없는 배우를 더한다', async () => {
+    const id = 'b'.repeat(22);
+    const fetchPage = vi.fn().mockResolvedValue('<article><header><h1>[LTX] ABC-123 DEF-456 NOP-789</h1></header></article>');
+    const describeWork = vi.fn(async code => ({
+        'ABC-123': { titleJa: '新しい題', titleKo: '새 제목', date: '2025-01-02', cast: [{ ja: '新人', ko: '신인', sizes: 'B80(C컵)-W58-H84' }, { ja: '既存', ko: '', sizes: '' }] },
+        'DEF-456': { titleJa: '題', titleKo: '', date: '', cast: [] },
+    })[code] ?? (code === 'NOP-789' ? Promise.reject(new Error('조회 실패')) : null));
+    const { collectPost } = setup(fetchPage, undefined, describeWork);
+    db.exec(`DROP TABLE 배우정보;
+        CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '');
+        CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '',
+            배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '', 쓰리사이즈 TEXT NOT NULL DEFAULT '');
+        INSERT INTO 배우정보 (ja, ko) VALUES ('既存', '기존');
+        INSERT INTO 작품정보 (품번, "한국어 제목") VALUES ('ABC-123', '직접 고친 제목');`);
+    const result = await collectPost({ url: 'https://kone.gg/s/pornvideo/' + id });
+    expect(result.works.map(work => work.code)).toEqual(['ABC-123', 'DEF-456']);
+    expect(db.prepare('SELECT * FROM 작품정보 ORDER BY 품번').all()).toEqual([
+        { 품번: 'ABC-123', '한국어 제목': '직접 고친 제목', '일본어 제목': '新しい題', 배우: '신인(新人), 既存', 발매일: '2025-01-02', 쓰리사이즈: 'B80(C컵)-W58-H84' },
+        { 품번: 'DEF-456', '한국어 제목': '', '일본어 제목': '題', 배우: '', 발매일: '', 쓰리사이즈: '' },
+    ]);
+    expect(db.prepare('SELECT ja, ko, sizes FROM 배우정보 ORDER BY ja').all()).toEqual([
+        { ja: '新人', ko: '신인', sizes: 'B80(C컵)-W58-H84' }, { ja: '既存', ko: '기존', sizes: '' },
+    ]);
+    expect(db.prepare("SELECT 값 FROM 게시글_태그 WHERE 종류 = '배우' ORDER BY 값").all().map(row => row.값)).toEqual(['新人', '既存']);
+});
+
+it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저장하고 언급 수를 센다', async () => {
+    const ksk = 'https://blog.kskjapan-store.com';
+    const post = (title, body) => `<html><head><meta property="article:published_time" content="2026-12-01T10:00:00+09:00">
+        <meta property="article:section" content="랭킹"><meta property="og:image" content="${ksk}/wp-content/a.png"></head>
+        <body><article><h1>${title}</h1><div class="entry-content">${body}</div></article></body></html>`;
+    const pages = {
+        [`${ksk}/ko/category/rankings-ko/`]: `<a href="${ksk}/ko/rankings-ko/a-ko/">a</a><a href="${ksk}/ko/category/rankings-ko/page/2/">2</a>`,
+        [`${ksk}/ko/category/rankings-ko/page/2/`]: `<a href="${ksk}/ko/rankings-ko/b-ko/">b</a>`,
+        [`${ksk}/ko/rankings-ko/a-ko/`]: post('11월 랭킹', `<h2>1위: 신인(新人/Shin Jin) (LINX 소속)</h2>
+            <p>데뷔: 2026년 10월 1일 생년월일: 2004년 1월 2일 프로필: 160cm / B88(F)-W58-H86</p>
+            <p>SNS: X @shin(https://x.com/shin) / Instagram @shin.ig(https://www.instagram.com/shin.ig/)</p>
+            <h2>2위: 기존(既存/Ki Son)</h2><p>SSIS-001 출연. 신장 158cm, B80(C)-W55-H80.</p>`),
+        [`${ksk}/ko/rankings-ko/b-ko/`]: post('기존(既存/Ki Son): 인터뷰', '<p>SSIS-001 이야기. 소속사는 ACT.</p>'),
+    };
+    const summarize = vi.fn(async text => `- 요약 ${text.length}`);
+    const { collectKsk } = setup(vi.fn(), undefined, undefined, summarize);
+    db.exec(`DROP TABLE 배우정보;
+        CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '',
+            main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
+        INSERT INTO 배우정보 (ja, ko, sizes) VALUES ('既存', '기존 이름', 'B81(D컵)-W55-H80');`);
+    const turso = fetch;
+    vi.stubGlobal('fetch', async (src, init) => {
+        if (src.startsWith(ksk + '/wp-content/')) return new Response(new Uint8Array([7]), { headers: { 'Content-Type': 'image/png' } });
+        if (src.startsWith(ksk)) return pages[src] ? new Response(pages[src]) : new Response('', { status: 404 });
+        return turso(src, init);
+    });
+    await expect(collectKsk({ url: 'https://example.org/ko/category/x/' })).rejects.toThrow(/kskjapan/);
+    expect(await collectKsk({ url: `${ksk}/ko/category/rankings-ko` })).toEqual({ found: 2, read: 2, skipped: 0, failed: [], actors: 3, sns: 2 });
+    expect(db.prepare('SELECT ja, ko, 데뷔일, 소속사, 생년월일, 키, 쓰리사이즈 FROM 배우정보_프로필 ORDER BY ja').all()).toEqual([
+        { ja: '新人', ko: '신인', 데뷔일: '2026-10-01', 소속사: 'LINX', 생년월일: '2004-01-02', 키: '160cm', 쓰리사이즈: 'B88(F컵)-W58-H86' },
+        { ja: '既存', ko: '기존', 데뷔일: '', 소속사: 'ACT', 생년월일: '', 키: '158cm', 쓰리사이즈: 'B80(C컵)-W55-H80' },
+    ]);
+    expect(db.prepare('SELECT ja, ko, sizes, 생년월일 FROM 배우정보 ORDER BY ja').all()).toEqual([
+        { ja: '新人', ko: '신인', sizes: 'B88(F컵)-W58-H86', 생년월일: '2004-01-02' },
+        { ja: '既存', ko: '기존 이름', sizes: 'B81(D컵)-W55-H80', 생년월일: '' },
+    ]);
+    expect(db.prepare('SELECT ja, 종류, 계정 FROM 배우정보_SNS ORDER BY 종류').all()).toEqual([
+        { ja: '新人', 종류: 'Instagram', 계정: 'shin.ig' }, { ja: '新人', 종류: 'X', 계정: 'shin' },
+    ]);
+    expect(db.prepare('SELECT 요약, "대표 이미지" FROM 게시글 WHERE "글 ID" = ?').get('a-ko')).toEqual({
+        요약: expect.stringMatching(/^- 요약/), '대표 이미지': join('feed', 'blog.kskjapan-store.com', 'a-ko', '1.png'),
+    });
+    expect(db.prepare('SELECT 종류, 값, "전체 글 수", "사이트 수" FROM 언급_순위 ORDER BY 종류, 값').all()).toEqual([
+        { 종류: '배우', 값: '新人', '전체 글 수': 1, '사이트 수': 1 }, { 종류: '배우', 값: '既存', '전체 글 수': 2, '사이트 수': 1 },
+        { 종류: '품번', 값: 'SSIS-001', '전체 글 수': 2, '사이트 수': 1 },
+    ]);
+    expect(await collectKsk({ url: `${ksk}/ko/category/rankings-ko/` })).toMatchObject({ read: 0, skipped: 2 });
+    expect(summarize).toHaveBeenCalledTimes(2);
 });

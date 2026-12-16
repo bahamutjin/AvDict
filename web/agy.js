@@ -27,11 +27,12 @@ function run(cli, args, timeout) {
     });
 }
 
-// 로그인한 Google AI Pro 계정의 사용량을 쓴다.
-async function ask(prompt, cli) {
+// 로그인한 Google AI Pro 계정의 사용량을 쓴다. 긴 글은 seconds를 늘린다.
+async function ask(prompt, cli, { check = checked, seconds = 60 } = {}) {
     // 로그인하지 않은 채 실행하면 제목마다 로그인 창을 띄우고 멈추므로 먼저 확인한다.
     if ((await run(cli, ['login', '--status'], 15000)).failed) throw new Error('Gemini AI Pro 번역 실패: 터미널에서 agy login으로 로그인하세요.');
-    const { stdout, stderr } = await run(cli, ['--print', prompt, ...CLI_ARGS], 70000);
+    const args = CLI_ARGS.map(arg => (arg === '60s' ? `${seconds}s` : arg));
+    const { stdout, stderr } = await run(cli, ['--print', prompt, ...args], (seconds + 10) * 1000);
     let data;
     try {
         data = JSON.parse(stdout);
@@ -39,7 +40,7 @@ async function ask(prompt, cli) {
         throw new Error(`Gemini AI Pro 번역 실패: ${stderr.trim().split('\n').pop() || 'agy가 응답하지 않습니다.'}`);
     }
     if (data.status !== 'SUCCESS') throw new Error(`Gemini AI Pro 번역 실패: ${data.error || data.response || data.status}`);
-    return checked(data.structured_output?.ko, 'Gemini AI Pro');
+    return check(data.structured_output?.ko, 'Gemini AI Pro');
 }
 
 export const translateWithAgy = (title, cli) => ask(PROMPT + title, cli);
@@ -56,3 +57,14 @@ export async function koreanNameWithAgy(ja, cli) {
 export const shortenWithAgy = (titleKo, cli, length) => ask(
     `다음 작품 제목을 핵심 내용만 남겨 공백 포함 ${length}자 이내의 자연스러운 한국어 제목으로 줄여줘.\n`
     + `원문에 없는 내용은 넣지 말고, 설명 없이 줄인 제목만 한 줄로 답해.\n제목: ${titleKo}`, cli);
+
+// 블로그 글을 소제목마다 한두 문장으로 요약한다. 지나치게 줄이지 않고 이름·품번·날짜는 그대로 둔다.
+export const summarizeWithAgy = (text, cli) => ask(
+    '다음 블로그 글을 한국어로 요약해줘. 소제목(또는 배우)마다 1~2문장으로, 의미가 잘 전달될 만큼만 줄여.\n'
+    + '배우 이름, 품번, 날짜, 제작사·소속사 이름은 원문 그대로 쓰고, 원문에 없는 내용은 넣지 마.\n'
+    + '각 항목은 "- "로 시작하는 줄로 써.\n글:\n' + text.slice(0, 30000), cli,
+    { seconds: 180, check: (summary, name) => {
+        const result = (summary || '').trim();
+        if (!/[가-힣]/.test(result)) throw new Error(`${name} 요약 실패: 요약하지 않았습니다.`);
+        return result;
+    } });

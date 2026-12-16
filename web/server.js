@@ -21,7 +21,7 @@ import { checkWritable, replaceFile } from './save.js';
 import { createActresses } from './actresses.js';
 import { createPeople } from './people.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
-import { agyCli, koreanNameWithAgy, shortenWithAgy, translateWithAgy } from './agy.js';
+import { agyCli, koreanNameWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { isCensored, parseWords, toTranslate, translateInOrder } from './uncensor.js';
@@ -485,7 +485,24 @@ async function chooseSize({ ja, site }) {
 
 // 평소 쓰는 Chrome의 확장 프로그램으로 페이지를 읽는다.
 const fetchPage = (url, readySelector) => bridge.read(url, readySelector);
-const feed = createFeed({ envFile: ENV_FILE, fetchPage, dataDir: DATA });
+// 블로그 글 요약은 Gemini AI Pro(agy)에 맡긴다. 없으면 요약 없이 저장한다.
+const feed = createFeed({
+    envFile: ENV_FILE, fetchPage, dataDir: DATA, describeWork,
+    summarize: text => (agyCli() ? summarizeWithAgy(text, agyCli()) : Promise.resolve('')),
+});
+
+// 피드 글의 품번을 조회 탭과 같은 순서로 채운다: 조회 → 배우명 찾기 → 제목 번역(저장된 번역이 없을 때).
+async function describeWork(code) {
+    const result = await lookup(code);
+    if (result.status !== 'found') return null;
+    if (actresses.needsSearch(code, result.data)) await actresses.find(code, result.data, fetchPage).catch(() => {});
+    if (titleOf(result.data).needsTitle) await translateAndSave(titleBody(result.data)).catch(() => {});
+    const body = titleBody(result.data);
+    return {
+        titleJa: isKorean(body) ? '' : body, titleKo: titleOf(result.data).titleKo, date: result.data.releaseDate || '',
+        cast: actresses.castOf(code, result.data).map(({ ja, ko, sizes }) => ({ ja, ko, sizes })),
+    };
+}
 
 // 저장 중인 품번의 스크린샷 진행 상황. 페이지를 찾는 동안은 total이 0이다.
 let progress = { done: 0, total: 0 };
@@ -613,6 +630,7 @@ const API = {
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
     '/api/feed-post': ({ url, again }) => feed.collectPost({ url, again }),
     '/api/feed-page': ({ url, page }) => feed.collectPage({ url, page }),
+    '/api/feed-ksk': ({ url, again }) => feed.collectKsk({ url, again }),
     '/api/login': (body) => waitForLogin(body.site, bridge.login),
 };
 
