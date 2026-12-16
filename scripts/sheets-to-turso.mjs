@@ -13,7 +13,7 @@ const envFile = process.argv[2] || fileURLToPath(new URL('../.env', import.meta.
 const env = parseEnv(readFileSync(envFile, 'utf-8'));
 const sheetsUrl = env.SHEETS_URL?.trim();
 const target = tursoTarget(env.TURSO_URL);
-const token = env.TURSO_TOKEN?.trim();
+const token = env.TURSO_TOKEN;
 if (!sheetsUrl || !target || !token) {
     console.error(`${envFile}에 SHEETS_URL, TURSO_URL, TURSO_TOKEN이 모두 있어야 합니다.`);
     process.exit(1);
@@ -28,10 +28,10 @@ for (const name of NAMES) {
         const added = await tursoImport(target, token, name, sheet.rows);
         const { rows } = await tursoRequest(target, token, { name }, rowIds);
         const same = JSON.stringify(rows) === JSON.stringify(sheet.rows);
-        console.log(`${name}: 시트 ${Math.max(sheet.rows.length - 1, 0)}줄 → Turso ${added}줄 넣음, 다시 읽어 비교 ${same ? '같음' : '다름!'}`);
+        console.log(`${name}: 시트 ${Math.max(sheet.rows.length - 1, 0)}줄 → Turso ${added}줄 넣음, 저장 후 다시 읽어 비교 ${same ? '같음' : '다름!'}`);
         if (!same) failed = true;
     } catch (err) {
-        console.error(`${name}: ${err.message}`);
+        console.error(`${name}: ${err.message.replaceAll(token, '[숨김]')}`);
         failed = true;
     }
 }

@@ -18,24 +18,58 @@ function fakeTurso() {
     const db = new DatabaseSync(':memory:');
     const requests = [];
     const value = (v) => (v === null ? { type: 'null' } : typeof v === 'number' ? { type: 'integer', value: String(v) } : { type: 'text', value: String(v) });
+    let baton;
+    function execute(statement) {
+        const stmt = db.prepare(statement.sql);
+        const args = statement.args.map(arg => arg.value);
+        const cols = stmt.columns().map(col => ({ name: col.name, decltype: col.type }));
+        const rows = cols.length ? stmt.all(...args).map(row => Object.values(row).map(value)) : (stmt.run(...args), []);
+        return { cols, rows, affected_row_count: 0 };
+    }
+    function batch({ steps }) {
+        const step_results = Array(steps.length).fill(null);
+        const step_errors = Array(steps.length).fill(null);
+        function matches(cond) {
+            switch (cond.type) {
+                case 'ok': return !!step_results[cond.step];
+                case 'error': return !!step_errors[cond.step];
+                case 'not': return !matches(cond.cond);
+                case 'and': return cond.conds.every(matches);
+                case 'or': return cond.conds.some(matches);
+                case 'is_autocommit': return !db.isTransaction;
+                default: throw new Error('알 수 없는 조건');
+            }
+        }
+        steps.forEach(({ condition, stmt }, i) => {
+            if (condition && !matches(condition)) return;
+            try {
+                step_results[i] = execute(stmt);
+            } catch (err) {
+                step_errors[i] = { message: err.message };
+            }
+        });
+        return { step_results, step_errors };
+    }
     const fetch = vi.fn(async (url, init) => {
         if (init.headers.Authorization !== `Bearer ${TOKEN}`) return new Response('', { status: 401 });
         const body = JSON.parse(init.body);
         requests.push(body);
-        const results = body.requests.map((request) => {
-            if (request.type === 'close') return { type: 'ok', response: { type: 'close' } };
+        if (body.baton !== baton) return new Response('', { status: 400 });
+        baton = String(requests.length);
+        const results = body.requests.map(request => {
+            if (request.type === 'close') {
+                if (db.isTransaction) db.exec('ROLLBACK');
+                baton = undefined;
+                return { type: 'ok', response: { type: 'close' } };
+            }
             try {
-                const stmt = db.prepare(request.stmt.sql);
-                const args = request.stmt.args.map(arg => arg.value);
-                const cols = stmt.columns().map(col => ({ name: col.name, decltype: col.type }));
-                const rows = cols.length ? stmt.all(...args).map(row => Object.values(row).map(value)) : (stmt.run(...args), []);
-                return { type: 'ok', response: { type: 'execute', result: { cols, rows, affected_row_count: 0 } } };
+                const result = request.type === 'batch' ? batch(request.batch) : execute(request.stmt);
+                return { type: 'ok', response: { type: request.type, result } };
             } catch (err) {
                 return { type: 'error', error: { message: err.message } };
             }
         });
-        // 실제 서버처럼 오류가 난 뒤의 문장도 결과를 돌려준다(여기서는 실행함). 트랜잭션은 열린 채로 남는다.
-        return Response.json({ baton: 'b', base_url: null, results });
+        return Response.json({ baton: baton ?? null, base_url: null, results });
     });
     // 표 보기: 머리글이 첫 줄인 2차원 배열(_r 뺌, null은 '').
     const table = (name) => {
@@ -104,14 +138,62 @@ describe('tursoRequest (web/sheets.gs와 같은 규칙)', () => {
 
     it('읽기부터 쓰기까지 한 트랜잭션이고, 쓰다 실패하면 되돌린다', async () => {
         await call({ body: { name: 'h', header: ['k', 'v'], groups: { 1: [['1', 'a']] } } });
-        expect(turso.requests.at(-3).requests[0].stmt.sql).toBe('BEGIN IMMEDIATE');
-        expect(turso.requests.at(-1).requests.map(r => r.stmt?.sql ?? r.type)).toEqual(['COMMIT', 'close']);
+        expect(turso.requests).toHaveLength(2);
+        expect(turso.requests.at(-2).requests[0].stmt.sql).toBe('BEGIN IMMEDIATE');
+        expect(turso.requests.at(-1).requests.map(r => r.stmt?.sql ?? r.type)).toEqual(['batch', 'close']);
         await expect(call({ body: { name: 'h', header: ['k', 'v'], key: 'k', changes: [] } })).resolves.toMatchObject({ changed: 0 });
         await expect(call({ body: { name: 'h', header: ['v'], key: 'k', changes: [] } })).rejects.toThrow('k 열이 없습니다');
         turso.db.exec('CREATE TRIGGER no_b BEFORE INSERT ON "h" WHEN NEW."k" = \'2\' BEGIN SELECT RAISE(ABORT, \'막음\'); END');
         await expect(call({ body: { name: 'h', header: ['k', 'v'], groups: { 1: [['1', 'changed']], 2: [['2', 'b']] } } })).rejects.toThrow('막음');
-        expect(turso.requests.at(-1).requests.map(r => r.stmt?.sql ?? r.type)).toEqual(['ROLLBACK', 'close']);
+        expect(turso.requests.at(-1).requests.map(r => r.stmt?.sql ?? r.type)).toEqual(['batch', 'close']);
         expect(turso.table('h')).toEqual([['k', 'v'], ['1', 'a']]);
+    });
+
+    it('자동으로 되돌린 뒤의 줄도 저장하지 않는다', async () => {
+        turso.db.exec("CREATE TABLE h (_r INTEGER PRIMARY KEY, k TEXT); CREATE TRIGGER stop BEFORE INSERT ON h WHEN NEW.k = '2' BEGIN SELECT RAISE(ROLLBACK, '중단'); END");
+        await expect(call({ body: { name: 'h', header: ['k'], groups: { 1: [['1']], 2: [['2']], 3: [['3']] } } })).rejects.toThrow('중단');
+        expect(turso.table('h')).toEqual([['k']]);
+    });
+
+    it('COMMIT에서 지연된 외래 키 검사가 실패해도 되돌린다', async () => {
+        turso.db.exec('CREATE TABLE parent (k TEXT PRIMARY KEY); CREATE TABLE h (_r INTEGER PRIMARY KEY, k TEXT REFERENCES parent(k) DEFERRABLE INITIALLY DEFERRED)');
+        await expect(call({ body: { name: 'h', header: ['k'], groups: { 1: [['1']] } } })).rejects.toThrow('COMMIT 실패');
+        expect(turso.db.isTransaction).toBe(false);
+        expect(turso.table('h')).toEqual([['k']]);
+    });
+
+    it('첫 요청의 SELECT가 실패하면 잠금을 푼다', async () => {
+        turso.db.exec('CREATE TABLE bad (k TEXT)');
+        const body = { header: ['k'], groups: { 1: [['1']] } };
+        await expect(call({ body: { ...body, name: 'bad' } })).rejects.toThrow('_r');
+        expect(turso.db.isTransaction).toBe(false);
+        await expect(call({ body: { ...body, name: 'h' } })).resolves.toMatchObject({ added: 1 });
+    });
+
+    it('baton이 없으면 새 연결로 쓰지 않는다', async () => {
+        turso.fetch.mockResolvedValueOnce(Response.json({ results: [] }));
+        await expect(call({ body: { name: 'h', header: ['k'], groups: {} } })).rejects.toThrow('baton');
+        expect(turso.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('토큰 형식과 전송 오류에 토큰이 보이지 않는다', async () => {
+        const read = token => tursoRequest(TARGET, token, { name: 'h' }, rowIds, { fetch: turso.fetch });
+        for (const token of [TOKEN + ' x', TOKEN + '\nx']) {
+            await expect(read(token)).rejects.toThrow(/^.*TURSO_TOKEN 형식을 확인하세요\.$/);
+        }
+        expect(turso.fetch).not.toHaveBeenCalled();
+        turso.fetch.mockRejectedValueOnce(new Error(`Bearer ${TOKEN}`));
+        await expect(read(TOKEN)).rejects.toThrow(/^Turso에 연결하지 못했습니다\.$/);
+    });
+
+    it('옮긴 값이나 열이 다르면 저장하지 않는다', async () => {
+        turso.db.exec("CREATE TABLE h (_r INTEGER PRIMARY KEY, k TEXT); CREATE TRIGGER edit AFTER INSERT ON h BEGIN UPDATE h SET k = 'x'; END");
+        const load = title => tursoImport(TARGET, TOKEN, 'h', [[title], ['1']], { fetch: turso.fetch });
+        await expect(load('k')).rejects.toThrow('시트와 달라');
+        expect(turso.requests).toHaveLength(3);
+        expect(turso.db.isTransaction).toBe(false);
+        expect(turso.table('h')).toEqual([['k']]);
+        await expect(load('other')).rejects.toThrow('열이');
     });
 
     it('처음 옮기기: 줄 순서와 겹치는 일본어명을 그대로 넣고, 이미 줄이 있는 표에는 넣지 않는다', async () => {
@@ -123,8 +205,10 @@ describe('tursoRequest (web/sheets.gs와 같은 규칙)', () => {
         await expect(tursoImport(TARGET, TOKEN, 'x', [['a', ''], ['1', '2']], options)).rejects.toThrow('2번째 열');
         await expect(tursoImport(TARGET, TOKEN, 'y', [['a', 'a']], options)).rejects.toThrow('2번째 열');
         expect(await tursoImport(TARGET, TOKEN, 'z', [], options)).toBe(0);
-        const many = [['k'], ...Array.from({ length: 450 }, (_, i) => [String(i)])];
-        expect(await tursoImport(TARGET, TOKEN, 'many', many, options)).toBe(450);
+        const before = turso.requests.length;
+        const many = [['k'], ...Array.from({ length: 1050 }, (_, i) => [String(i)])];
+        expect(await tursoImport(TARGET, TOKEN, 'many', many, options)).toBe(1050);
+        expect(turso.requests.length - before).toBe(3);
         expect(turso.table('many')).toEqual(many);
     });
 

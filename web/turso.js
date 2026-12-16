@@ -16,28 +16,88 @@ const quote = (name) => `"${String(name).replace(/"/g, '""')}"`;
 const text = (value) => ({ type: 'text', value: String(value) });
 const cell = (value) => (value.type === 'null' ? '' : String(value.value ?? ''));
 
-// statements: [sql, args] 목록. 결과는 문장마다 { cols, rows }(값은 글자). baton을 주면 이어서, keep이면 연결을 닫지 않는다.
-async function pipeline(target, token, statements, { baton, keep, fetch: send = fetch } = {}) {
-    const requests = statements.map(([sql, args = []]) => ({ type: 'execute', stmt: { sql, args: args.map(text) } }));
+const stmt = ([sql, args = []]) => ({ sql, args: args.map(text) });
+const execute = statement => ({ type: 'execute', stmt: stmt(statement) });
+const tableResult = result => ({
+    cols: result.cols.map(col => col.name),
+    rows: result.rows.map(row => row.map(cell)),
+});
+
+async function pipeline(target, token, requests, options, stream, keep = false) {
+    if (token && (typeof token !== 'string' || !/^[A-Za-z0-9._~+/-]+=*$/.test(token))) {
+        throw new Error('.env의 TURSO_TOKEN 형식을 확인하세요.');
+    }
     if (!keep) requests.push({ type: 'close' });
-    const res = await send(`${target}/v2/pipeline`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify(baton ? { baton, requests } : { requests }),
-        signal: AbortSignal.timeout(90000),
-    });
+    const send = options.fetch ?? fetch;
+    let res;
+    try {
+        res = await send(`${target}/v2/pipeline`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+            body: JSON.stringify({ baton: stream?.baton, requests }),
+            signal: AbortSignal.timeout(90000),
+        });
+    } catch {
+        // 전송 오류에는 인증 헤더가 들어갈 수 있다.
+        throw new Error('Turso에 연결하지 못했습니다.');
+    }
     if (res.status === 401 || res.status === 403) throw new Error('Turso가 토큰을 받지 않습니다. .env의 TURSO_TOKEN을 확인하세요.');
     const result = await res.json().catch(() => null);
     if (!res.ok || !result) throw new Error(`Turso가 응답하지 않습니다(HTTP ${res.status}).`);
-    const failed = result.results.find(item => item.type === 'error');
+    // SQL 오류가 있어도 다음 요청에는 새 baton을 써야 한다.
+    if (stream && result.baton) stream.baton = result.baton;
+    const results = result.results;
+    if (!keep && results?.at(-1)?.response?.type === 'close' && stream) stream.baton = null;
+    const failed = results?.find(item => item.type === 'error');
     if (failed) throw new Error(`Turso 오류: ${failed.error?.message ?? '알 수 없음'}`);
-    return {
-        baton: result.baton,
-        results: result.results.filter(item => item.response?.type === 'execute').map(({ response: { result: r } }) => ({
-            cols: r.cols.map(col => col.name),
-            rows: r.rows.map(row => row.map(cell)),
-        })),
-    };
+    if (keep && (!result.baton || typeof result.baton !== 'string')) throw new Error('Turso 연결을 이어갈 baton이 없습니다.');
+    if (!results || requests.some((req, i) => results[i]?.response?.type !== req.type)) throw new Error('Turso 응답이 올바르지 않습니다.');
+    return results.map(item => item.response.result);
+}
+
+const ok = step => ({ type: 'ok', step });
+const not = cond => ({ type: 'not', cond });
+const active = not({ type: 'is_autocommit' });
+const and = conds => ({ type: 'and', conds });
+
+async function transaction(target, token, name, header, options, prepare) {
+    const stream = {};
+    const send = (requests, keep) => pipeline(target, token, requests, options, stream, keep);
+    async function batch(statements, commit) {
+        // 자동으로 되돌려진 뒤에는 다음 문장이 따로 저장되지 않게 한다.
+        const steps = statements.map((statement, i) => ({
+            stmt: stmt(statement),
+            condition: i ? and([active, ok(i - 1)]) : active,
+        }));
+        const count = steps.length;
+        if (commit) {
+            steps.push({ stmt: stmt(['COMMIT']), condition: and([active, ...steps.map((_, i) => ok(i))]) });
+            steps.push({ stmt: stmt(['ROLLBACK']), condition: not(ok(count)) });
+        }
+        const [result] = await send([{ type: 'batch', batch: { steps } }], !commit);
+        for (let i = 0; i < count + Number(commit); i++) {
+            const error = result?.step_errors?.[i];
+            if (error || !result?.step_results?.[i]) {
+                const action = i === count ? 'COMMIT' : `${i + 1}번째 문장`;
+                throw new Error(`Turso ${action} 실패: ${error?.message ?? '실행되지 않았습니다.'}`);
+            }
+        }
+        return result.step_results[count - 1];
+    }
+    try {
+        const start = [['BEGIN IMMEDIATE'], create(name, header), select(name)];
+        const [, , table] = await send(start.map(execute), true);
+        const { statements, verify, value } = prepare(tableResult(table));
+        if (verify) {
+            const readback = await batch([...statements, select(name)], false);
+            verify(tableResult(readback));
+        }
+        await batch(verify ? [] : statements, true);
+        return value;
+    } catch (err) {
+        if (stream.baton) await send([execute(['ROLLBACK'])]).catch(() => {});
+        throw err;
+    }
 }
 
 // 시트 내용: 머리글이 첫 줄인 2차원 배열(_r 뺌). 열도 줄도 없으면 빈 배열(시트가 없을 때와 같음).
@@ -53,8 +113,8 @@ const select = (name) => [`SELECT * FROM ${quote(name)} ORDER BY _r`];
 
 // doGet과 같다: { ok, version, url, rows }.
 async function read(target, token, name, options) {
-    const { results: [, table] } = await pipeline(target, token, [create(name), select(name)], options);
-    const { header, data } = grid(table);
+    const [, table] = await pipeline(target, token, [create(name), select(name)].map(execute), options);
+    const { header, data } = grid(tableResult(table));
     return header.length || data.length ? [header, ...data] : [];
 }
 
@@ -109,10 +169,8 @@ async function write(target, token, body, rowIds, options) {
     const { name, header, groups, key, changes } = body;
     if (!header || !(groups || changes)) throw new Error('AvDict를 최신 버전으로 업데이트하세요.');
     if (changes && !header.includes(key)) throw new Error(`머리글에 ${key} 열이 없습니다.`);
-    let { baton, results: [, , table] } = await pipeline(target, token, [['BEGIN IMMEDIATE'], create(name, header), select(name)], { ...options, keep: true });
-    let todo;
-    try {
-        todo = plan(grid(table), body, rowIds);
+    return transaction(target, token, name, header, options, table => {
+        const todo = plan(grid(table), body, rowIds);
         const statements = [];
         const t = quote(name);
         for (const title of todo.columns) statements.push([`ALTER TABLE ${t} ADD COLUMN ${quote(title)} TEXT`]);
@@ -122,14 +180,8 @@ async function write(target, token, body, rowIds, options) {
             statements.push([`INSERT INTO ${t} (${titles.map(quote).join(', ')}) VALUES (${titles.map(() => '?').join(', ')})`, titles.map(title => row[title])]);
         }
         for (const r of todo.removed) statements.push([`DELETE FROM ${t} WHERE _r = ?`, [r]]);
-        // 한 요청 안에서는 앞 문장이 실패해도 뒤 문장을 실행하므로, COMMIT은 쓰기가 모두 성공한 것을 본 뒤 따로 보낸다.
-        if (statements.length) ({ baton } = await pipeline(target, token, statements, { ...options, baton, keep: true }));
-    } catch (err) {
-        await pipeline(target, token, [['ROLLBACK']], { ...options, baton }).catch(() => {});
-        throw err;
-    }
-    await pipeline(target, token, [['COMMIT']], { ...options, baton });
-    return { changed: todo.changed, added: todo.added.length, removed: todo.removed.length };
+        return { statements, value: { changed: todo.changed, added: todo.added.length, removed: todo.removed.length } };
+    });
 }
 
 // web/gsheet.js의 request가 부른다. body가 없으면 name 시트를 읽는다.
@@ -145,22 +197,22 @@ export async function tursoImport(target, token, name, [header, ...rows], option
     if (!header?.length) return 0;
     const blank = header.findIndex((title, i) => !title || header.indexOf(title) !== i);
     if (blank >= 0) throw new Error(`${name} 시트 ${blank + 1}번째 열의 제목이 비었거나 겹칩니다. 시트에서 고친 뒤 다시 하세요.`);
-    let { baton, results: [, , table] } = await pipeline(target, token, [['BEGIN IMMEDIATE'], create(name, header), select(name)], { ...options, keep: true });
-    try {
+    return transaction(target, token, name, header, options, table => {
         if (table.rows.length) throw new Error(`Turso의 ${name} 표에 이미 줄이 ${table.rows.length}개 있어 넣지 않았습니다.`);
         const t = quote(name);
-        const known = table.cols;
-        const statements = header.filter(title => !known.includes(title)).map(title => [`ALTER TABLE ${t} ADD COLUMN ${quote(title)} TEXT`]);
-        for (const row of rows) {
-            statements.push([`INSERT INTO ${t} (${header.map(quote).join(', ')}) VALUES (${header.map(() => '?').join(', ')})`, header.map((_, i) => row[i] ?? '')]);
+        const expected = ['_r', ...header];
+        if (table.cols.some((title, i) => title !== expected[i]) || header.includes('_r')) {
+            throw new Error(`Turso의 ${name} 표 열이 시트와 다릅니다.`);
         }
-        for (let i = 0; i < statements.length; i += 200) {
-            ({ baton } = await pipeline(target, token, statements.slice(i, i + 200), { ...options, baton, keep: true }));
-        }
-    } catch (err) {
-        await pipeline(target, token, [['ROLLBACK']], { ...options, baton }).catch(() => {});
-        throw err;
-    }
-    await pipeline(target, token, [['COMMIT']], { ...options, baton });
-    return rows.length;
+        const statements = expected.slice(table.cols.length).map(title => [`ALTER TABLE ${t} ADD COLUMN ${quote(title)} TEXT`]);
+        const insert = `INSERT INTO ${t} (${header.map(quote).join(', ')}) VALUES (${header.map(() => '?').join(', ')})`;
+        for (const row of rows) statements.push([insert, header.map((_, i) => row[i] ?? '')]);
+        const verify = result => {
+            const actual = grid(result);
+            if (JSON.stringify([actual.header, ...actual.data]) !== JSON.stringify([header, ...rows])) {
+                throw new Error(`Turso의 ${name} 표가 시트와 달라 저장하지 않았습니다.`);
+            }
+        };
+        return { statements, verify, value: rows.length };
+    });
 }

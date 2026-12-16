@@ -151,7 +151,10 @@ export function createSheetSync(envFile, files, twoWay = {}) {
     // name: 읽을 시트(body가 없을 때).
     async function request(target, body, name) {
         if (!target.startsWith('https://script.google.com/')) {
-            const result = await tursoRequest(target, env().TURSO_TOKEN?.trim(), { name, body }, rowIds);
+            const token = env().TURSO_TOKEN;
+            const result = await tursoRequest(target, token, { name, body }, rowIds).catch(err => {
+                throw new Error(token ? err.message.replaceAll(token, '[숨김]') : err.message);
+            });
             status.sheet = result.url;
             return result;
         }
