@@ -48,6 +48,21 @@ Turso HTTP API(`POST <주소>/v2/pipeline`, `Authorization: Bearer <토큰>`)로
 | `test/turso.test.js` (새 파일) | 가짜 Turso(node:sqlite)로 규칙, 트랜잭션, 옮기기, `createSheetSync` 양방향 시험 |
 | `README_kr.md` | `TURSO_URL`, `TURSO_TOKEN` 설명 |
 
+### 3.4.1 마스터 표와 변경 이력 (2026-12-17 추가, Turso만)
+
+동기화 표에 걸린 SQLite 트리거가 채운다(`scripts/turso-master.sql`, 설치·재설치는 `node scripts/turso-master.mjs [.env]`, 여러 번 실행해도 같음). AvDict 코드는 이 표를 모른다.
+
+| 표 | 키 | 채우는 곳 |
+|---|---|---|
+| `배우정보` | `ja` | `배우 정보`의 대표 줄(`used='true'`, 없으면 맨 앞 줄) |
+| `작품정보` | `품번` | `작품 목록`(같은 품번이 여러 줄이면 마지막으로 쓴 줄) |
+| `배우정보_변경이력`, `작품정보_변경이력` | 자동 번호 | 마스터가 바뀔 때 |
+
+- 빈 값 → 값: 마스터만 고친다. 값 → 빈 값: 무시한다(기존 값 유지).
+- 값 → 다른 값: 마스터를 고치고, 감시하는 열이면 이력에 한 줄(열, 이전 값, 새 값, 한국 시각). 감시하는 열은 배우 `ko`, `sizes`, 작품 `한국어 제목`, `일본어 제목`, `배우`.
+- 설치할 때 지금 자료로 채우며 이때는 이력을 남기지 않는다.
+- 트리거의 `is_autocommit` 조건 때문에 요청은 `/v3/pipeline`(Hrana 3)으로 보낸다. 로컬 `turso dev`(v1.0.34)는 `/v2`에서 이 조건을 거부한다.
+
 ### 3.5 확인한 것
 
 - `npm test` 전체 통과.
@@ -91,6 +106,7 @@ Turso HTTP API(`POST <주소>/v2/pipeline`, `Authorization: Bearer <토큰>`)로
 | F | 4장 2번: 실제 DB로 시험 | Claude | 끝남 | D, E | 2026-12-17: 옮기기 스크립트로 세 표(948·317·1052줄) 모두 "같음", 약 27초(대부분 시트 읽기). 시험 서버 첫 동기화 3.5초, 값이 다른 칸 0개. Turso에서 고친 칸이 CSV로, CSV에서 고친 칸이 Turso로 들어옴. 시험 뒤 세 표를 지워 DB는 빈 상태 |
 | G | 이 표와 README 최신화 | Codex(`--write`, 문서만) | 끝남 | F | README_kr.md에 토큰 형식, 옮기기 비교, 5초 제한, 보관 해제(`turso group unarchive tokyo`)를 적음 |
 | H | 4장 3~6번: 두 PC 전환 | 사용자(맥 확인은 Claude) | **맥 끝남, 윈도우 남음** | G | 2026-12-17 맥: 시트와 마지막 동기화 → 실제 `.env`에 `TURSO_URL`·`TURSO_TOKEN` 추가(`SHEETS_URL` 둠) → 옮기기 스크립트 세 표 "같음"(948·317·1052줄) → Turso로 동기화, 값이 다른 칸 0개, 줄 수 그대로. 윈도우: `git pull`, 그 PC에서 `turso db tokens create avdict`로 토큰을 받아 `.env`에 두 줄 추가, 동기화 창에서 값이 다른 칸 0개 확인 |
+| J | 배우 정보 동기화 우선순위(이름 > 쓰리사이즈, 컵 우선)와 마스터 표·변경 이력(3.4.1) | Codex 구현, Claude 검토·시험 | 끝남 | — | `615c812`. 로컬 `turso dev`로 이력이 쌓이는 것 확인, 실제 DB에 설치(배우 1,041명, 작품 317개), 설치 뒤 실제 동기화 정상 |
 | I | 4장 7번: `SHEETS_URL`과 Apps Script 코드를 지울지 결정 | 사용자 | 안 함 | H 뒤 며칠 | |
 
 순서: A·B·C·D를 동시에 → E → F → G(커밋·푸시) → H.
