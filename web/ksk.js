@@ -103,8 +103,9 @@ function profileOf(text, year) {
     };
 }
 
+// 「河北彩花・河北彩伽」처럼 일본어명에 다른 표기가 붙으면 첫 이름을 키로 쓴다.
 function names(text) {
-    return [...text.matchAll(NAME)].map(m => ({ ko: m[1], ja: m[2].trim(), roman: m[3].trim() }));
+    return [...text.matchAll(NAME)].map(m => ({ ko: m[1], ja: m[2].split(/[・／,、]/)[0].trim(), roman: m[3].trim() }));
 }
 
 function bodyText($, root) {
