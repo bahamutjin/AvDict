@@ -16,10 +16,10 @@ export function parseEenukiList(html) {
     return { urls: [...new Set(urls)], lastPage: Math.max(1, ...pages) };
 }
 
-// 「藤森里穂 | おっぱいまとめ」 → 「藤森里穂」. 이 꼴이 아니거나 일반 낱말이면 ''.
-function actorOf(title) {
-    const name = title.match(/^([\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー]{2,12})\s*[|｜]\s*\S*(?:おっぱい|画像|動画|まとめ)\S*$/u)?.[1] || '';
-    return COMMON.test(name) ? '' : name;
+// 「藤森里穂 | おっぱいまとめ」 → 「藤森里穂」. 이 꼴이 아니거나 일반 낱말이면 ''. known: 이미 아는 배우명(일반 낱말이 들어 있어도 배우로 본다)
+function actorOf(title, known) {
+    const name = title.match(/^([\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー・A-Za-z]{2,16})\s*[|｜]\s*\S*(?:おっぱい|画像|動画|まとめ)\S*$/u)?.[1] || '';
+    return COMMON.test(name) && !known.has(name) ? '' : name;
 }
 
 // 광고·판매 글. 원문이 짧은 글(배우명만 적은 글)과 자동 답글도 반응으로 보지 않는다.
@@ -43,7 +43,7 @@ function parseTweets($, body, actor) {
 }
 
 // 글 하나: { title, date, image, actor, codes, images, tweets }. 품번은 제목과 광고가 아닌 게시물에서 읽는다.
-export function parseEenukiPost(html) {
+export function parseEenukiPost(html, known = new Set()) {
     const $ = load(html);
     const title = $('h1.article-title').first().text().trim();
     const date = ($('.article-date time').attr('datetime') || '').slice(0, 10);
@@ -61,7 +61,7 @@ export function parseEenukiPost(html) {
     const cover = $('meta[property="og:image"]').attr('content') || '';
     const image = images[0] || (cover.includes('/img/usr/cmn/') ? '' : cover);
 
-    const actor = actorOf(title);
+    const actor = actorOf(title, known);
     const tweets = actor ? parseTweets($, body, actor) : [];
     const codes = [...new Set([title, ...tweets.map(({ text }) => text)].join('\n').match(/\b[A-Z]{2,6}-\d{3,5}\b/g))];
     return { title, date, image, actor, codes, images, tweets };

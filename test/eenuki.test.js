@@ -66,3 +66,10 @@ it('og:image가 livedoor 공통 로고면 쓰지 않는다', () => {
     const html = post('つばさ舞 | エロ画像まとめ', '').replace('https://parts.example/og.png', 'https://parts.blog.livedoor.jp/img/usr/cmn/ogp_image/livedoor.png');
     expect(parseEenukiPost(html).image).toBe('');
 });
+
+it('영문이나 ・이 든 배우명을 읽고, 일반 낱말이 든 이름은 아는 배우일 때만 읽는다', () => {
+    expect(parseEenukiPost(post('JULIA | エロ画像', '')).actor).toBe('JULIA');
+    expect(parseEenukiPost(post('メロディー・雛・マークス | おっぱい', '')).actor).toBe('メロディー・雛・マークス');
+    expect(parseEenukiPost(post('桃尻うらら | 動画', '')).actor).toBe('');
+    expect(parseEenukiPost(post('桃尻うらら | 動画', ''), new Set(['桃尻うらら'])).actor).toBe('桃尻うらら');
+});

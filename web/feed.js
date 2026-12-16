@@ -469,9 +469,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const result = { found: urls.size, read: 0, skipped: urls.size - todo.length, failed: [] };
         await mapLimit(todo, PUBLIC_LIMIT, async address => {
             try {
-                const post = parseEenukiPost(await fetchText(address));
-                if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
                 const names = await actorNames(run);
+                const post = parseEenukiPost(await fetchText(address), new Set(names.map(({ ja }) => ja)));
+                if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
                 const ja = names.find(name => name.ja === post.actor)?.main || post.actor;
                 await run([
                     ...articleRows({ url: address, domain, source: url, category: SNS_POSTS, title: post.title, author: 'ええぬき', date: post.date, image: await coverImage(run, post.image, domain, address) }),
