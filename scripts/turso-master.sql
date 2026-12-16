@@ -44,16 +44,18 @@ DROP TRIGGER IF EXISTS "배우정보_추가";
 -- 동기화: 배우 정보
 CREATE TRIGGER "배우정보_추가"
 AFTER INSERT ON "배우 정보"
-WHEN trim(coalesce(NEW.ja, '')) <> ''
 BEGIN
     INSERT INTO "배우정보" (ja, ko, sizes, source, updated, main, 생년월일)
     SELECT coalesce(ja, ''), coalesce(ko, ''), coalesce(sizes, ''), coalesce(source, ''), coalesce(updated, ''), coalesce(main, ''), coalesce(생년월일, '')
-    FROM "배우 정보"
-    WHERE ja = NEW.ja AND _r = (
-        SELECT _r FROM "배우 정보" WHERE ja = NEW.ja
-        ORDER BY coalesce(used, '') = 'true' DESC, _r LIMIT 1
-    )
-    AND (_r = NEW._r)
+    FROM "배우 정보" AS r
+    WHERE r.ja = NEW.ja
+        AND trim(r.ja) <> ''
+        -- 대표가 없을 때는 새 키만 채운다.
+        AND (r.used = 'true' OR NOT EXISTS (SELECT 1 FROM "배우정보" WHERE ja = r.ja))
+        AND r._r = (
+            SELECT _r FROM "배우 정보" WHERE ja = r.ja
+            ORDER BY coalesce(used, '') = 'true' DESC, _r LIMIT 1
+        )
     ON CONFLICT (ja) DO UPDATE SET
         ko = coalesce(nullif(excluded.ko, ''), ko),
         sizes = coalesce(nullif(excluded.sizes, ''), sizes),
@@ -70,16 +72,18 @@ DROP TRIGGER IF EXISTS "배우정보_수정";
 -- 동기화: 배우 정보
 CREATE TRIGGER "배우정보_수정"
 AFTER UPDATE ON "배우 정보"
-WHEN trim(coalesce(NEW.ja, '')) <> ''
 BEGIN
     INSERT INTO "배우정보" (ja, ko, sizes, source, updated, main, 생년월일)
     SELECT coalesce(ja, ''), coalesce(ko, ''), coalesce(sizes, ''), coalesce(source, ''), coalesce(updated, ''), coalesce(main, ''), coalesce(생년월일, '')
-    FROM "배우 정보"
-    WHERE ja = NEW.ja AND _r = (
-        SELECT _r FROM "배우 정보" WHERE ja = NEW.ja
-        ORDER BY coalesce(used, '') = 'true' DESC, _r LIMIT 1
-    )
-    AND (_r = NEW._r OR (OLD.ja = NEW.ja AND OLD.used = 'true' AND coalesce(NEW.used, '') <> 'true'))
+    FROM "배우 정보" AS r
+    WHERE r.ja IN (OLD.ja, NEW.ja)
+        AND trim(r.ja) <> ''
+        -- 대표가 없을 때는 새 키만 채운다.
+        AND (r.used = 'true' OR NOT EXISTS (SELECT 1 FROM "배우정보" WHERE ja = r.ja))
+        AND r._r = (
+            SELECT _r FROM "배우 정보" WHERE ja = r.ja
+            ORDER BY coalesce(used, '') = 'true' DESC, _r LIMIT 1
+        )
     ON CONFLICT (ja) DO UPDATE SET
         ko = coalesce(nullif(excluded.ko, ''), ko),
         sizes = coalesce(nullif(excluded.sizes, ''), sizes),

@@ -182,13 +182,13 @@ describe('배우 표 우선순위', () => {
         });
     });
 
-    it('첫 동기화에서 같은 등급의 치수는 충돌하고 출처는 따로 합친다', () => {
-        const header = ['ja', 'ko', 'sizes', 'source'];
-        const local = [header, ['葵', '', plain, '']];
-        const sheet = [header, ['葵', '', other, 'S']];
+    it('첫 동기화에서 같은 등급의 치수가 충돌하면 출처와 갱신일, 사용 여부를 유지한다', () => {
+        const header = ['ja', 'ko', 'sizes', 'source', 'updated', 'used'];
+        const local = [header, ['葵', '', plain, '', '오늘', 'true']];
+        const sheet = [header, ['葵', '', other, 'S', '', 'false']];
         const merged = mergeTable({ local, sheet, base: null });
         expect(merged.conflicts).toEqual([{ ja: '葵', nth: 0, column: 'sizes', csv: plain, sheet: other }]);
-        expect(merged.rows[0]).toMatchObject({ sizes: plain, source: 'S' });
+        expect(merged).toMatchObject({ rows: null, changes: [], pulled: 0 });
         expect(merged.table).toEqual(sheet);
     });
 

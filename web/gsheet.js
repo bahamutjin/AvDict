@@ -87,7 +87,8 @@ export function mergeTable({ local, sheet, base }) {
         }
 
         // 열 순서와 무관하게 치수를 먼저 고른다.
-        const sizeSide = actress && (row.sizes ?? '') !== (now.sizes ?? '') ? choose('sizes') : null;
+        const sizesDiffer = actress && (row.sizes ?? '') !== (now.sizes ?? '');
+        const sizeSide = sizesDiffer ? choose('sizes') : null;
         const merged = {};
         const values = {};
         for (const name of header) {
@@ -95,6 +96,7 @@ export function mergeTable({ local, sheet, base }) {
             const theirs = now[name];
             merged[name] = mine;
             if (name === KEY) continue;   // 표기만 다른 ja는 어느 쪽도 고치지 않는다.
+            if (sizesDiffer && !sizeSide && ['source', 'updated', 'used'].includes(name)) continue;
             if (mine === undefined) {   // CSV에 없는 열
                 merged[name] = theirs;
                 if (theirs) pulled++;

@@ -34,7 +34,7 @@ test('처음에는 대표 줄과 마지막 작품만 넣고 이력은 비운다'
 });
 
 test('빈 칸 채우기와 출처 수정은 기록하지 않는다', () => {
-    db.exec(`UPDATE "배우 정보" SET ko='나', source='자료' WHERE _r=3`);
+    db.exec(`UPDATE "배우 정보" SET used='true', ko='나', source='자료' WHERE _r=3`);
     expect(rows("SELECT ko, source FROM 배우정보 WHERE ja='b'")).toEqual([{ ko: '나', source: '자료' }]);
     expect(history('배우정보')).toEqual([]);
 });
@@ -48,12 +48,39 @@ test('이름과 사이즈를 각각 기록하고 빈 값과 NULL은 무시한다
         .toBeLessThanOrEqual(2);
 });
 
-test('사용 줄 해제와 선택에 따라 대표 사이즈가 바뀐다', () => {
-    db.exec(`UPDATE "배우 정보" SET sizes='6' WHERE _r=1;
-        UPDATE "배우 정보" SET used='false' WHERE _r=2;
-        UPDATE "배우 정보" SET used='true' WHERE _r=2;`);
-    expect(history('배우정보')).toEqual([['sizes', '2', '6'], ['sizes', '6', '2']]);
-    expect(rows("SELECT sizes FROM 배우정보 WHERE ja='a'")[0].sizes).toBe('2');
+test.each([
+    ['해제 후 선택', false, '5'],
+    ['선택 후 해제', true, '5'],
+    ['해제 후 선택', false, ''],
+    ['선택 후 해제', true, ''],
+])('%s (치수 변경 순서 %s, 새 치수 %s)', (_, setFirst, sizes) => {
+    db.prepare(`INSERT INTO "배우 정보" (_r, ja, ko, sizes) VALUES (5, 'a', '다', ?)`).run(sizes);
+    const clear = `UPDATE "배우 정보" SET used='false' WHERE _r=2`;
+    const select = `UPDATE "배우 정보" SET used='true' WHERE _r=5`;
+    db.exec('BEGIN');
+    db.exec(setFirst ? select : clear);
+    expect(rows("SELECT ko, sizes FROM 배우정보 WHERE ja='a'")).toEqual([{ ko: '가', sizes: '2' }]);
+    db.exec(setFirst ? clear : select);
+    db.exec('COMMIT');
+    expect(rows("SELECT ko, sizes FROM 배우정보 WHERE ja='a'")).toEqual([{ ko: '다', sizes: sizes || '2' }]);
+    const expected = [['ko', '가', '다']];
+    if (sizes) expected.push(['sizes', '2', '5']);
+    expect(history('배우정보')).toEqual(expected);
+});
+
+test('사용 줄이 없는 새 키는 처음에만 첫 줄로 채운다', () => {
+    db.exec(`INSERT INTO "배우 정보" (ja, ko) VALUES ('c', '다');
+        UPDATE "배우 정보" SET ko='라' WHERE ja='c';`);
+    expect(rows("SELECT ko FROM 배우정보 WHERE ja='c'")).toEqual([{ ko: '다' }]);
+    expect(history('배우정보')).toEqual([]);
+});
+
+test('키를 바꾸면 이전 키와 새 키의 대표를 다시 고른다', () => {
+    db.exec(`INSERT INTO "배우 정보" (ja, ko, sizes, used) VALUES ('a', '다', '5', 'true');
+        UPDATE "배우 정보" SET ja='b' WHERE _r=2;`);
+    expect(rows('SELECT ja, ko, sizes FROM 배우정보 ORDER BY ja')).toEqual([
+        { ja: 'a', ko: '다', sizes: '5' }, { ja: 'b', ko: '가', sizes: '2' },
+    ]);
 });
 
 test('빈 키와 NULL 키는 건너뛴다', () => {
