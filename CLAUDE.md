@@ -20,6 +20,10 @@
 자동으로 읽지 않는 곳: `.claude/completions/`, `.claude/sessions/`, `docs/archive/`.
 작업 완료 문서는 사용자가 요청할 때만 `.claude/completions/YYYY-MM-DD-작업명.md`에 만듭니다.
 
+## 진행 중인 작업
+
+- 구글 시트 동기화를 Turso로 옮기는 중(2026-12-17~). 시작할 때 `docs/turso-migration-plan.md` 6장(진행 상황과 다음 할 일)을 읽고 이어갑니다.
+
 ## Rules
 
 - 웹 UI에 추가하는 기능은 조회 탭과 **정리한 폴더 점검** 탭이 함께 쓰는 공통 함수로 만듭니다. 탭 코드에는 화면 표시만 둡니다.

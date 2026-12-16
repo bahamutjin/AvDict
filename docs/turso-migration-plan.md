@@ -72,3 +72,19 @@ Turso HTTP API(`POST <주소>/v2/pipeline`, `Authorization: Bearer <토큰>`)로
 1. 구글 시트를 직접 고치기도 하지만 Turso로 진행한다. 고칠 때는 Turso 웹 화면(app.turso.tech → DB → 표)에서 고친다. 시트처럼 편하지 않으면 나중에 Turso → 시트 한 방향 내보내기를 붙일지 정한다.
 2. 연결은 `fetch`로 HTTP API(패키지 추가 없음).
 3. 윈도우 PC를 바꾸는 날: 아직 정하지 않음(4장 3~6번은 두 PC를 같은 날).
+
+## 6. 진행 상황과 다음 할 일
+
+> 새 세션은 여기부터 읽고 이어갑니다. 단계가 끝나면 이 표를 고칩니다.
+
+| 단계 | 상태 | 비고 |
+|---|---|---|
+| 계획 문서 | 끝남 | `f6e7f1f` |
+| 3장 구현(`web/turso.js` 등)과 시험 | 끝남 | `1e6378b`, `origin/main`에 푸시. `npm test` 313개 통과. 로컬 `turso dev`로 확인 |
+| 4장 1번: AvDict 전용 DB 만들기 | **다음** | 맥의 `turso` CLI는 로그인돼 있음. 지금 DB는 `my-db`(us-west-2) 하나뿐. `avdict`를 도쿄(`aws-ap-northeast-1`)에 만드는 것을 제안해 둠 |
+| 4장 2번: 실제 DB로 시험 | 안 함 | 자료 복사본과 임시 `.env`로만. 실제 `data/`·`.env`를 쓰지 않음(`.claude/COMMON_MISTAKES.md` 3번) |
+| 4장 3~6번: 두 PC 전환 | 안 함 | 두 PC를 같은 날. 날짜 미정 |
+| Codex 검토 | 안 함 | 선택. 하려면 전역 `~/.claude/MULTI_AGENT.md`를 따름 |
+
+- 맥 실제 `.env`에는 아직 `TURSO_URL`이 없어 동기화는 구글 시트로 합니다.
+- 윈도우 PC는 `git pull`만 하면 코드를 받습니다. `.env`를 바꾸기 전까지 동작은 같습니다.
