@@ -73,9 +73,9 @@ export function parseKonePost(html) {
     if (!title) throw new LoginRequired('kone');
     const stamp = header.text().match(/(\d{1,2})\.\s*(\d{1,2})\.\s*(\d\d:\d\d)/);
     const date = stamp ? postDate(stamp[1].padStart(2, '0') + '.' + stamp[2].padStart(2, '0'), koreaToday()) + ' ' + stamp[3] : '';
-    const body = scope.find('.article-body, .post-body, .article-content, .post-content, .prose, [itemprop="articleBody"]').first();
+    const body = scope.find('.article-prose, .article-body, .post-body, .article-content, .post-content, .prose, [itemprop="articleBody"]').first();
     const images = new Map();
-    (body.length ? body : article).find('img[src]').each((_, img) => {
+    (body.length ? body : scope).find('img[src]').each((_, img) => {
         const node = $(img);
         if (node.closest('header, .post-header, .article-header, footer, aside, nav, .comments, [class*="rounded-full"], .object-cover.h-full.w-full').length) return;
         const src = node.attr('src');

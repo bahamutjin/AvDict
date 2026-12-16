@@ -128,7 +128,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
 
         const names = await actorNames(run);
-        const post = parseKonePost(await fetchPage(url, 'article img, article header, main > header, .post-header, .article-header, a[href*="/account/signin"]'));
+        const post = parseKonePost(await fetchPage(url, 'a[href="/saved"], a[href*="/account/signin"]'));
         const codes = extractCodes(post.title);
         const actors = matchActors(post.title, names);
         const statements = [];

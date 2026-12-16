@@ -63,3 +63,10 @@ it('글 머리와 본문 이미지만 읽고 공유 링크와 중복 이미지�
         vi.useRealTimers();
     }
 });
+
+it('article이 없으면 main의 본문(article-prose)에서 이미지를 읽고 아래 목록의 썸네일은 버린다', () => {
+    const post = parseKonePost(`<main><header><h1>[LTX] PRED-153</h1></header>
+        <div class="article-prose"><div class="tiptap"><img src="https://gimel.mittere.io/body?v=1"></div></div>
+        <a class="group/article" href="/s/pornvideo/x"><img class="max-h-40" src="https://gimel.mittere.io/thumb"></a></main>`);
+    expect(post.images).toEqual(['https://gimel.mittere.io/body?v=1']);
+});
