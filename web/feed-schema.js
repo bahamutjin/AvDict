@@ -53,6 +53,16 @@ export const feedSchema = [
         ja TEXT NOT NULL, 종류 TEXT NOT NULL, 계정 TEXT NOT NULL, 주소 TEXT NOT NULL, 구분 TEXT NOT NULL DEFAULT '',
         "출처 주소" TEXT NOT NULL DEFAULT '', "처음 본 날" TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 주소)
     )`,
+    // 배우 이름으로 모은 X 게시물(ええぬき). 광고는 빼고 저장한다. 번역은 화면에 보여 줄 대표 글에만 있다.
+    `CREATE TABLE IF NOT EXISTS 배우_SNS글 (
+        ja TEXT NOT NULL, 계정 TEXT NOT NULL, 원문 TEXT NOT NULL, 작성자 TEXT NOT NULL DEFAULT '', 날짜 TEXT NOT NULL DEFAULT '',
+        번역 TEXT NOT NULL DEFAULT '', "출처 주소" TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 계정, 원문)
+    )`,
+    // 배우_SNS글을 배우마다 하나로 요약한 것. 글 수: 요약할 때의 게시물 수(늘면 다시 요약한다)
+    `CREATE TABLE IF NOT EXISTS 배우_반응 (
+        ja TEXT PRIMARY KEY, 소식 TEXT NOT NULL DEFAULT '', 반응 TEXT NOT NULL DEFAULT '', "글 수" INTEGER NOT NULL DEFAULT 0,
+        날짜 TEXT NOT NULL DEFAULT '', 갱신일 TEXT NOT NULL DEFAULT ''
+    )`,
     // 받은 이미지 파일. 같은 원본 주소(쿼리 제외)는 다시 받지 않고, 내용(해시)이 같으면 먼저 받은 파일을 쓴다.
     `CREATE TABLE IF NOT EXISTS 이미지 (
         "원본 주소" TEXT PRIMARY KEY, "원본 파일명" TEXT NOT NULL DEFAULT '', 해시 TEXT NOT NULL, 크기 INTEGER NOT NULL DEFAULT 0,

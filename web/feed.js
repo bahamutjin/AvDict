@@ -12,7 +12,7 @@ import { parseMemoryLaneList } from './memorylane.js';
 import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema } from './feed-schema.js';
-import { readFeed } from './feed-view.js';
+import { readFeed, SNS_POSTS } from './feed-view.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
 import { parseEenukiList, parseEenukiPost } from './eenuki.js';
 import { tursoRun, tursoTarget } from './turso.js';
@@ -38,6 +38,7 @@ const MEMORY_LANE = 'https://memory-lane.co.kr';
 const MEMORY_LANE_DOMAIN = 'memory-lane.co.kr';
 const KENKYUKAI = 'https://av-kenkyukai.com/av-kenkyukai/popular-av-work/';
 const EENUKI = 'https://eenuki.ldblog.jp';
+const REACTION_POSTS = 60;   // 한 번에 요약할 X 게시물 수
 
 const compact = name => name.normalize('NFC').replace(/\s/g, '');
 const values = result => result.rows.map(row => row.map(cell => cell.value ?? ''));
@@ -115,8 +116,9 @@ const summaryLine = (summary, { ja, ko }) => (summary.split('\n').find(line => l
 
 // describeWork(품번): 품번 조회로 얻은 작품 정보 { titleJa, titleKo, date, cast: [{ ja, ko, sizes }] } 또는 null.
 // 주면 작품정보·배우정보 마스터의 빈 칸을 채우고 없는 배우를 더한다.
+// react(배우, 게시물): 배우 이름으로 모은 X 게시물 요약(web/agy.js의 reactionsWithAgy). 없으면 게시물만 저장한다.
 // summarize(글): 블로그 본문 요약. 없거나 실패하면 요약 없이 저장한다.
-export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homedir(), 'Documents'), describeWork, summarize }) {
+export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homedir(), 'Documents'), describeWork, summarize, react }) {
     let cache;
     function database() {
         const env = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf-8')) : {};
@@ -471,18 +473,55 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
                 if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
                 const names = await actorNames(run);
                 const ja = names.find(name => name.ja === post.actor)?.main || post.actor;
-                const summary = summarize ? await summarize(post.text, post.actor).catch(() => '') : '';
                 await run([
-                    ...articleRows({ url: address, domain, source: url, category: '', title: post.title, author: 'ええぬき', date: post.date, summary, image: await coverImage(run, post.image, domain, address) }),
+                    ...articleRows({ url: address, domain, source: url, category: SNS_POSTS, title: post.title, author: 'ええぬき', date: post.date, image: await coverImage(run, post.image, domain, address) }),
                     ...post.codes.map(code => tagRow(address, '품번', code)),
                     ...(ja ? [tagRow(address, '배우', ja)] : []),
+                    ...post.tweets.map(({ name, account, date, text }) => [
+                        'INSERT OR IGNORE INTO 배우_SNS글 (ja, 계정, 원문, 작성자, 날짜, "출처 주소") VALUES (?, ?, ?, ?, ?, ?)', [ja, account, text, name, date, address]]),
                 ]);
                 result.read++;
             } catch (err) {
                 result.failed.push({ url: address, error: err.message });
             }
         });
+        if (react) result.reactions = await updateReactions({});
         return result;
+    }
+
+    // 새 게시물이 생긴 배우의 소식과 팬 반응을 다시 요약한다. 다른 글이나 배우 정보에 있는 이름만, 많이 언급된 배우부터.
+    async function updateReactions({ limit = 10 }) {
+        const run = database();
+        const waiting = `FROM (SELECT ja, COUNT(*) AS n FROM 배우_SNS글 GROUP BY ja) p LEFT JOIN 배우_반응 r ON r.ja = p.ja
+            WHERE p.n > COALESCE(r."글 수", 0) AND (p.ja IN (SELECT ja FROM 배우정보) OR p.ja IN (SELECT ja FROM 배우정보_프로필)
+                OR p.ja IN (SELECT t.값 FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소" WHERE t.종류 = '배우' AND g.분류 <> '${SNS_POSTS}'))`;
+        const results = await run([...feedSchema, [`SELECT p.ja, p.n ${waiting} ORDER BY r.ja IS NOT NULL, p.n DESC, p.ja LIMIT ?`, [limit]]]);
+        const failed = [];
+        let done = 0;
+        await mapLimit(values(results.at(-1)), 2, async ([ja, total]) => {
+            try {
+                const [rows, own] = (await run([
+                    ['SELECT 계정, 원문, 날짜 FROM 배우_SNS글 WHERE ja = ? ORDER BY 날짜 DESC, rowid DESC LIMIT ?', [ja, REACTION_POSTS]],
+                    ["SELECT lower(계정) FROM 배우정보_SNS WHERE ja = ? AND 종류 = 'X'", [ja]],
+                ])).map(values);
+                const accounts = new Set(own.flat());
+                const posts = rows.map(([account, text]) => ({ account, text, own: accounts.has(account.toLowerCase()) }));
+                const result = await react(ja, posts);
+                if (!result) return;
+                await run([
+                    ["UPDATE 배우_SNS글 SET 번역 = '' WHERE ja = ?", [ja]],
+                    ...result.quotes.filter(({ at }) => posts[at]).slice(0, 5).map(({ at, text }) => [
+                        'UPDATE 배우_SNS글 SET 번역 = ? WHERE ja = ? AND 계정 = ? AND 원문 = ?', [text, ja, posts[at].account, posts[at].text]]),
+                    ['INSERT OR REPLACE INTO 배우_반응 (ja, 소식, 반응, "글 수", 날짜, 갱신일) VALUES (?, ?, ?, ?, ?, ?)',
+                        [ja, result.news.slice(0, 3).join('\n'), result.mood.slice(0, 3).join('\n'), Number(total), rows[0][2], koreaToday()]],
+                ]);
+                done++;
+            } catch (err) {
+                failed.push({ ja, error: err.message });
+            }
+        });
+        const [[[left]]] = (await run([[`SELECT COUNT(*) ${waiting}`]])).map(values);
+        return { done, failed, left: Number(left) };
     }
 
     // 피드 탭의 자료와, 수집할 수 있는 목록 주소
@@ -594,7 +633,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
         return describeWork ? { ...result, works } : result;
     }
-    return { show, image, collect, collectPage, collectPost, saveSites };
+    return { show, image, collect, collectPage, collectPost, saveSites, updateReactions };
 }
 
 // 빈 칸만 채운다. 이미 값이 있으면 그대로 둔다(바뀐 값은 동기화가 맡음).

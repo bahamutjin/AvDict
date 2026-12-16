@@ -22,7 +22,27 @@ function actorOf(title) {
     return COMMON.test(name) ? '' : name;
 }
 
-// 글 하나: { title, date, image, actor, codes, images, text }
+// 광고·판매 글. 원문이 짧은 글(배우명만 적은 글)과 자동 답글도 반응으로 보지 않는다.
+const AD = /\bPR\b|ＰＲ|fanza\.co|dmm\.co|mgstage|duga\.jp|amzn|セール|割引|％OFF|%OFF|リプ欄|販売中|無料サンプル|クーポン/i;
+const LINK = /(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}\/[\w\-./?=&%#:;~+…]*/gi;
+
+// 「#배우명のツイート」 구역의 X 게시물: [{ name, account, date, text }]. 광고와 같은 글은 뺀다. 게시물 주소는 글에 없다.
+function parseTweets($, body, actor) {
+    const tweets = new Map();
+    const head = body.find('h3').filter((_, h) => /^#.+のツイート$/.test($(h).text().trim())).first();
+    head.parent().find('blockquote').each((_, quote) => {
+        const original = $(quote).find('p').first().text();
+        const [, name, account, day] = $(quote).clone().find('p').remove().end().text().replace(/\s+/g, ' ').match(/— (.*) \(@(\w+)\) ?(.*?)\s*$/) ?? [];
+        const text = original.replace(/^\s*返信先:@\w+(?:他\d+人)?/, '').replace(LINK, '').replace(/\s+/g, ' ').trim();
+        const rest = text.replaceAll(actor, '').replace(/#\S+|[^\p{L}\p{N}]/gu, '');
+        if (!account || account === 'grok' || AD.test(name + original) || rest.length < 8) return;
+        const time = Date.parse(`${day} UTC`);
+        tweets.set(`${account} ${text}`, { name, account, date: time ? new Date(time).toISOString().slice(0, 10) : '', text });
+    });
+    return [...tweets.values()];
+}
+
+// 글 하나: { title, date, image, actor, codes, images, tweets }. 품번은 제목과 광고가 아닌 게시물에서 읽는다.
 export function parseEenukiPost(html) {
     const $ = load(html);
     const title = $('h1.article-title').first().text().trim();
@@ -41,10 +61,8 @@ export function parseEenukiPost(html) {
     const cover = $('meta[property="og:image"]').attr('content') || '';
     const image = images[0] || (cover.includes('/img/usr/cmn/') ? '' : cover);
 
-    // X 게시물마다 줄을 나누고, 글자로 적힌 링크(광고, 파일 공유 등)는 지운다.
-    body.find('h2, h3, p, blockquote, li, br').after('\n');
-    const text = body.text().replace(/(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}\/[\w\-./?=&%#:;~+…]*/gi, '')
-        .split('\n').map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
-    const codes = [...new Set(`${title}\n${text}`.match(/\b[A-Z]{2,6}-\d{3,5}\b/g))];
-    return { title, date, image, actor: actorOf(title), codes, images, text };
+    const actor = actorOf(title);
+    const tweets = actor ? parseTweets($, body, actor) : [];
+    const codes = [...new Set([title, ...tweets.map(({ text }) => text)].join('\n').match(/\b[A-Z]{2,6}-\d{3,5}\b/g))];
+    return { title, date, image, actor, codes, images, tweets };
 }

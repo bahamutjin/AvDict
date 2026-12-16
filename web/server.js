@@ -22,7 +22,7 @@ import { checkWritable, replaceFile } from './save.js';
 import { createActresses } from './actresses.js';
 import { createPeople } from './people.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
-import { agyCli, koreanNameWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
+import { agyCli, koreanNameWithAgy, reactionsWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { isCensored, parseWords, toTranslate, translateInOrder } from './uncensor.js';
@@ -489,7 +489,8 @@ const fetchPage = (url, readySelector) => bridge.read(url, readySelector);
 // 블로그 글 요약은 Gemini AI Pro(agy)에 맡긴다. 없으면 요약 없이 저장한다.
 const feed = createFeed({
     envFile: ENV_FILE, fetchPage, dataDir: DATA, describeWork,
-    summarize: (text, actor) => (agyCli() ? summarizeWithAgy(text, agyCli(), actor) : Promise.resolve('')),
+    summarize: text => (agyCli() ? summarizeWithAgy(text, agyCli()) : Promise.resolve('')),
+    react: (actor, posts) => (agyCli() ? reactionsWithAgy(actor, posts, agyCli()) : Promise.resolve(null)),
 });
 
 // 구글 시트 한 장을 읽기만 한다(SHEETS_URL의 Apps Script doGet).
@@ -643,6 +644,7 @@ const API = {
     '/api/feed-post': ({ url, again }) => feed.collectPost({ url, again }),
     '/api/feed-page': ({ url, page }) => feed.collectPage({ url, page }),
     '/api/feed-collect': ({ url, pages, again }) => feed.collect({ url, pages, again }),
+    '/api/feed-reactions': ({ limit }) => feed.updateReactions({ limit }),
     '/api/feed-sites': async () => feed.saveSites(await readSheet('뮤즈-사이트')),
     '/api/login': (body) => waitForLogin(body.site, bridge.login),
 };

@@ -207,6 +207,18 @@ export function createFeedTab({ api, say, job }) {
         $('feedPrev').hidden = $('feedNext').hidden = photos.length < 2;
     }
 
+    const snsItem = ({ name, account, date, original, text, url, own }) => make('li', {},
+        own && make('span', { className: 'badge', textContent: '본인' }), make('p', { textContent: text, title: original }),
+        make('small', {}, link(`${name} @${account}`, `https://x.com/${account}`), ` · ${date} · `, link('모음 글', url)));
+    function reactionBox(reaction) {
+        if (!reaction) return null;
+        const lines = [['소식', reaction.news], ['팬 반응', reaction.mood]].filter(([, text]) => text);
+        return make('section', { className: 'reaction', ariaLabel: 'SNS 요약' },
+            ...lines.flatMap(([label, text]) => [make('h3', { textContent: label }), make('p', { textContent: text })]),
+            make('small', { textContent: `X 게시물 ${count(reaction.total)}개 요약 · ${reaction.date}` }),
+            fold(`대표 SNS 글 ${reaction.posts.length}개`, reaction.posts, snsItem));
+    }
+
     function actorCard(actor) {
         const name = actor.ko || actor.ja;
         const [main, strip] = pictures(mainPhoto(actor.images), actor.images.map(({ path }) => path), name, '사진 없음');
@@ -225,6 +237,7 @@ export function createFeedTab({ api, say, job }) {
             })),
             tags(actor.codes, codeTag, '출연 품번'),
             strip,
+            reactionBox(actor.reaction),
             fold(`순위 기록 ${actor.ranks.length}건`, sortRanks(actor.ranks), rankItem),
             fold(`소식·소개 ${actor.notes.length}건`, actor.notes, noteItem));
     }

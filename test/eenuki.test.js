@@ -27,11 +27,13 @@ it('마지막 쪽을 보고 있으면 링크가 아닌 지금 쪽 번호를 쓴�
     expect(parseEenukiList(html).lastPage).toBe(2);
 });
 
-it('글에서 배우, 품번, 이미지, 본문을 읽고 광고는 뺀다', () => {
+it('글에서 배우, 품번, 이미지, X 게시물을 읽고 광고는 뺀다', () => {
     const result = parseEenukiPost(post('藤森里穂 | おっぱいまとめ', `<h2><a>藤森里穂</a></h2><style>.x{}</style>${ads}
       <div><h3>画像</h3><ul><li><img src="https://img.example/a.jpg"></li><li><img src="https://img.example/a.jpg"></li>
       <li><img src="https://img.example/b.jpg"></li></ul></div>
-      <div><h3>#藤森里穂のツイート</h3><ul><li><blockquote><p>藤森里穂のPPPE-151とPPPE-151 site.com/DASS-515/ を見た</p>— える</blockquote>
+      <div><h3>#藤森里穂のツイート</h3><ul><li><blockquote><p>返信先:@abc他2人藤森里穂のPPPE-151とPPPE-151 site.com/DASS-515/ を今日見た、最高</p>&mdash; える (@eru_1) <a>December 16, 2026</a></blockquote>
+      <blockquote><p>藤森里穂 最新作はこちらから見てください ABC-999 #PR</p>— 宣伝 (@ad) December 16, 2026</blockquote>
+      <blockquote><p>藤森里穂 #藤森里穂</p>— 名前 (@only) December 16, 2026</blockquote>
       <script>ABC-123</script></li></ul></div>`));
     expect(result).toEqual({
         title: '藤森里穂 | おっぱいまとめ',
@@ -40,7 +42,7 @@ it('글에서 배우, 품번, 이미지, 본문을 읽고 광고는 뺀다', () 
         actor: '藤森里穂',
         codes: ['PPPE-151'],
         images: ['https://img.example/a.jpg', 'https://img.example/b.jpg'],
-        text: '藤森里穂\n画像\n#藤森里穂のツイート\n藤森里穂のPPPE-151とPPPE-151 を見た\n— える',
+        tweets: [{ name: 'える', account: 'eru_1', date: '2026-12-16', text: '藤森里穂のPPPE-151とPPPE-151 を今日見た、最高' }],
     });
 });
 
@@ -57,7 +59,7 @@ it('배우명이 없는 제목은 actor를 비운다', () => {
 
 it('빈 HTML이면 빈 값을 돌려준다', () => {
     expect(parseEenukiList('')).toEqual({ urls: [], lastPage: 1 });
-    expect(parseEenukiPost('')).toEqual({ title: '', date: '', image: '', actor: '', codes: [], images: [], text: '' });
+    expect(parseEenukiPost('')).toEqual({ title: '', date: '', image: '', actor: '', codes: [], images: [], tweets: [] });
 });
 
 it('og:image가 livedoor 공통 로고면 쓰지 않는다', () => {

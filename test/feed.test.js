@@ -66,14 +66,14 @@ afterEach(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-function setup(fetchPage, settings = 'TURSO_URL=libsql://sample.turso.io\nTURSO_TOKEN=test', describeWork, summarize) {
+function setup(fetchPage, settings = 'TURSO_URL=libsql://sample.turso.io\nTURSO_TOKEN=test', describeWork, summarize, react) {
     dir = mkdtempSync(join(tmpdir(), 'feed-'));
     const envFile = join(dir, 'settings');
     writeFileSync(envFile, settings);
     db = new DatabaseSync(':memory:');
     db.exec('CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT, main TEXT)');
     vi.stubGlobal('fetch', fakeTurso(db));
-    return createFeed({ envFile, fetchPage, dataDir: dir, backupDir: join(dir, 'backup'), describeWork, summarize });
+    return createFeed({ envFile, fetchPage, dataDir: dir, backupDir: join(dir, 'backup'), describeWork, summarize, react });
 }
 
 it('공지와 중복을 빼고 새 글에만 태그를 붙인다', async () => {
@@ -374,14 +374,15 @@ it('AV연구회: 구간마다 순위를 저장하고, 작품_배우 뷰는 배�
     expect(db.prepare('SELECT 품번, ja FROM 작품_배우 ORDER BY ja').all()).toEqual([{ 품번: 'ABC-001', ja: '代表' }, { 품번: 'ABC-001', ja: '新人' }]);
 });
 
-it('eenuki: 최근 쪽만 읽고 품번과 배우를 태그로 저장한다', async () => {
+it('eenuki: 최근 쪽만 읽고, 배우 정보에 있는 이름의 X 게시물만 요약한다', async () => {
     const site = 'https://eenuki.ldblog.jp';
-    const { collect } = setup(vi.fn());
+    const react = vi.fn(async () => ({ news: ['새 작품'], mood: ['기대'], quotes: [{ at: 0, text: '번역' }, { at: 9, text: '없는 번호' }] }));
+    const { collect, updateReactions } = setup(vi.fn(), undefined, undefined, undefined, react);
     const turso = fetch;
     const seen = [];
     // 블로그는 같은 제목의 다른 글이 있다.
     const post = `<div id="main"><article><h1 class="article-title"><a href="#">つばさ舞 | エロ画像まとめ</a></h1>
-        <div class="article-body"><div class="article-body-inner"><div><h3>#つばさ舞</h3><p>SSIS-826</p></div></div></div></article></div>`;
+        <div class="article-body"><div class="article-body-inner"><div><h3>#つばさ舞のツイート</h3><blockquote><p>つばさ舞のSSIS-826を見た、最高</p>— える (@eru_1) December 16, 2026</blockquote></div></div></div></article></div>`;
     const list = id => `<div id="main"><article class="article"><h1 class="article-title"><a href="${site}/archives/${id}.html">글</a></h1></article></div>`;
     vi.stubGlobal('fetch', async (src, init) => {
         if (!src.startsWith(site)) return turso(src, init);
@@ -390,8 +391,15 @@ it('eenuki: 최근 쪽만 읽고 품번과 배우를 태그로 저장한다', as
     });
     const result = await collect({ url: `${site}/`, pages: 2 });
     expect(seen.slice(0, 2)).toEqual(['/', '/?p=2']);
-    expect(result).toEqual({ found: 2, read: 2, skipped: 0, failed: [] });
+    expect(result).toEqual({ found: 2, read: 2, skipped: 0, failed: [], reactions: { done: 0, failed: [], left: 0 } });
     expect(db.prepare('SELECT count(*) AS n FROM 게시글').get()).toEqual({ n: 2 });
+    expect(react).not.toHaveBeenCalled();
+    db.exec("INSERT INTO 배우정보 (ja, ko, main) VALUES ('つばさ舞', '츠바사 마이', ''); INSERT INTO 배우정보_SNS (ja, 종류, 계정, 주소) VALUES ('つばさ舞', 'X', 'Eru_1', 'x')");
+    expect(await updateReactions({})).toEqual({ done: 1, failed: [], left: 0 });
+    expect(react).toHaveBeenCalledWith('つばさ舞', [{ account: 'eru_1', text: 'つばさ舞のSSIS-826を見た、最高', own: true }]);
+    expect(db.prepare('SELECT 소식, 반응, "글 수" AS n, 날짜 FROM 배우_반응').all()).toEqual([{ 소식: '새 작품', 반응: '기대', n: 1, 날짜: '2026-12-16' }]);
+    expect(db.prepare('SELECT 번역 FROM 배우_SNS글').all()).toEqual([{ 번역: '번역' }]);
+    expect(await updateReactions({})).toEqual({ done: 0, failed: [], left: 0 });
     expect(db.prepare('SELECT DISTINCT 종류, 값 FROM 게시글_태그 ORDER BY 종류').all()).toEqual([{ 종류: '배우', 값: 'つばさ舞' }, { 종류: '품번', 값: 'SSIS-826' }]);
     await expect(collect({ url: `${site}/`, pages: 0 })).rejects.toThrow(/쪽수/);
 });

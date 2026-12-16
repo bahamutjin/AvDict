@@ -1,6 +1,7 @@
 // 피드 탭에 보여 줄 자료: 글, 글이나 순위에 나온 배우와 품번
 const values = result => result.rows.map(row => row.map(cell => cell.value ?? ''));
 const number = text => (text === '' ? null : Number(text));
+export const SNS_POSTS = 'SNS 모음';   // 15분마다 자동으로 올라오는 글이라 🔥에는 세지 않는다.
 const HOT = 2;   // 최근 30일에 이만큼 언급되면 🔥
 
 // 배우는 일본어 대표 이름(ja), 작품은 품번(code)으로 서로를 가리킨다.
@@ -19,8 +20,10 @@ export async function readFeed(run) {
         ['SELECT 품번, ja FROM 작품_배우'],
         ['SELECT 품번, 종류, 경로 FROM 작품_이미지 ORDER BY 품번, 순서'],
         ["SELECT 품번 FROM 품번_속성 WHERE 속성 = 'LTX'"],
+        ['SELECT ja, 소식, 반응, "글 수", 날짜 FROM 배우_반응 ORDER BY 날짜 DESC'],
+        [`SELECT ja, 작성자, 계정, 날짜, 원문, 번역, "출처 주소" FROM 배우_SNS글 WHERE 번역 <> '' ORDER BY 날짜 DESC`],
     ]);
-    const [posts, tags, ranks, master, [[monthAgo]], profiles, sns, photos, titles, casts, shots, ltx] = results.map(values);
+    const [posts, tags, ranks, master, [[monthAgo]], profiles, sns, photos, titles, casts, shots, ltx, reactions, tweets] = results.map(values);
 
     // 저장한 뒤에 같은 배우로 묶은 이름도 대표 이름으로 합친다.
     const mains = new Map(master.filter(row => row[4]).map(row => [row[0], row[4]]));
@@ -32,7 +35,7 @@ export async function readFeed(run) {
         const value = kind === '배우' ? mainOf(name) : name;
         const map = kind === '배우' ? actors : works;
         if (!map.has(value)) map.set(value, kind === '배우'
-            ? { ja: value, ko: '', roman: '', sizes: '', birth: '', debut: '', label: '', agency: '', home: '', height: '', images: [], sns: [], codes: [], ranks: [], notes: [], mentions: 0, recent: 0, hot: false }
+            ? { ja: value, ko: '', roman: '', sizes: '', birth: '', debut: '', label: '', agency: '', home: '', height: '', images: [], sns: [], codes: [], ranks: [], notes: [], reaction: null, mentions: 0, recent: 0, hot: false }
             : { code: value, ko: '', ja: '', date: '', actors: [], cover: '', shots: [], ltx: false, ranks: [], notes: [], mentions: 0, recent: 0, hot: false });
         return map.get(value);
     };
@@ -49,7 +52,7 @@ export async function readFeed(run) {
         if (!list.includes(key)) {
             list.push(key);
             item.mentions++;
-            if (post.date >= monthAgo) item.recent++;
+            if (post.date >= monthAgo && post.category !== SNS_POSTS) item.recent++;
         }
         if (text) item.notes.push({ text, url });
     }
@@ -72,6 +75,15 @@ export async function readFeed(run) {
     for (const [ja, kind, account, url, role] of sns) {
         const links = actors.get(mainOf(ja))?.sns;
         if (links && !links.some(link => link.url === url)) links.push({ kind, account, url, role });
+    }
+    for (const [ja, news, mood, total, date] of reactions) {
+        const actor = actors.get(mainOf(ja));
+        if (actor) actor.reaction ??= { news, mood, total: Number(total), date, posts: [] };
+    }
+    for (const [ja, name, account, date, original, text, url] of tweets) {
+        const actor = actors.get(mainOf(ja));
+        const own = actor?.sns.some(link => link.kind === 'X' && link.account.toLowerCase() === account.toLowerCase());
+        actor?.reaction?.posts.push({ name, account, date, original, text, url, own: Boolean(own) });
     }
     for (const [ja, kind, path] of photos) {
         const images = actors.get(mainOf(ja))?.images;
