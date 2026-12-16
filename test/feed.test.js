@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -71,8 +71,9 @@ function setup(fetchPage, settings = 'TURSO_URL=libsql://sample.turso.io\nTURSO_
     const envFile = join(dir, 'settings');
     writeFileSync(envFile, settings);
     db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT, main TEXT)');
     vi.stubGlobal('fetch', fakeTurso(db));
-    return createFeed({ envFile, fetchPage });
+    return createFeed({ envFile, fetchPage, dataDir: dir, backupDir: join(dir, 'backup') });
 }
 
 it('공지와 중복을 빼고 새 글에만 태그를 붙인다', async () => {
@@ -87,16 +88,19 @@ it('공지와 중복을 빼고 새 글에만 태그를 붙인다', async () => {
     fetchPage.mockResolvedValue(row('d', 'ltx   mide 594 + stars-147') + row('c', 'LTX KTB-104'));
     expect(await collectPage({ url, page: 2 })).toMatchObject({ added: 0, skipped: 2 });
     expect(db.prepare('SELECT 종류, 값 FROM 게시글_태그 ORDER BY 값').all()).toEqual([
-        { 종류: 'LTX', 값: 'LTX' }, { 종류: '품번', 값: 'MIDE-594' }, { 종류: '품번', 값: 'STARS-147' },
+        { 종류: '품번', 값: 'MIDE-594' }, { 종류: '품번', 값: 'STARS-147' },
     ]);
     expect(db.prepare('SELECT 제목, 상태 FROM 게시글 ORDER BY 주소').all()).toEqual([
         { 제목: 'LTX MIDE 594 + STARS-147', 상태: '새 글' }, { 제목: '기타', 상태: '새 글' },
     ]);
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(db.prepare('SELECT 품번, 속성 FROM 품번_속성 ORDER BY 품번').all()).toEqual([
+        { 품번: 'MIDE-594', 속성: 'LTX' }, { 품번: 'STARS-147', 속성: 'LTX' },
+    ]);
 });
 
 it('태그 저장 실패 시 페이지 전체를 되돌린다', async () => {
-    const { collectPage } = setup(async () => row('a', '글') + row('b', 'LTX'));
+    const { collectPage } = setup(async () => row('a', '글') + row('b', 'LTX ABC-123'));
     db.exec('CREATE TABLE 게시글_태그 (주소 TEXT, 종류 TEXT, 값 TEXT CHECK (0))');
     await expect(collectPage({ url })).rejects.toThrow(/CHECK/);
     expect(db.isTransaction).toBe(false);
@@ -115,4 +119,63 @@ it('주소와 설정을 먼저 검사한다', async () => {
     await expect(collectPage({ url: 'https://kone.gg.example/' })).rejects.toThrow(/주소/);
     await expect(collectPage({ url, page: 0 })).rejects.toThrow(/페이지/);
     expect(fetchPage).not.toHaveBeenCalled();
+});
+
+it('한글 띄어쓰기와 일본어 별명을 대표 이름으로 합친다', async () => {
+    const { collectPage } = setup(async () => row('a', '야마기시아야카 山岸逢花') +
+        row('b', '야마 기시 아야카'.normalize('NFD')) + row('c', '別名') + row('d', '가나'));
+    db.exec(`INSERT INTO 배우정보 VALUES ('山岸逢花','야마기시 아야카',NULL), ('別名','','山岸逢花'), ('短','가나','')`);
+    await collectPage({ url });
+    expect(db.prepare("SELECT 값 FROM 게시글_태그 WHERE 종류='배우'").all()).toEqual(Array(3).fill({ 값: '山岸逢花' }));
+});
+
+it('이미지 20개까지 시도하고 각 품번에 백업한 뒤 읽은 글은 건너뛴다', async () => {
+    const id = 'a'.repeat(22);
+    const address = 'https://kone.gg/s/pornvideo/' + id;
+    const imgs = Array.from({ length: 21 }, (_, i) => `<img src="https://gimel.mittere.io/${i}?v=x">`).join('');
+    const fetchPage = vi.fn().mockResolvedValue(`<article><header><h1>ltx ABC-123 DEF-456</h1></header>${imgs}</article>`);
+    const { collectPost } = setup(fetchPage);
+    const turso = fetch;
+    const image = vi.fn(async src => {
+        const type = ['image/webp', 'text/html', 'image/jpeg'][Number(new URL(src).pathname.slice(1))];
+        return new Response(new Uint8Array([1, 2]), { headers: { 'Content-Type': type || 'text/plain' } });
+    });
+    vi.stubGlobal('fetch', (src, init) => src.startsWith('https://gimel.') ? image(src, init) : turso(src, init));
+    await expect(collectPost({ url: 'https://example.org/s/pornvideo/' + id })).rejects.toThrow(/주소/);
+    expect(await collectPost({ url: address + '?q=x' })).toEqual({
+        url: address, images: 20, saved: 2, failed: 18, codes: ['ABC-123', 'DEF-456'], actors: [],
+    });
+    for (const name of ['1.webp', '2.jpg']) {
+        expect(readFileSync(join(dir, 'feed', 'kone.gg', id, name))).toEqual(Buffer.from([1, 2]));
+        for (const code of ['ABC-123', 'DEF-456']) {
+            expect(readFileSync(join(dir, 'backup', code, `kone_${id}_${name}`))).toEqual(Buffer.from([1, 2]));
+        }
+    }
+    expect(db.prepare('SELECT * FROM 게시글').get()).toMatchObject({
+        '대표 이미지': `feed/kone.gg/${id}/1.webp`, '이미지 수': 2, '읽은 날': expect.stringMatching(/^20/), 상태: '읽음',
+    });
+    expect(await collectPost({ url: address })).toMatchObject({ saved: 0, images: 2 });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(image).toHaveBeenCalledTimes(20);
+    await collectPost({ url: address, again: true });
+    expect(image).toHaveBeenCalledTimes(40);
+});
+
+it('목록에서 찾은 품번 없는 글도 읽고 크기 제한을 넘긴 이미지는 제외한다', async () => {
+    const id = 'b'.repeat(22);
+    const fetchPage = vi.fn().mockResolvedValueOnce(row('b', '기타')).mockResolvedValue(`
+        <main><header><h1>기타</h1></header><article>
+        <img src="https://gimel.mittere.io/big"><img src="https://gimel.mittere.io/small"></article></main>`);
+    const { collectPage, collectPost } = setup(fetchPage);
+    await collectPage({ url });
+    const turso = fetch;
+    vi.stubGlobal('fetch', (src, init) => {
+        if (!src.startsWith('https://gimel.')) return turso(src, init);
+        return new Response('png', { headers: {
+            'Content-Type': 'image/png', 'Content-Length': src.endsWith('big') ? '16000000' : '3',
+        } });
+    });
+    expect(await collectPost({ url: 'https://kone.gg/s/pornvideo/' + id })).toMatchObject({ saved: 1, failed: 1 });
+    expect(readFileSync(join(dir, 'backup', '_품번없음', `kone_${id}_1.png`), 'utf8')).toBe('png');
+    expect(db.prepare('SELECT 상태 FROM 게시글').all()).toEqual([{ 상태: '읽음' }]);
 });

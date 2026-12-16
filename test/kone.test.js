@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { parseKoneList } from '../web/kone.js';
+import { parseKoneList, parseKonePost } from '../web/kone.js';
 import { LoginRequired } from '../web/login.js';
 
 const url = 'https://kone.gg/s/pornvideo?q=title%3Altx&p=3';
@@ -19,12 +19,16 @@ it('데스크톱 목록에서 공지, 품번, 한국 날짜와 마지막 페이�
         const title = '(복구요청)LTX 모파 MIDE 594 + STARS-147 / 14.8GB';
         const result = parseKoneList(saved + row('a', '🔔공지', '안내', '24.05.03')
             + row('b', '🙏요청', title, '00:57') + row('c', 'AV', '[ltx] KTB-104 [7.95GB]', '12.31')
+            + row('d', 'AV', 'SSIS-924', '12. 16.') + row('e', 'AV', 'STAR-561', '25. 1. 2.') + row('f', 'AV', 'XVSR-859', '2024. 03. 04.')
             + '<a href="/s/pornvideo?q=title%3Altx&p=5">5</a><a href="/s/pornvideo?q=title%3Altx&p=31">31</a>', url);
         expect(result).toMatchObject({ loggedIn: true, lastPage: 31, posts: [
             { notice: true, date: '2024-05-03' },
             { title, notice: false, time: '00:57', date: '2026-01-02', author: 'cookoo', views: '3,489',
                 likes: '0', comments: '3', codes: ['MIDE-594', 'STARS-147'], url: 'https://kone.gg/s/pornvideo/' + 'b'.repeat(22) },
             { codes: ['KTB-104'], ltx: true, date: '2025-12-31' },
+            { time: '12. 16.', date: '2025-12-16' },
+            { date: '2025-01-02' },
+            { date: '2024-03-04' },
         ] });
     } finally {
         vi.useRealTimers();
@@ -37,4 +41,25 @@ it('로그아웃 상태에서 목록도 없어야 로그인을 요청한다', ()
     expect(parseKoneList(row('d', 'AV', 'SSIS924', '01.01'), url)).toMatchObject({
         loggedIn: false, posts: [{ codes: ['SSIS-924'] }],
     });
+});
+
+it('글 머리와 본문 이미지만 읽고 공유 링크와 중복 이미지는 버린다', () => {
+    vi.useFakeTimers();
+    try {
+        vi.setSystemTime(new Date('2026-12-17T00:00:00Z'));
+        const post = parseKonePost(`<article><header><h1>PRED-153</h1><span class="author">cookoo</span>
+            <time>12. 16. 20:09</time><span class="category">AV</span><span class="views">10944</span>
+            <span class="likes">11</span><span class="comments">0</span></header>
+            <div class="article-body"><img class="rounded-full" src="https://gimel.mittere.io/a">
+            <img class="object-cover h-full w-full" src="https://gimel.mittere.io/b">
+            <img src="https://gimel.mittere.io/c?v=1"><img src="//gimel.mittere.io/c?v=2">
+            <img src="https://example.org/d">aHR0cHM6Ly9leGFtcGxlLm9yZw==</div></article>`);
+        expect(post).toEqual({
+            title: 'PRED-153', author: 'cookoo', category: 'AV', date: '2026-12-16 20:09',
+            views: '10944', likes: '11', comments: '0', images: ['https://gimel.mittere.io/c?v=1'],
+        });
+        expect(JSON.stringify(post)).not.toContain('aHR0cHM6');
+    } finally {
+        vi.useRealTimers();
+    }
 });

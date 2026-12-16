@@ -5,11 +5,12 @@ export const koreaToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'As
 
 function postDate(raw, today) {
     if (/^\d\d:\d\d$/.test(raw)) return today;
-    const match = raw.match(/^(?:(\d\d)\.)?(\d\d)\.(\d\d)$/);
+    // '12.16', '12. 16.', '25. 12. 16.', '2025. 12. 16.'
+    const match = raw.trim().match(/^(?:(\d\d|\d{4})\.\s*)?(\d{1,2})\.\s*(\d{1,2})\.?$/);
     if (!match) return '';
     const [, yy, month, day] = match;
-    const md = month + '-' + day;
-    const year = yy ? '20' + yy : Number(today.slice(0, 4)) - Number(md > today.slice(5));
+    const md = month.padStart(2, '0') + '-' + day.padStart(2, '0');
+    const year = yy ? (yy.length === 4 ? yy : '20' + yy) : Number(today.slice(0, 4)) - Number(md > today.slice(5));
     return year + '-' + md;
 }
 
@@ -59,4 +60,34 @@ export function parseKoneList(html, pageUrl) {
     });
     if (!loggedIn && !posts.length) throw new LoginRequired('kone');
     return { loggedIn, posts, lastPage };
+}
+
+export function parseKonePost(html) {
+    const $ = load(html);
+    const article = $('article').first();
+    const scope = article.length ? article : $('main').first();
+    const local = scope.find('header, .post-header, .article-header').first();
+    const header = local.length ? local : $('main > header, body > header, .post-header, .article-header').first();
+    const field = selector => header.find(selector).first().text().trim();
+    const title = field('h1, h2, .title') || $('article > h1, main > h1, body > h1').first().text().trim();
+    if (!title) throw new LoginRequired('kone');
+    const stamp = header.text().match(/(\d{1,2})\.\s*(\d{1,2})\.\s*(\d\d:\d\d)/);
+    const date = stamp ? postDate(stamp[1].padStart(2, '0') + '.' + stamp[2].padStart(2, '0'), koreaToday()) + ' ' + stamp[3] : '';
+    const body = scope.find('.article-body, .post-body, .article-content, .post-content, .prose, [itemprop="articleBody"]').first();
+    const images = new Map();
+    (body.length ? body : article).find('img[src]').each((_, img) => {
+        const node = $(img);
+        if (node.closest('header, .post-header, .article-header, footer, aside, nav, .comments, [class*="rounded-full"], .object-cover.h-full.w-full').length) return;
+        const src = node.attr('src');
+        if (!URL.canParse(src, 'https://kone.gg/')) return;
+        const url = new URL(src, 'https://kone.gg/');
+        if (url.origin !== 'https://gimel.mittere.io' || url.protocol !== 'https:' || url.username || url.password) return;
+        if (!images.has(url.pathname)) images.set(url.pathname, url.href);
+    });
+    return {
+        title, author: field('.author, [rel="author"], [data-author]'), date,
+        category: field('.category, [data-category]'), views: field('.views, [data-views]'),
+        likes: field('.likes, [data-likes]'), comments: field('.comments, [data-comments]') || '0',
+        images: [...images.values()],
+    };
 }
