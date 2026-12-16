@@ -1,0 +1,41 @@
+# Codex에 코드 작성 맡기기
+
+코딩 에이전트(actress-rows, sheets-core, sheets-wiring)가 따르는 절차입니다. Claude 토큰을 아끼려고 일을 반씩 나눕니다.
+
+- **에이전트(Claude)**: 읽기, 테스트 작성, Codex에 줄 프롬프트 작성, diff 검토, 테스트 실행, 보고
+- **Codex(GPT)**: 테스트를 통과시키는 구현 코드 작성
+
+## 순서
+
+1. 에이전트가 할 일에 맞는 테스트를 먼저 쓰고, 실패하는 것을 확인합니다.
+2. 프롬프트를 저장소 밖 임시 파일에 씁니다(예: `$TEMP/codex-<에이전트>.md`). Codex는 이 대화를 모르므로 아래를 모두 적습니다.
+   - 목표와 지켜야 할 규칙(에이전트 정의의 "할 일", 계획 문서의 해당 절)
+   - **고쳐도 되는 파일**(테스트 파일은 빼고 구현 파일만)과 "다른 파일은 고치지 말 것"
+   - 통과시킬 테스트와 실행 명령: `set -e -o pipefail; npx vitest run <테스트 파일>`
+   - "`data/`, `.env`를 읽거나 바꾸지 말 것. 커밋하지 말 것."
+3. Codex를 백그라운드로 실행합니다. 출력에 나온 job id를 기억합니다.
+
+   ```bash
+   CODEX="$(ls -d ~/.claude/plugins/cache/openai-codex/codex/*/scripts/codex-companion.mjs | sort -V | tail -1)"
+   node "$CODEX" task --background --write --prompt-file "$TEMP/codex-<에이전트>.md"
+   ```
+
+4. 끝날 때까지 기다린 뒤 결과를 받습니다. `status`가 끝나지 않은 채 돌아오면 다시 실행합니다(Bash `timeout`은 600000).
+
+   ```bash
+   node "$CODEX" status <job-id> --wait --timeout-ms 540000
+   node "$CODEX" result <job-id>
+   ```
+
+5. `git status --short`와 `git diff`로 바뀐 내용을 읽습니다.
+   - 고쳐도 되는 파일 밖이 바뀌었으면 되돌리지 말고 보고에 적습니다(사용자가 고치던 내용일 수 있음).
+   - 규칙에 어긋나거나 빠진 곳은 직접 고치지 말고, 같은 job을 이어서 Codex에 다시 맡깁니다: `node "$CODEX" task --resume-last --write "<고칠 점>"`. 작은 오타 정도만 직접 고칩니다.
+6. `set -e -o pipefail; npm test`로 전체 테스트를 확인합니다.
+
+## Codex를 쓸 수 없을 때
+
+로그인이 풀렸거나 사용량 한도에 걸려 `task`가 실패하면 한 번만 다시 시도합니다. 그래도 안 되면 에이전트가 직접 구현하고, 보고에 "Codex 사용 못 함: <오류 한 줄>"을 적습니다.
+
+## 보고에 넣을 것
+
+"Codex" 항목에 job id, Codex가 고친 파일, 다시 맡긴 횟수, 에이전트가 직접 고친 곳을 적습니다.

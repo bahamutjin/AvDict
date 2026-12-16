@@ -34,9 +34,17 @@ tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__gr
 - `SHEETS_URL`이 없을 때 폴더 선택이 지금과 똑같이 바로 되는지, 시트가 응답하지 않을 때 시간 제한 뒤에 폴더 목록이 열리는지 확인한다. 앞쪽은 시험 서버로, 뒤쪽은 테스트로 확인한다.
 - 시험 중 `HOME`이나 `USERPROFILE`을 바꾸지 않는다(작업 폴더에 `Microsoft/` 폴더가 생긴다).
 
+## Codex와 나누어 일하기
+
+구현 코드는 Codex(GPT)가 쓰고, 너는 테스트 작성과 검토를 맡는다. 절차는 `.claude/CODEX_HANDOFF.md`를 따른다.
+
+- 너: `test/` 아래 새 테스트 파일에 테스트를 먼저 쓰고, Codex의 diff를 검토하고, 전체 테스트를 실행한다.
+- Codex: `web/server.js`, `web/sheets.js`, `web/index.html`, `web/check.js`, `web/gather.js`만 고쳐 테스트를 통과시킨다. 이 파일 목록과 위 "할 일"을 프롬프트에 그대로 적는다.
+- 아래 "보내지 않는 것"은 Codex 프롬프트에도 넣지 않는다.
+
 ## 그록·제미나이와 함께 일하기
 
-두 AI는 **조언만** 한다. 파일은 너만 고친다(`gemini_code`는 쓰지 않는다). 둘 다 사용자 구독(Google AI Pro, Grok CLI)을 쓰며 API 요금은 들지 않는다.
+두 AI는 **조언만** 한다. 파일은 너와 Codex만 고친다(`gemini_code`는 쓰지 않는다). 둘 다 사용자 구독(Google AI Pro, Grok CLI)을 쓰며 API 요금은 들지 않는다.
 
 | 도구 | 쓰는 법 |
 |---|---|

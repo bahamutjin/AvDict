@@ -28,9 +28,17 @@ tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__gr
 - `set -e -o pipefail; npm test`가 모두 통과해야 한다.
 - 실제 `data/`를 쓰지 않는다. 테스트는 임시 폴더를 쓴다.
 
+## Codex와 나누어 일하기
+
+구현 코드는 Codex(GPT)가 쓰고, 너는 테스트 작성과 검토를 맡는다. 절차는 `.claude/CODEX_HANDOFF.md`를 따른다.
+
+- 너: `test/people.test.js`에 테스트를 먼저 쓰고, Codex의 diff를 검토하고, 전체 테스트를 실행한다.
+- Codex: `web/people.js`만 고쳐 테스트를 통과시킨다. 이 파일 목록과 위 "할 일"을 프롬프트에 그대로 적는다.
+- 아래 "보내지 않는 것"은 Codex 프롬프트에도 넣지 않는다.
+
 ## 그록·제미나이와 함께 일하기
 
-두 AI는 **조언만** 한다. 파일은 너만 고친다(`gemini_code`는 쓰지 않는다). 둘 다 사용자 구독(Google AI Pro, Grok CLI)을 쓰며 API 요금은 들지 않는다.
+두 AI는 **조언만** 한다. 파일은 너와 Codex만 고친다(`gemini_code`는 쓰지 않는다). 둘 다 사용자 구독(Google AI Pro, Grok CLI)을 쓰며 API 요금은 들지 않는다.
 
 | 도구 | 쓰는 법 |
 |---|---|
