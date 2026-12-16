@@ -9,6 +9,7 @@ import { parseKskList, parseKskPost } from './ksk.js';
 import { sitesFromSheet } from './feed-sites.js';
 import { tweetImages } from './tweets.js';
 import { parseMemoryLaneList } from './memorylane.js';
+import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { tursoRun, tursoTarget } from './turso.js';
 
@@ -256,21 +257,19 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
         const [read] = await run([['SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL', ['memory-lane.co.kr']]]);
         const done = new Set(values(read).map(([address]) => address));
-        const result = { found: posts.length, read: 0, skipped: 0, failed: [], ranks: 0, gallery: 0 };
+        const result = { found: posts.length, read: 0, skipped: 0, failed: [], ranks: 0, gallery: 0, actors: 0 };
         const galleries = new Set();
         const todo = posts.filter(post => again === true || !done.has(post.url));
         result.skipped = posts.length - todo.length;
         await mapLimit(todo, PUBLIC_LIMIT, async post => {
             try {
-                const counts = await saveRankingPost(run, post, galleries);
+                const counts = compact(post.category) === 'AV판매순위' ? await saveRankingPost(run, post, galleries) : await saveMemoryLanePost(run, post);
                 result.read++;
-                result.ranks += counts.ranks;
-                result.gallery += counts.gallery;
+                for (const [key, count] of Object.entries(counts)) result[key] += count;
             } catch (err) {
                 result.failed.push({ url: post.url, error: err.message });
             }
         });
-        if (result.ranks) cache = null;
         return result;
     }
 
@@ -329,6 +328,40 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         // 이 글에서 새로 알게 된 배우를 다음 글이 쓴다.
         cache = null;
         return { ranks, gallery };
+    }
+
+    // 신인소개·배우추천·품번추천 글
+    async function saveMemoryLanePost(run, { url, title: listTitle, category, thumbnail, ltx }) {
+        const post = parseMemoryLanePost(await fetchText(url));
+        const today = koreaToday();
+        const title = post.title || listTitle;
+        const id = url.split('/').filter(Boolean).pop();
+        const known = new Map((await actorNames(run)).map(name => [name.ja, name.main || name.ja]));
+        const saved = await savedImages(run);
+        const summary = summarize && post.text ? await summarize(post.text).catch(() => '') : '';
+        const cover = thumbnail ? await storeImage(run, thumbnail, MEMORY_LANE + '/', join('feed', 'memory-lane.co.kr', id.slice(0, 80), '1')) : null;
+        const statements = [
+            [`INSERT OR IGNORE INTO 게시글 (주소, 도메인, "글 ID", "출처 주소", 분류, 제목, "정규화 제목", 작성자, "글 날짜", LTX, "찾은 날")
+                VALUES (?, 'memory-lane.co.kr', ?, ?, ?, ?, ?, '메모리레인', ?, ?, ?)`,
+                [url, id, url, category, title, title.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(), post.date, ltx ? 'LTX' : '', today]],
+            [`UPDATE 게시글 SET 상태 = '읽음', "읽은 날" = ?, 요약 = COALESCE(NULLIF(?, ''), 요약),
+                "대표 이미지" = COALESCE(NULLIF(?, ''), "대표 이미지"), "이미지 수" = ? WHERE 주소 = ?`,
+                [today, summary, cover?.path || '', cover ? 1 : 0, url]],
+        ];
+        const tag = (kind, value) => statements.push(['INSERT OR IGNORE INTO 게시글_태그 ("게시글 주소", 종류, 값) VALUES (?, ?, ?)', [url, kind, value]]);
+        for (const code of post.codes) tag('품번', code);
+        for (const actor of post.actors) {
+            const ja = known.get(actor.ja) || actor.ja;
+            tag('배우', ja);
+            statements.push([fillEmpty('배우정보_프로필', 'ja', ['ko', '로마자', '데뷔일', '생년월일', '키', '쓰리사이즈', '"출처 주소"']), [
+                actor.ja, actor.ko, actor.roman, actor.debut, actor.birth, actor.height, actor.sizes, url]]);
+            statements.push([fillEmpty('배우정보', 'ja', ['ko', 'sizes', '생년월일']), [actor.ja, actor.ko, actor.sizes, actor.birth]]);
+            const shot = await actorImage(ja, url, '글', actor.image, MEMORY_LANE + '/', post.date, saved, run);
+            if (shot) statements.push(shot);
+        }
+        await run(statements);
+        cache = null;
+        return { actors: post.actors.length };
     }
 
     // 배우 페이지의 갤러리 사진(최대 12장). 사이트가 다른 배우 페이지를 거는 때가 있어 일본어명이 같을 때만 쓴다.

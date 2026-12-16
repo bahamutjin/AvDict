@@ -304,7 +304,7 @@ it('메모리레인 순위: 한국어명만 있는 배우는 아는 이름일 �
     const card = slug => `<article class="ml-archive-card"><h2 class="ml-archive-post-title"><a href="${site}/${slug}/">${slug}</a></h2></article>`;
     const post = (title, body) => `<meta property="article:published_time" content="2026-04-14T10:00:00+09:00"><h1>${title}</h1><div class="entry-content">${body}</div>`;
     const pages = {
-        [`${site}/category/rank/`]: card('quarter') + card('works'),
+        [`${site}/category/rank/`]: `<header class="ml-archive-header"><h1>AV 판매 순위</h1></header>` + card('quarter') + card('works'),
         [`${site}/quarter/`]: post('2026년 1분기 AV 시장 총결산', `<table><tr><td>100위</td><td>기존 배우</td><td>99위</td><td>모름</td></tr></table>
             <h4>1위 신인(Shin, 新人)</h4><ul><li>2025년 12월 데뷔</li></ul><p>평가</p>`),
         [`${site}/works/`]: post('2025년 AV 시장 총결산! 인기 품번', `<h5>2위 신인(Shin, 新人)</h5><ul><li>품번 : SNOS-008</li></ul><p>평</p><h5>1위 MIDA-039(가, 나)</h5><p>공동</p>`),
@@ -322,4 +322,26 @@ it('메모리레인 순위: 한국어명만 있는 배우는 아는 이름일 �
         { 종류: '품번', 값: 'MIDA-039', 순위: 1, 출처: '종합', 기간: '2025-연간' }, { 종류: '품번', 값: 'SNOS-008', 순위: 2, 출처: '종합', 기간: '2025-연간' },
     ]);
     expect(db.prepare('SELECT ja, 데뷔일 FROM 배우정보_프로필').all()).toEqual([{ ja: '新人', 데뷔일: '2025-12' }]);
+});
+
+it('메모리레인 일반 글: 품번·배우 태그와 프로필 빈 칸, 요약을 저장한다', async () => {
+    const site = 'https://memory-lane.co.kr';
+    const pages = {
+        [`${site}/category/new/`]: `<header class="ml-archive-header"><h1>신인소개</h1></header>
+            <article class="ml-archive-card"><h2 class="ml-archive-post-title"><a href="${site}/rookie/">1월 신인</a></h2></article>`,
+        [`${site}/rookie/`]: `<meta property="article:published_time" content="2026-12-07T10:00:00+09:00"><h1>1월 신인</h1><div class="entry-content">
+            <h2>히이라기 리츠(Ritsu Hiiragi, 柊りつ)</h2><table><tr><td>품번</td><td>MIDA-886</td></tr><tr><td>출시일</td><td>2027.01.05</td></tr><tr><td>소개</td><td>소개 글</td></tr></table></div>`,
+    };
+    const { collectRanking } = setup(vi.fn(), undefined, undefined, async () => '요약');
+    db.exec(`DROP TABLE 배우정보;
+        CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '',
+            main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
+        INSERT INTO 배우정보 (ja, ko, main) VALUES ('柊りつ', '직접 고친 이름', '대표');`);
+    const turso = fetch;
+    vi.stubGlobal('fetch', async (src, init) => (src.startsWith(site) ? new Response(pages[src] ?? '', { status: pages[src] ? 200 : 404 }) : turso(src, init)));
+    expect(await collectRanking({ url: `${site}/category/new/` })).toEqual({ found: 1, read: 1, skipped: 0, failed: [], ranks: 0, gallery: 0, actors: 1 });
+    expect(db.prepare('SELECT 종류, 값 FROM 게시글_태그 ORDER BY 종류').all()).toEqual([{ 종류: '배우', 값: '대표' }, { 종류: '품번', 값: 'MIDA-886' }]);
+    expect(db.prepare('SELECT 분류, 요약, 상태, "글 날짜" FROM 게시글').all()).toEqual([{ 분류: '신인소개', 요약: '요약', 상태: '읽음', '글 날짜': '2026-12-07' }]);
+    expect(db.prepare('SELECT ja, ko, 데뷔일 FROM 배우정보_프로필').all()).toEqual([{ ja: '柊りつ', ko: '히이라기 리츠', 데뷔일: '2027-01-05' }]);
+    expect(db.prepare('SELECT ko FROM 배우정보').all()).toEqual([{ ko: '직접 고친 이름' }]);
 });
