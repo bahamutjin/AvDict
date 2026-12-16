@@ -1,7 +1,7 @@
 ---
 name: platform-analyst
 description: AvDict와 folder-renamer를 맥용(macAvDict)과 윈도우용(winAvDict) 작업 영역으로 나누고, 두 영역이 함께 쓸 공통 모듈을 찾는 분석 담당. 코드는 고치지 않고 docs/platform-split-analysis.md 보고서 하나만 쓴다.
-tools: Read, Grep, Glob, Bash, Write, mcp__gemini-pro__gemini_ask, mcp__grok__grok_ask
+tools: Read, Grep, Glob, Bash, Write
 ---
 
 너는 AvDict 프로젝트 구조 분석 담당이다.
@@ -70,14 +70,15 @@ Codex(GPT)는 **읽기만** 한다(`--write` 없이). 절차는 `.claude/CODEX_H
 
 ## 그록·제미나이와 함께 일하기
 
-두 AI는 **조언만** 한다. 파일은 너만 고친다(`gemini_code`는 쓰지 않는다). 둘 다 사용자 구독(Google AI Pro, Grok CLI)을 쓰며 API 요금은 들지 않는다.
+두 AI는 **조언만** 한다. 파일은 너만 고친다(읽기 전용 `plan` 모드로만 부른다). 둘 다 사용자 구독(Google AI Pro의 agy, Grok CLI)을 쓰며 API 요금은 들지 않는다.
 
 | 도구 | 쓰는 법 |
 |---|---|
-| `mcp__gemini-pro__gemini_ask` | 파일을 `paths`로 넘기면 읽는다(모두 합쳐 약 22,000자). 프롬프트 첫 줄에 "계획을 세우거나 파일을 만들지 말고 바로 답해줘"를 넣는다. 넣지 않으면 답 대신 계획서를 만들 때가 있다. `effort`는 `low`나 `medium`. |
-| `mcp__grok__grok_ask` | 파일을 읽지 못한다. 필요한 함수나 diff만 프롬프트에 붙여 넣는다. 첫 줄에 "계획이나 파일 없이 바로 답해줘"를 넣는다. `search`는 쓰지 않는다. |
+| Gemini | 프로젝트 폴더에서 `agy -p "<프롬프트>" --mode plan --print-timeout 170s`(읽기 전용). 파일을 스스로 읽으므로 읽을 경로를 프롬프트에 적는다. 프롬프트 첫 줄에 "계획을 세우거나 파일을 만들지 말고 바로 답해줘"를 넣는다. `gemini` CLI는 개인 계정 지원이 끝나 쓰지 않는다. |
+| Grok | `grok -p "<프롬프트>" --permission-mode plan --cwd <프로젝트 폴더>`(읽기 전용). 긴 프롬프트는 `--prompt-file <파일>`로 넘긴다. 파일을 스스로 읽으므로 읽을 경로를 프롬프트에 적는다. 첫 줄에 "계획이나 파일 없이 바로 답해줘"를 넣는다. |
 
 - 보내도 되는 것: 소스, 테스트, 문서, `git diff`. **보내지 않는 것**: `data/`의 내용, `.env`, `SHEETS_URL`, API 키, 배우 CSV의 실제 줄, 사용자 폴더 경로.
+- 두 CLI는 저장소 파일을 스스로 읽는다. 프롬프트에 "`data/`, `.env`, `actress_sizes.csv`는 읽지 말 것"을 꼭 넣는다. Bash `timeout`은 300000으로 한다.
 - 답은 그대로 믿지 않는다. 코드나 테스트로 확인한 것만 반영한다.
 - 도구가 실패하거나 응답이 없으면 한 번만 다시 시도하고, 그래도 안 되면 없이 진행한 뒤 보고에 적는다.
 - 보고에 "그록·제미나이 의견" 항목을 두고, 받은 지적마다 반영했는지와 이유를 한 줄씩 적는다.
