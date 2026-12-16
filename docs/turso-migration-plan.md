@@ -89,8 +89,8 @@ Turso HTTP API(`POST <주소>/v2/pipeline`, `Authorization: Bearer <토큰>`)로
 | D | 4장 1번: `avdict` DB를 도쿄(`aws-ap-northeast-1`)에 만들고 주소·토큰 받기 | Claude | 끝남 | — | 그룹 `tokyo`, 주소 `libsql://avdict-bahamutjin.aws-ap-northeast-1.turso.io`. 시험용 토큰은 맥 세션 임시 폴더에만 둠(git에 없음) |
 | E | A·B에서 나온 문제 고치기. 5초 제한 때문에 트랜잭션을 요청 한 번(`batch`와 조건)으로 보내는 방식도 검토 | Codex(`--write`) | 끝남 | A, B | 쓰기는 요청 2번(조건 달린 `batch`로 쓰기·COMMIT·ROLLBACK), 옮기기는 3번(COMMIT 전에 다시 읽어 비교). `npm test` 319개 통과 |
 | F | 4장 2번: 실제 DB로 시험 | Claude | 끝남 | D, E | 2026-12-17: 옮기기 스크립트로 세 표(948·317·1052줄) 모두 "같음", 약 27초(대부분 시트 읽기). 시험 서버 첫 동기화 3.5초, 값이 다른 칸 0개. Turso에서 고친 칸이 CSV로, CSV에서 고친 칸이 Turso로 들어옴. 시험 뒤 세 표를 지워 DB는 빈 상태 |
-| G | 이 표와 README 최신화 | Codex(`--write`, 문서만) | **다음** | F | Claude가 결과를 읽고 커밋 |
-| H | 4장 3~6번: 두 PC 전환 | 사용자(맥 확인은 Claude) | 안 함 | G | 두 PC를 같은 날. 날짜 미정 |
+| G | 이 표와 README 최신화 | Codex(`--write`, 문서만) | 끝남 | F | README_kr.md에 토큰 형식, 옮기기 비교, 5초 제한, 보관 해제(`turso group unarchive tokyo`)를 적음 |
+| H | 4장 3~6번: 두 PC 전환 | 사용자(맥 확인은 Claude) | **다음** | G | 두 PC를 같은 날. 날짜 미정 |
 | I | 4장 7번: `SHEETS_URL`과 Apps Script 코드를 지울지 결정 | 사용자 | 안 함 | H 뒤 며칠 | |
 
 순서: A·B·C·D를 동시에 → E → F → G(커밋·푸시) → H.
