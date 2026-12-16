@@ -1,6 +1,7 @@
 import { createServer } from 'http';
 import { execFile } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, watchFile } from 'fs';
+import { parseEnv } from 'util';
 import { readFile } from 'fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -491,6 +492,16 @@ const feed = createFeed({
     summarize: text => (agyCli() ? summarizeWithAgy(text, agyCli()) : Promise.resolve('')),
 });
 
+// 구글 시트 한 장을 읽기만 한다(SHEETS_URL의 Apps Script doGet).
+async function readSheet(name) {
+    const target = parseEnv(readFileSync(ENV_FILE, 'utf-8')).SHEETS_URL;
+    if (!target?.startsWith('https://script.google.com/')) throw new Error('.env에 SHEETS_URL이 없습니다.');
+    const response = await fetch(`${target}?name=${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(90000) });
+    const result = await response.json().catch(() => ({ ok: false, error: `HTTP ${response.status}` }));
+    if (!result.ok) throw new Error(`구글 시트 읽기 실패: ${result.error}`);
+    return result.rows;
+}
+
 // 피드 글의 품번을 조회 탭과 같은 순서로 채운다: 조회 → 배우명 찾기 → 제목 번역(저장된 번역이 없을 때).
 async function describeWork(code) {
     const result = await lookup(code);
@@ -631,6 +642,7 @@ const API = {
     '/api/feed-post': ({ url, again }) => feed.collectPost({ url, again }),
     '/api/feed-page': ({ url, page }) => feed.collectPage({ url, page }),
     '/api/feed-ksk': ({ url, again }) => feed.collectKsk({ url, again }),
+    '/api/feed-sites': async () => feed.saveSites(await readSheet('뮤즈-사이트')),
     '/api/login': (body) => waitForLogin(body.site, bridge.login),
 };
 

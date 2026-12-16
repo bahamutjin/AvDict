@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { extractCodes, koreaToday, parseKoneList, parseKonePost } from './kone.js';
 import { parseKskList, parseKskPost } from './ksk.js';
+import { sitesFromSheet } from './feed-sites.js';
 import { tursoRun, tursoTarget } from './turso.js';
 
 const schema = [
@@ -45,6 +46,20 @@ const actorSchema = [
         GROUP BY t.종류, t.값`],
 ];
 const KSK = 'https://blog.kskjapan-store.com';
+
+// 1단계: 구글 시트 「뮤즈-사이트」에서 옮긴 사이트 목록. 시트가 원본이고 여기는 덮어쓴다.
+const siteSchema = [
+    [`CREATE TABLE IF NOT EXISTS 사이트 (
+        도메인 TEXT PRIMARY KEY, 이름 TEXT NOT NULL DEFAULT '', 로그인 TEXT NOT NULL DEFAULT 'false',
+        언어 TEXT NOT NULL DEFAULT '', 메모 TEXT NOT NULL DEFAULT ''
+    )`],
+    [`CREATE TABLE IF NOT EXISTS 사이트_주소 (
+        주소 TEXT PRIMARY KEY, 도메인 TEXT NOT NULL, 경로 TEXT NOT NULL DEFAULT '', 구분 TEXT NOT NULL DEFAULT '',
+        이름 TEXT NOT NULL DEFAULT '', 메모 TEXT NOT NULL DEFAULT '', 지침 TEXT NOT NULL DEFAULT '',
+        수집기 TEXT NOT NULL DEFAULT '', "참고 건수" TEXT NOT NULL DEFAULT '', 추가일 TEXT NOT NULL DEFAULT '',
+        "최종 참고일" TEXT NOT NULL DEFAULT ''
+    )`],
+];
 
 const compact = name => name.normalize('NFC').replace(/\s/g, '');
 const values = result => result.rows.map(row => row.map(cell => cell.value ?? ''));
@@ -109,6 +124,22 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             cache = { names, until: Date.now() + 300000 };
         }
         return cache.names;
+    }
+
+    // rows: 「뮤즈-사이트」 시트 내용. 시트에 없는 주소는 지우지 않는다(이미 모은 글이 가리킬 수 있음).
+    async function saveSites(rows) {
+        const { sites, addresses } = sitesFromSheet(rows);
+        const upsert = (table, key, record) => {
+            const columns = Object.keys(record);
+            const quoted = columns.map(c => `"${c}"`);
+            return [`INSERT INTO ${table} (${quoted.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})
+                ON CONFLICT("${key}") DO UPDATE SET ${quoted.filter(c => c !== `"${key}"`).map(c => `${c} = excluded.${c}`).join(', ')}`,
+            columns.map(c => String(record[c]))];
+        };
+        await database()([...siteSchema,
+            ...sites.map(site => upsert('사이트', '도메인', site)),
+            ...addresses.map(address => upsert('사이트_주소', '주소', address))]);
+        return { sites: sites.length, addresses: addresses.length, collectors: addresses.filter(a => a.수집기).length };
     }
 
     // 게시글에 나중에 더한 열
@@ -271,7 +302,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         if (works.length) cache = null;   // 새로 더한 배우를 다음 글에서 찾게 한다.
         return { ...result, works };
     }
-    return { collectPage, collectPost, collectKsk };
+    return { collectPage, collectPost, collectKsk, saveSites };
 }
 
 // 빈 칸만 채운다. 이미 값이 있으면 그대로 둔다(바뀐 값은 동기화가 맡음).
