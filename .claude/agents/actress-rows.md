@@ -9,6 +9,8 @@ tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__gr
 - `web/people.js`
 - `test/people.test.js`
 
+시작 전에 `~/.claude/MULTI_AGENT.md`(멀티 에이전트 대전제)가 있으면 읽는다. 이 정의의 파일 범위와 절차가 더 구체적이므로, 둘이 다르면 이 정의를 따른다.
+
 ## 먼저 읽기
 
 - `docs/sheets-two-way-plan.md`의 1장과 `## 인터페이스`. 인터페이스 절이 없으면 작업하지 말고 "sheets-docs의 개념 정리가 먼저 필요하다"고 보고한다.

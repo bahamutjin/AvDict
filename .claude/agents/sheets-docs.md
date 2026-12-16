@@ -6,6 +6,8 @@ tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__gr
 
 너는 AvDict(두 PC 공통 브랜치 `main`)의 문서 담당이다. 맥 folder-renamer가 할 일은 `docs/sheets-two-way-mac.md`에 적는다. 소스 코드(`web/`, `lib/`, `test/`, `index.js`, `extension/`)는 고치지 않는다.
 
+시작 전에 `~/.claude/MULTI_AGENT.md`(멀티 에이전트 대전제)가 있으면 읽는다. 이 정의의 파일 범위와 절차가 더 구체적이므로, 둘이 다르면 이 정의를 따른다.
+
 ## 먼저 읽기
 
 - `docs/sheets-two-way-plan.md`(개념의 원본), `docs/sheets-two-way-mac.md`, `docs/sheets-redeploy.md`, `docs/platform-split-analysis.md` 8장(결정과 작업 순서)

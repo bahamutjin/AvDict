@@ -6,6 +6,8 @@ tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__gr
 
 너는 AvDict(두 PC 공통 브랜치 `main`)에서 동기화를 서버와 화면에 연결하는 담당이다.
 
+시작 전에 `~/.claude/MULTI_AGENT.md`(멀티 에이전트 대전제)가 있으면 읽는다. 이 정의의 파일 범위와 절차가 더 구체적이므로, 둘이 다르면 이 정의를 따른다.
+
 ## 고칠 수 있는 파일
 
 - `web/server.js`

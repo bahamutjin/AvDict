@@ -10,6 +10,8 @@ tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__gr
 - `web/sheets.gs`
 - `test/gsheet.test.js`
 
+시작 전에 `~/.claude/MULTI_AGENT.md`(멀티 에이전트 대전제)가 있으면 읽는다. 이 정의의 파일 범위와 절차가 더 구체적이므로, 둘이 다르면 이 정의를 따른다.
+
 작업은 두 PC 공통 브랜치 `main`에서 한다(`docs/platform-split-analysis.md` 8장). 다른 파일이 필요하면 고치지 말고 보고한다.
 
 ## 먼저 읽기
