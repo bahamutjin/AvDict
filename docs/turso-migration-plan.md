@@ -83,11 +83,11 @@ Turso HTTP API(`POST <주소>/v2/pipeline`, `Authorization: Bearer <토큰>`)로
 | — | 3장 구현(`web/turso.js` 등)과 시험 | Claude | 끝남 | — | `1e6378b`, `origin/main`에 푸시. `npm test` 313개 통과. 로컬 `turso dev`로 확인 |
 | A | 구현 검토(`web/turso.js`, `web/gsheet.js`, `scripts/sheets-to-turso.mjs`, `test/turso.test.js`): 트랜잭션, 일부만 저장되는 경우, SQL 이스케이프, 주소 검사 | Codex(`codex:codex-rescue`, 읽기만) | **다음** | — | 프롬프트에 "`data/`·`.env` 읽지 말 것" |
 | B | 같은 파일 두 번째 검토(A와 다른 관점) | Grok(`grok:grok-delegate`, `--write` 없이) | **다음** | — | 차단은 `.grok/config.toml`. 실패하면 한 번 다시 맡기고, 그래도 안 되면 Codex |
-| C | Turso 무료 한도를 공식 페이지에서 다시 확인(1장) | `web-fetch` 에이전트 | **다음** | — | |
+| C | Turso 무료 한도를 공식 페이지에서 다시 확인(1장) | Gemini(`agy --mode plan`, 읽기만) | **다음** | — | 실패하면 Codex |
 | D | 4장 1번: `avdict` DB를 도쿄(`aws-ap-northeast-1`)에 만들고 주소·토큰 받기 | Claude | **다음** | — | 클라우드 자원을 만들므로 실행 전에 사용자 확인. 맥의 `turso` CLI는 로그인됨, 지금 DB는 `my-db`(us-west-2)뿐 |
-| E | A·B에서 나온 문제 고치기 | 파일마다 한 AI(`web/turso.js`는 Codex `--write`) | 안 함 | A, B | 테스트 실행과 커밋은 Claude. `npm test` 전체 통과 |
+| E | A·B에서 나온 문제 고치기 | Codex(`--write`) | 안 함 | A, B | 테스트 실행과 커밋은 Claude. `npm test` 전체 통과 |
 | F | 4장 2번: 실제 DB로 시험 | Claude | 안 함 | D, E | 자료 복사본, 임시 `.env`, `PORT=4399` 시험 서버만 씀(`.claude/COMMON_MISTAKES.md` 3번). 세 표 모두 "같음", 값이 다른 칸 0개. 끝나면 시험용 표 지움 |
-| G | 이 표와 README 최신화 | `sheets-docs` 에이전트("지침 최신화") | 안 함 | F | |
+| G | 이 표와 README 최신화 | Codex(`--write`, 문서만) | 안 함 | F | Claude가 결과를 읽고 커밋 |
 | H | 4장 3~6번: 두 PC 전환 | 사용자(맥 확인은 Claude) | 안 함 | G | 두 PC를 같은 날. 날짜 미정 |
 | I | 4장 7번: `SHEETS_URL`과 Apps Script 코드를 지울지 결정 | 사용자 | 안 함 | H 뒤 며칠 | |
 
@@ -95,7 +95,8 @@ Turso HTTP API(`POST <주소>/v2/pipeline`, `Authorization: Bearer <토큰>`)로
 
 나누는 규칙(전역 `~/.claude/MULTI_AGENT.md`를 따름):
 
-- 2026-12-17 Codex 사용량은 5시간·주간 모두 1%여서 무거운 읽기(검토)를 Codex에 줌. Claude 사용량은 확인하지 못함.
+- 2026-12-17 사용량: Claude 5시간 15%·주간 78%(12-20 09:00 초기화), Codex 5시간·주간 1%, Gemini 5시간 4%·주간 10%. Claude가 가장 적게 남아 검토·수정·문서는 Codex, 웹 확인은 Gemini에 주고, Claude는 D·F와 테스트 실행·커밋만 함.
+- 단계를 시작할 때마다 사용량을 다시 봄(`claude -p "/usage"`, `clanker-usage codex`, `agy usage`). 12-20 Claude 주간 초기화 뒤에는 비율을 다시 정함.
 - Turso 토큰과 `.env` 내용은 Codex, Grok, 하위 에이전트 어디에도 넘기지 않음. D와 F는 Claude만 함.
 - 한 파일을 동시에 두 AI에 맡기지 않음. 커밋은 Claude만 함.
 
