@@ -216,3 +216,21 @@ export async function tursoImport(target, token, name, [header, ...rows], option
         return { statements, verify, value: rows.length };
     });
 }
+
+// 한 페이지를 한 번에 보내고 문장별 결과를 돌려준다.
+export async function tursoRun(target, token, statements, options = {}) {
+    const steps = [{ stmt: stmt(['BEGIN IMMEDIATE']) }];
+    for (const statement of [...statements, ['COMMIT']]) {
+        steps.push({ stmt: stmt(statement), condition: and([active, ok(steps.length - 1)]) });
+    }
+    const commit = steps.length - 1;
+    steps.push({ stmt: stmt(['ROLLBACK']), condition: and([active, not(ok(commit))]) });
+    const [result] = await pipeline(target, token, [{ type: 'batch', batch: { steps } }], options);
+    for (let i = 0; i <= commit; i++) {
+        const error = result?.step_errors?.[i];
+        if (error || !result?.step_results?.[i]) {
+            throw new Error(`Turso ${i + 1}번째 문장 실패: ${error?.message ?? '실행되지 않았습니다.'}`);
+        }
+    }
+    return result.step_results.slice(1, commit);
+}

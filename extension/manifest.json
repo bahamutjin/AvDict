@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AvDict",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "이 컴퓨터의 AvDict가 부탁한 페이지를 새 탭에서 읽어 돌려줍니다.",
   "minimum_chrome_version": "120",
   "permissions": ["scripting", "alarms"],
@@ -9,6 +9,7 @@
     "http://127.0.0.1:4310/*",
     "https://*.javlibrary.com/*",
     "https://*.javdb.com/*",
+    "https://*.kone.gg/*",
     "https://*.avdbs.com/*",
     "https://*.avwikidb.com/*",
     "https://*.erodougazo.com/*",

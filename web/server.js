@@ -27,6 +27,7 @@ import { isKorean, titleBody } from './titles.js';
 import { isCensored, parseWords, toTranslate, translateInOrder } from './uncensor.js';
 import { watchVersion } from './version.js';
 import { updateWorks, worksIn } from './works.js';
+import { createFeed } from './feed.js';
 import { createBridge } from './bridge.js';
 import { actressCsv, chooseFolder, otherDrives, prepareChooser, showFolder } from './platform.js';
 import { WAIT_LIMIT } from '../lib/chrome.js';
@@ -484,6 +485,7 @@ async function chooseSize({ ja, site }) {
 
 // 평소 쓰는 Chrome의 확장 프로그램으로 페이지를 읽는다.
 const fetchPage = (url, readySelector) => bridge.read(url, readySelector);
+const feed = createFeed({ envFile: ENV_FILE, fetchPage });
 
 // 저장 중인 품번의 스크린샷 진행 상황. 페이지를 찾는 동안은 total이 0이다.
 let progress = { done: 0, total: 0 };
@@ -609,6 +611,7 @@ const API = {
     '/api/sheets': () => sheetsReport(sheets.report(), actorSheet.report()),
     '/api/sheets-sync': async () => sheetsReport(...await Promise.all([sheets.sync(true), actorSheet.sync(true)])),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
+    '/api/feed-page': ({ url, page }) => feed.collectPage({ url, page }),
     '/api/login': (body) => waitForLogin(body.site, bridge.login),
 };
 
