@@ -236,7 +236,7 @@ li{overflow-wrap:anywhere}
 <dialog id="sheets" aria-labelledby="sheetsTitle">
   <h2 id="sheetsTitle">구글 시트 동기화</h2>
   <p id="sheetsMessage" role="status"></p>
-  <p>작업 이력, 작품 목록 CSV가 바뀌면 약 1분 뒤 바뀐 줄만 구글 시트에 옮깁니다. 첫 열(일시, 품번)이 같은 줄을 한 묶음으로 보고, CSV에서 바뀐 묶음의 줄만 고치거나 추가합니다. 시트에만 있는 줄과 열은 그대로 두며, 바뀐 묶음 안에서 시트에서 고친 값은 CSV 값으로 바뀝니다. 배우 정보는 양방향입니다. 시트와 CSV를 마지막으로 맞춘 내용과 비교해, 다른 PC나 시트에서 고친 칸과 새 배우, 새 열은 CSV로 받고 이 PC에서 고친 칸은 시트에 씁니다. 같은 칸을 양쪽에서 고쳤으면 CSV 값을 쓰며, 어느 쪽에서도 줄을 지우지 않습니다. 서버를 켤 때, 폴더를 고를 때(15초까지 기다림), CSV가 바뀐 뒤 1분, <b>지금 동기화</b>를 누를 때 맞춥니다. 스크립트가 바뀌었다고 나오면 아래 2~4번을 다시 하고 <b>배포 관리</b>에서 새 버전으로 배포합니다.</p>
+  <p>작업 이력, 작품 목록 CSV가 바뀌면 약 1분 뒤 바뀐 줄만 구글 시트에 옮깁니다. 첫 열(일시, 품번)이 같은 줄을 한 묶음으로 보고, CSV에서 바뀐 묶음의 줄만 고치거나 추가합니다. 시트에만 있는 줄과 열은 그대로 두며, 바뀐 묶음 안에서 시트에서 고친 값은 CSV 값으로 바뀝니다. 배우 정보는 양방향입니다. 시트와 CSV를 마지막으로 맞춘 내용과 비교해, 다른 PC나 시트에서 고친 칸과 새 배우, 새 열은 CSV로 받고 이 PC에서 고친 칸은 시트에 씁니다. 같은 칸을 양쪽에서 고쳤으면 CSV 값을 쓰며, 어느 쪽에서도 줄을 지우지 않습니다. 서버를 켤 때, 폴더를 고를 때(15초까지 기다림), CSV가 바뀐 뒤 1분, <b>지금 동기화</b>를 누를 때 맞춥니다. 스크립트가 바뀌었다고 나오면 아래 2~4번을 다시 하고 <b>배포 관리</b>에서 새 버전으로 배포합니다. <code>.env</code>에 <code>TURSO_URL</code>, <code>TURSO_TOKEN</code>이 있으면 구글 시트 대신 Turso와 같은 방식으로 맞춥니다(시트 하나가 표 하나).</p>
   <div id="sheetsConflicts" hidden>
     <p id="sheetsConflictsNote"></p>
     <div><table><thead><tr><th>일본어명</th><th>열</th><th>CSV 값</th><th>시트 값</th></tr></thead><tbody id="sheetsConflictRows"></tbody></table></div>

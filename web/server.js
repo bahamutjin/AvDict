@@ -181,8 +181,9 @@ async function pullActresses(limit = PULL_LIMIT) {
     const late = new Promise((resolve) => { timer = setTimeout(resolve, limit); });
     const result = await Promise.race([pulling, late]);
     clearTimeout(timer);
-    if (!result) return ` 구글 시트의 배우 정보를 ${limit / 1000}초 안에 받지 못해 이 PC의 배우 자료로 읽었습니다. 받기는 뒤에서 계속합니다.`;
-    return result.error ? ` 구글 시트의 배우 정보를 받지 못해 이 PC의 배우 자료로 읽었습니다(${result.error}).` : '';
+    const { remote } = actorSheet.report();
+    if (!result) return ` ${remote}의 배우 정보를 ${limit / 1000}초 안에 받지 못해 이 PC의 배우 자료로 읽었습니다. 받기는 뒤에서 계속합니다.`;
+    return result.error ? ` ${remote}의 배우 정보를 받지 못해 이 PC의 배우 자료로 읽었습니다(${result.error}).` : '';
 }
 
 // 폴더를 읽는다. 세 탭(조회, 정리한 폴더 점검, 배우별 모아보기)이 함께 쓰며, 읽기 전에 구글 시트의 배우 정보를 받는다.
@@ -619,6 +620,7 @@ function sheetsReport(oneWay, actors) {
         time: oneWay.time && actors.time ? [oneWay.time, actors.time].sort()[0] : '',
         error: [...new Set([oneWay.error, actors.error].filter(Boolean))].join(' '),
         sheet: oneWay.sheet || actors.sheet,
+        remote: actors.remote,
         conflicts: actors.conflicts,
     };
 }

@@ -4,6 +4,7 @@ import { dirname, join } from 'path';
 import { parseEnv } from 'util';
 import { parseCsv, toCsv } from './history.js';
 import { replaceFile } from './save.js';
+import { tursoRequest, tursoTarget } from './turso.js';
 
 const DELAY = 60 * 1000;         // 바뀐 뒤 보내기까지. 작업 중에 줄마다 보내지 않게 모은다.
 const RETRY = 5 * 60 * 1000;
@@ -117,6 +118,7 @@ export function mergeTable({ local, sheet, base }) {
 // 첫 열 값이 같은 줄을 한 묶음으로 보고, 지난번에 보낸 뒤 바뀐 묶음만 보낸다. 시트는 그 묶음의 줄만
 // 고치거나 추가하며, CSV에 없는 줄과 열(다른 곳에서 시트에 넣은 것)은 그대로 둔다.
 // files: { 시트 이름: CSV 경로 }. 주소는 envFile의 SHEETS_URL이며, 없으면 아무것도 보내지 않는다.
+// envFile에 TURSO_URL이 있으면 구글 시트 대신 Turso에 같은 방식으로 보낸다(web/turso.js, 토큰은 TURSO_TOKEN).
 // twoWay: { 시트 이름: { write } }. 양방향으로 맞출 시트(배우 정보)만 준다. 묶음 대신 시트를 받아 CSV, 기준 사본과
 // 비교해 합치고(mergeTable), CSV에 받을 것이 있으면 write(줄 객체 목록)로 쓰며, 바뀐 칸과 새 줄만 보낸다.
 // 기준 사본은 envFile 옆 .sheets-base/시트 이름.csv이며 동기화에 성공했을 때만 바꾼다.
@@ -133,8 +135,12 @@ export function createSheetSync(envFile, files, twoWay = {}) {
     let timer;
     let running = Promise.resolve();   // 한 번에 하나씩 보낸다.
 
+    const env = () => (existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf-8')) : {});
+
     function url() {
-        const value = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf-8')).SHEETS_URL?.trim() : '';
+        const turso = tursoTarget(env().TURSO_URL);
+        if (turso) return turso;
+        const value = env().SHEETS_URL?.trim();
         // 자료가 다른 곳으로 나가지 않게 Apps Script 주소만 받는다.
         if (value && !/^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(value)) {
             throw new Error('.env의 SHEETS_URL이 Apps Script 웹 앱 주소(https://script.google.com/macros/s/…/exec)가 아닙니다.');
@@ -142,7 +148,14 @@ export function createSheetSync(envFile, files, twoWay = {}) {
         return value;
     }
 
-    async function request(target, body) {
+    // name: 읽을 시트(body가 없을 때).
+    async function request(target, body, name) {
+        if (!target.startsWith('https://script.google.com/')) {
+            const result = await tursoRequest(target, env().TURSO_TOKEN?.trim(), { name, body }, rowIds);
+            status.sheet = result.url;
+            return result;
+        }
+        if (!body) target = `${target}?name=${encodeURIComponent(name)}`;
         const res = await fetch(target, body ? { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(90000) }
             : { signal: AbortSignal.timeout(90000) });
         const result = await res.json().catch(() => {
@@ -159,7 +172,7 @@ export function createSheetSync(envFile, files, twoWay = {}) {
     // again: 바뀌지 않은 묶음도 모두 보낸다.
     async function push(again) {
         const target = url();
-        if (!target) throw new Error('.env에 SHEETS_URL이 없습니다.');
+        if (!target) throw new Error('.env에 SHEETS_URL이나 TURSO_URL이 없습니다.');
         if (state.target !== target) {
             // 다른 스프레드시트의 기준 사본과 비교하지 않도록 지우고 첫 동기화부터 한다.
             state = { target, sheets: {} };
@@ -190,7 +203,7 @@ export function createSheetSync(envFile, files, twoWay = {}) {
     }
 
     async function both(target, name, file, write) {
-        const { rows: sheet } = await request(`${target}?name=${encodeURIComponent(name)}`);
+        const { rows: sheet } = await request(target, undefined, name);
         // 시트를 받는 동안 CSV가 바뀌었을 수 있으므로 지금 읽고, 합친 줄을 쓸 때까지 기다리지 않는다.
         const local = parseCsv(readFileSync(file, 'utf-8').replace(/^\uFEFF/, '')).map((row, _, [header]) => header.map((__, i) => row[i] ?? ''));
         if (!local.length) return;   // 빈 파일로 시트를 지우지 않는다.
@@ -226,11 +239,13 @@ export function createSheetSync(envFile, files, twoWay = {}) {
         timer ??= setTimeout(() => { if (report().ready) sync(); else timer = null; }, delay);
     }
 
+    // remote: 화면에 보여줄 연결 이름.
     function report() {
+        const remote = env().TURSO_URL?.trim() ? 'Turso' : '구글 시트';
         try {
-            return { ...status, ready: Boolean(url()) };
+            return { ...status, remote, ready: Boolean(url()) };
         } catch (err) {
-            return { ...status, ready: false, error: err.message };
+            return { ...status, remote, ready: false, error: err.message };
         }
     }
 

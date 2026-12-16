@@ -9,7 +9,7 @@ web/check.js         정리한 폴더 점검 탭
 web/gather.js        배우별 모아보기 탭
 web/undo.js          이름 변경 되돌리기 창(두 탭 공통)
 web/subtitles.js      자막 검사 화면(두 탭 공통), web/subtitlecat.js가 사이트를 읽음
-web/sheets.js        구글 시트 동기화 창(두 탭 공통). web/gsheet.js가 작업 이력·작품 목록은 바뀐 묶음만 보내고, 배우 정보는 시트·CSV·기준 사본을 비교해 양방향으로 맞춤(mergeTable). web/sheets.gs가 시트에서 읽고 씀
+web/sheets.js        구글 시트 동기화 창(두 탭 공통). web/gsheet.js가 작업 이력·작품 목록은 바뀐 묶음만 보내고, 배우 정보는 시트·CSV·기준 사본을 비교해 양방향으로 맞춤(mergeTable). web/sheets.gs가 시트에서 읽고 씀. .env에 TURSO_URL이 있으면 web/turso.js가 sheets.gs 대신 Turso(시트 하나 = 표 하나)에서 같은 규칙으로 읽고 씀
 web/naming.js        폴더명 규칙(서버와 페이지가 함께 사용)
 start-web.cmd, start-web.command(맥), web/start.js   더블클릭 실행(서버를 켜고 Chrome으로 화면을 염)
 web/version.js       켜진 뒤 코드가 바뀌었는지 확인

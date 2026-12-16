@@ -15,8 +15,12 @@ export function createSheets({ api }) {
         }));
     }
 
-    function show({ ready, rows, time, error, sheet, conflicts }) {
+    // remote: 연결한 곳('구글 시트' 또는 'Turso'). .env에 TURSO_URL이 있으면 Turso다.
+    function show({ ready, rows, time, error, sheet, remote, conflicts }) {
         showConflicts(conflicts);
+        $('sheetsTitle').textContent = `${remote} 동기화`;
+        $('sheetsLink').textContent = `${remote} 열기`;
+        $('sheetsSetup').hidden = remote === 'Turso';
         $('sheetsSetup').open = !ready;
         $('sheetsRun').disabled = !ready;
         const counts = Object.entries(rows).map(([name, count]) => `${name} ${count}줄`).join(', ');
@@ -43,7 +47,7 @@ export function createSheets({ api }) {
         $('sheets').showModal();
         run('sheets', '상태를 확인하는 중입니다.');
     };
-    $('sheetsRun').onclick = () => run('sheets-sync', '구글 시트와 맞추는 중입니다.');
+    $('sheetsRun').onclick = () => run('sheets-sync', '맞추는 중입니다.');
     $('sheetsCopy').onclick = async () => {
         await navigator.clipboard.writeText(await (await fetch('/sheets.gs')).text());
         $('sheetsCopy').textContent = '복사했습니다';
