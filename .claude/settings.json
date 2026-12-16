@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm test)",
+      "mcp__claude_ai_Google_Sheets__get_spreadsheet",
+      "mcp__claude_ai_Google_Drive__search_files",
+      "mcp__claude-in-chrome__read_network_requests",
+      "mcp__playwright__browser_wait_for"
+    ]
+  }
+}
