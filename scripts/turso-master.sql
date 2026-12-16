@@ -91,6 +91,10 @@ BEGIN
         updated = coalesce(nullif(excluded.updated, ''), updated),
         main = coalesce(nullif(excluded.main, ''), main),
         생년월일 = coalesce(nullif(excluded.생년월일, ''), 생년월일);
+    -- 빈 값은 위에서 무시하므로, 대표를 바꾸거나 묶음을 풀어 main을 비운 것은 따로 반영한다.
+    UPDATE "배우정보" SET main = ''
+    WHERE ja = NEW.ja AND main <> '' AND coalesce(OLD.main, '') <> '' AND coalesce(NEW.main, '') = ''
+        AND NOT EXISTS (SELECT 1 FROM "배우 정보" WHERE ja = NEW.ja AND coalesce(main, '') <> '');
 END;
 
 -- ;;

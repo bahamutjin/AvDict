@@ -111,3 +111,19 @@ test('열 추가와 재설치 뒤에도 이력이 중복되지 않는다', () =>
     expect(history('작품정보')).toEqual([['배우', '나', '다']]);
     expect(rows('SELECT 배우 FROM 작품정보')[0].배우).toBe('다');
 });
+
+test('대표를 서로 바꾸거나 묶음을 풀면 대표 이름도 비운다', () => {
+    const mains = () => Object.fromEntries(rows('SELECT ja, main FROM 배우정보').map(({ ja, main }) => [ja, main]));
+    db.exec(`UPDATE "배우 정보" SET main='a' WHERE ja='b'`);
+    db.exec(`UPDATE "배우 정보" SET main='b', used='true' WHERE _r=2; UPDATE "배우 정보" SET main='b' WHERE _r=1;
+        UPDATE "배우 정보" SET main='' WHERE ja='b'`);
+    expect(mains()).toEqual({ a: 'b', b: '' });
+    // 같은 이름의 줄 하나만 비었으면 아직 묶인 것으로 본다.
+    db.exec(`UPDATE "배우 정보" SET main=NULL WHERE _r=1`);
+    expect(mains().a).toBe('b');
+    db.exec(`UPDATE "배우 정보" SET main='' WHERE _r=2`);
+    expect(mains()).toEqual({ a: '', b: '' });
+    // 다른 칸을 고칠 때는 비어 있는 대표로 마스터를 지우지 않는다.
+    db.exec(`UPDATE 배우정보 SET main='c' WHERE ja='a'; UPDATE "배우 정보" SET ko='라' WHERE _r=2`);
+    expect(mains().a).toBe('c');
+});
