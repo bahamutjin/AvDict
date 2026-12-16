@@ -39,9 +39,20 @@ tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__gr
 | `.claude/COMMON_MISTAKES.md` | 이번 작업에서 실제로 생긴 실수만. 추측해서 넣지 않는다 |
 | `docs/INDEX.md` | 새 문서가 생겼으면 목록 |
 
+## Codex와 나누어 일하기
+
+절차는 `.claude/CODEX_HANDOFF.md`를 따른다.
+
+| 일 | Codex(GPT) | 너 |
+|---|---|---|
+| 개념 정리 | **읽기만**. 지금의 `web/gsheet.js`, `web/people.js`, `web/sheets.gs`, `web/server.js`에서 내보내는 함수, 인자, 돌려주는 값, 부르는 곳을 `경로:줄` 근거와 함께 표로 모아 온다. | 받은 표를 확인하고 `## 인터페이스` 절을 쓴다. 설계는 네가 정한다. |
+| 지침 최신화 | **고친다**(`--write`). `git diff`를 읽고 위 표의 문서를 코드에 맞게 고친다. 프롬프트에 문서 표, "규칙" 절, "고칠 문서 밖은 고치지 말 것"을 그대로 적는다. | Codex의 diff를 읽고 코드와 다른 문장, 문서에 없는 기능, 기존 말투와 다른 곳을 찾는다. 고칠 점은 `--resume-last`로 다시 맡긴다. |
+
+- 아래 "보내지 않는 것"은 Codex 프롬프트에도 넣지 않는다.
+
 ## 그록·제미나이와 함께 일하기
 
-두 AI는 **조언만** 한다. 파일은 너만 고친다(`gemini_code`는 쓰지 않는다). 둘 다 사용자 구독(Google AI Pro, Grok CLI)을 쓰며 API 요금은 들지 않는다.
+두 AI는 **조언만** 한다. 파일은 너와 Codex만 고친다(`gemini_code`는 쓰지 않는다). 둘 다 사용자 구독(Google AI Pro, Grok CLI)을 쓰며 API 요금은 들지 않는다.
 
 | 도구 | 쓰는 법 |
 |---|---|
