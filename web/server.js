@@ -22,6 +22,7 @@ import { checkWritable, replaceFile } from './save.js';
 import { createActresses } from './actresses.js';
 import { findActorNames } from './avdbs.js';
 import { createPeople } from './people.js';
+import { claudeCli, reactionsWithClaude, summarizeReactions } from './claude.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
 import { agyCli, koreanNameWithAgy, reactionsWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
@@ -500,7 +501,10 @@ const feed = createFeed({
         }
         if (actorSheet.report().ready) await actorSheet.sync(true);
     },
-    react: (actor, posts) => (agyCli() ? reactionsWithAgy(actor, posts, agyCli()) : Promise.resolve(null)),
+    react: (actor, posts) => summarizeReactions(actor, posts, {
+        agy: agyCli() && ((...args) => reactionsWithAgy(...args, agyCli())),
+        claude: claudeCli() && ((...args) => reactionsWithClaude(...args, claudeCli())),
+    }),
 });
 
 // 구글 시트 한 장을 읽기만 한다(SHEETS_URL의 Apps Script doGet).

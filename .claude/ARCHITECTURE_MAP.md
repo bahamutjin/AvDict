@@ -29,6 +29,7 @@ web/actresses.js     배우 찾기와 저장
 web/people.js        배우 자료, 쓰리사이즈 기록, 번역 저장(actress_sizes.csv 등)
 web/sizes.js         쓰리사이즈 사이트 목록, 해석, 값 고르기
 web/agy.js, web/gemini.js, web/grok.js   제목 번역
+web/claude.js        배우별 X 게시물 요약에서 agy가 실패하면 이어받음(Claude Code)
 web/scan.js, rename.js, screenshots.js, history.js   폴더 읽기, 이름 변경, 이미지, 이력
 web/library.js       폴더 이름에서 배우를 읽어 위치 목록(data/library.json) 관리
 web/move.js          폴더 이동(드라이브가 다르면 복사, 비교, 원본 삭제)
