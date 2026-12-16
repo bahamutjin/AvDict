@@ -1,0 +1,4 @@
+# Grok이 이 저장소에서 읽거나 실행하지 못하게 막는 규칙(grok 플러그인으로 실행할 때도 적용).
+# Grok에서 이 폴더를 신뢰(trust)로 등록해야 적용된다. Claude Code에는 영향이 없다.
+[permission]
+deny = ["Read(./data/**)", "Read(./.env)", "Read(**/.env)", "Bash"]

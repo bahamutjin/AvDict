@@ -59,10 +59,10 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 | 도구 | 쓰는 법 |
 |---|---|
 | Gemini | 프로젝트 폴더에서 `agy -p "<프롬프트>" --mode plan --print-timeout 170s --settings '{"permissions":{"deny":["read_file(data/)","read_file(.env)","command(*)"]}}'`(읽기 전용, `data/`·`.env`·셸 차단). agy의 차단 규칙은 `**`가 안 먹으므로 폴더는 `data/`처럼 쓴다. 파일을 스스로 읽으므로 읽을 경로를 프롬프트에 적는다. 프롬프트 첫 줄에 "계획을 세우거나 파일을 만들지 말고 바로 답해줘"를 넣는다. `gemini` CLI는 개인 계정 지원이 끝나 쓰지 않는다. |
-| Grok | `grok -p "<프롬프트>" --permission-mode plan --cwd <프로젝트 폴더> --deny 'Read(data/**)' --deny 'Read(.env)' --deny 'Read(**/.env)' --deny 'Bash'`(읽기 전용, `data/`·`.env`·셸 차단). 긴 프롬프트는 `--prompt-file <파일>`로 넘긴다. 파일을 스스로 읽으므로 읽을 경로를 프롬프트에 적는다. 첫 줄에 "계획이나 파일 없이 바로 답해줘"를 넣는다. |
+| Grok | grok 플러그인으로 맡긴다: `P="$(ls -d ~/.claude/plugins/cache/grok-build/grok/*/scripts/grok-companion.mjs | sort -V | tail -1)"; node "$P" task --model grok-4.7 "<프롬프트>"`(`--write`를 빼면 읽기 전용). `data/`·`.env`·셸 차단은 저장소의 `.grok/config.toml`이 맡고, Grok에서 이 폴더를 신뢰로 등록해야 적용된다. 시작 전에 `grok inspect`에 `Project trusted: yes`와 Permissions의 `.grok/config.toml`이 보이는지 확인하고, 없으면 Grok을 쓰지 말고 보고한다. 파일을 스스로 읽으므로 읽을 경로를 프롬프트에 적는다. 첫 줄에 "계획이나 파일 없이 바로 답해줘"를 넣는다. |
 
 - 보내도 되는 것: 소스, 테스트, 문서, `git diff`. **보내지 않는 것**: `data/`의 내용, `.env`, `SHEETS_URL`, API 키, 배우 CSV의 실제 줄, 사용자 폴더 경로.
-- 두 CLI는 저장소 파일을 스스로 읽는다. 위 명령의 차단 옵션을 빼지 않고, 프롬프트에도 "`data/`, `.env`, `actress_sizes.csv`는 읽지 말 것"을 넣는다. Bash `timeout`은 300000으로 한다.
+- 두 CLI는 저장소 파일을 스스로 읽는다. 위 차단(agy의 `--settings`, Grok의 `.grok/config.toml`)을 빼지 않고, 프롬프트에도 "`data/`, `.env`, `actress_sizes.csv`는 읽지 말 것"을 넣는다. Bash `timeout`은 300000으로 한다.
 - 답은 그대로 믿지 않는다. 코드나 테스트로 확인한 것만 반영한다.
 - 도구가 실패하거나 응답이 없으면 한 번만 다시 시도하고, 그래도 안 되면 없이 진행한 뒤 보고에 적는다.
 - 보고에 "그록·제미나이 의견" 항목을 두고, 받은 지적마다 반영했는지와 이유를 한 줄씩 적는다.
