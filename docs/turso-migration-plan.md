@@ -77,14 +77,27 @@ Turso HTTP API(`POST <주소>/v2/pipeline`, `Authorization: Bearer <토큰>`)로
 
 > 새 세션은 여기부터 읽고 이어갑니다. 단계가 끝나면 이 표를 고칩니다.
 
-| 단계 | 상태 | 비고 |
-|---|---|---|
-| 계획 문서 | 끝남 | `f6e7f1f` |
-| 3장 구현(`web/turso.js` 등)과 시험 | 끝남 | `1e6378b`, `origin/main`에 푸시. `npm test` 313개 통과. 로컬 `turso dev`로 확인 |
-| 4장 1번: AvDict 전용 DB 만들기 | **다음** | 맥의 `turso` CLI는 로그인돼 있음. 지금 DB는 `my-db`(us-west-2) 하나뿐. `avdict`를 도쿄(`aws-ap-northeast-1`)에 만드는 것을 제안해 둠 |
-| 4장 2번: 실제 DB로 시험 | 안 함 | 자료 복사본과 임시 `.env`로만. 실제 `data/`·`.env`를 쓰지 않음(`.claude/COMMON_MISTAKES.md` 3번) |
-| 4장 3~6번: 두 PC 전환 | 안 함 | 두 PC를 같은 날. 날짜 미정 |
-| Codex 검토 | 안 함 | 선택. 하려면 전역 `~/.claude/MULTI_AGENT.md`를 따름 |
+| # | 단계 | 담당 | 상태 | 먼저 끝나야 함 | 비고 |
+|---|---|---|---|---|---|
+| — | 계획 문서 | Claude | 끝남 | — | `f6e7f1f` |
+| — | 3장 구현(`web/turso.js` 등)과 시험 | Claude | 끝남 | — | `1e6378b`, `origin/main`에 푸시. `npm test` 313개 통과. 로컬 `turso dev`로 확인 |
+| A | 구현 검토(`web/turso.js`, `web/gsheet.js`, `scripts/sheets-to-turso.mjs`, `test/turso.test.js`): 트랜잭션, 일부만 저장되는 경우, SQL 이스케이프, 주소 검사 | Codex(`codex:codex-rescue`, 읽기만) | **다음** | — | 프롬프트에 "`data/`·`.env` 읽지 말 것" |
+| B | 같은 파일 두 번째 검토(A와 다른 관점) | Grok(`grok:grok-delegate`, `--write` 없이) | **다음** | — | 차단은 `.grok/config.toml`. 실패하면 한 번 다시 맡기고, 그래도 안 되면 Codex |
+| C | Turso 무료 한도를 공식 페이지에서 다시 확인(1장) | `web-fetch` 에이전트 | **다음** | — | |
+| D | 4장 1번: `avdict` DB를 도쿄(`aws-ap-northeast-1`)에 만들고 주소·토큰 받기 | Claude | **다음** | — | 클라우드 자원을 만들므로 실행 전에 사용자 확인. 맥의 `turso` CLI는 로그인됨, 지금 DB는 `my-db`(us-west-2)뿐 |
+| E | A·B에서 나온 문제 고치기 | 파일마다 한 AI(`web/turso.js`는 Codex `--write`) | 안 함 | A, B | 테스트 실행과 커밋은 Claude. `npm test` 전체 통과 |
+| F | 4장 2번: 실제 DB로 시험 | Claude | 안 함 | D, E | 자료 복사본, 임시 `.env`, `PORT=4399` 시험 서버만 씀(`.claude/COMMON_MISTAKES.md` 3번). 세 표 모두 "같음", 값이 다른 칸 0개. 끝나면 시험용 표 지움 |
+| G | 이 표와 README 최신화 | `sheets-docs` 에이전트("지침 최신화") | 안 함 | F | |
+| H | 4장 3~6번: 두 PC 전환 | 사용자(맥 확인은 Claude) | 안 함 | G | 두 PC를 같은 날. 날짜 미정 |
+| I | 4장 7번: `SHEETS_URL`과 Apps Script 코드를 지울지 결정 | 사용자 | 안 함 | H 뒤 며칠 | |
+
+순서: A·B·C·D를 동시에 → E → F → G(커밋·푸시) → H.
+
+나누는 규칙(전역 `~/.claude/MULTI_AGENT.md`를 따름):
+
+- 2026-12-17 Codex 사용량은 5시간·주간 모두 1%여서 무거운 읽기(검토)를 Codex에 줌. Claude 사용량은 확인하지 못함.
+- Turso 토큰과 `.env` 내용은 Codex, Grok, 하위 에이전트 어디에도 넘기지 않음. D와 F는 Claude만 함.
+- 한 파일을 동시에 두 AI에 맡기지 않음. 커밋은 Claude만 함.
 
 - 맥 실제 `.env`에는 아직 `TURSO_URL`이 없어 동기화는 구글 시트로 합니다.
 - 윈도우 PC는 `git pull`만 하면 코드를 받습니다. `.env`를 바꾸기 전까지 동작은 같습니다.
