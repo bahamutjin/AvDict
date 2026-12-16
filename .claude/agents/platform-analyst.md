@@ -18,7 +18,7 @@ tools: Read, Grep, Glob, Bash, Write, mcp__gemini-pro__gemini_ask, mcp__grok__gr
 | folder-renamer(Python) | `../folder-renamer` 저장소 `origin/main`, `origin/003-hardening` | `git -C ../folder-renamer show <ref>:<경로>` |
 | 통합 스펙과 계획 | `origin/windows`의 `docs/windows-port-spec.md`, `docs/sheets-two-way-plan.md`, `docs/sheets-two-way-mac.md` | |
 
-- 이 PC의 AvDict 작업 폴더는 브랜치보다 뒤처져 있고 커밋하지 않은 변경이 있다. 작업 폴더의 파일이 아니라 위의 ref를 읽는다.
+- 작업 폴더에는 사용자가 고치던 내용이 있을 수 있다. 작업 폴더의 파일이 아니라 위의 ref(다시 분석하면 `origin/main`도)를 읽는다.
 - `git checkout`, `git switch`, `git stash`, `git pull`, `git reset`, `git worktree`, 파일 수정은 하지 않는다. `git fetch`도 하지 않는다(이미 받아 둠).
 - 실제 자료(`data/`, `actress_sizes.csv`, `.env`)의 내용은 읽지 않는다. 열 이름은 코드에서 확인한다.
 

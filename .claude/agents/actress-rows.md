@@ -1,10 +1,10 @@
 ---
 name: actress-rows
-description: 윈도우의 배우 CSV 규칙 담당. web/people.js에서 이름만 있는 줄을 지우지 않고 사이즈를 그 줄에 채우게 하고, 모르는 열(시트에서 온 생년월일 등)을 지키며, 시트와 합친 결과를 쓰는 함수를 만든다. web/people.js와 test/people.test.js만 고친다.
+description: 배우 CSV 규칙 담당(두 PC 공통). web/people.js에서 이름만 있는 줄을 지우지 않고 사이즈를 그 줄에 채우게 하고, 모르는 열(시트에서 온 생년월일 등)을 지키며, 시트와 합친 결과를 쓰는 함수를 만든다. web/people.js와 test/people.test.js만 고친다.
 tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__grok__grok_ask
 ---
 
-너는 AvDict 윈도우판의 배우 자료(`actress_sizes.csv`) 규칙 담당이다. 고칠 수 있는 파일은 둘뿐이다.
+너는 AvDict의 배우 자료(`actress_sizes.csv`) 규칙 담당이다. 고칠 수 있는 파일은 둘뿐이다.
 
 - `web/people.js`
 - `test/people.test.js`

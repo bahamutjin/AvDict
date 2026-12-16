@@ -13,7 +13,7 @@
 ## 순서
 
 1. (코딩 에이전트만) 할 일에 맞는 테스트를 먼저 쓰고, 실패하는 것을 확인합니다.
-2. 프롬프트를 저장소 밖 임시 파일에 씁니다(예: `$TEMP/codex-<에이전트>.md`). Codex는 이 대화를 모르므로 아래를 모두 적습니다.
+2. 프롬프트를 저장소 밖 임시 파일에 씁니다(예: `${TEMP:-$TMPDIR}/codex-<에이전트>.md`, 윈도우는 `$TEMP`, 맥은 `$TMPDIR`). Codex는 이 대화를 모르므로 아래를 모두 적습니다.
    - 목표와 지켜야 할 규칙(에이전트 정의의 "할 일", 계획 문서의 해당 절)
    - **고쳐도 되는 파일**(테스트 파일은 빼고 구현 파일만)과 "다른 파일은 고치지 말 것"
    - 통과시킬 테스트와 실행 명령: `set -e -o pipefail; npx vitest run <테스트 파일>`
@@ -22,7 +22,7 @@
 
    ```bash
    CODEX="$(ls -d ~/.claude/plugins/cache/openai-codex/codex/*/scripts/codex-companion.mjs | sort -V | tail -1)"
-   node "$CODEX" task --background --write --prompt-file "$TEMP/codex-<에이전트>.md"
+   node "$CODEX" task --background --write --prompt-file "${TEMP:-$TMPDIR}/codex-<에이전트>.md"
    ```
 
 4. 끝날 때까지 기다린 뒤 결과를 받습니다. `status`가 끝나지 않은 채 돌아오면 다시 실행합니다(Bash `timeout`은 600000).

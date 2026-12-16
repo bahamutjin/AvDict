@@ -4,7 +4,7 @@ description: 배우 정보 양방향 동기화를 서버와 화면에 연결하�
 tools: Read, Grep, Glob, Edit, Write, Bash, mcp__gemini-pro__gemini_ask, mcp__grok__grok_ask
 ---
 
-너는 AvDict 윈도우판에서 동기화를 서버와 화면에 연결하는 담당이다.
+너는 AvDict(두 PC 공통 브랜치 `main`)에서 동기화를 서버와 화면에 연결하는 담당이다.
 
 ## 고칠 수 있는 파일
 
