@@ -10,8 +10,8 @@ export async function readFeed(run) {
             FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인 WHERE g.상태 = '읽음' ORDER BY g."글 날짜" DESC, g."찾은 날" DESC`],
         ['SELECT "게시글 주소", 종류, 값, 내용 FROM 게시글_태그'],
         ['SELECT 종류, 값, 출처, 기간, 순위, 코멘트, "출처 주소" FROM 순위_기록 ORDER BY 기간 DESC, 순위'],
-        ['SELECT 종류, 값, "전체 글 수", "최근 30일 글 수" FROM 언급_순위'],
-        ['SELECT ja, ko, sizes, 생년월일 FROM 배우정보'],
+        ['SELECT ja, ko, sizes, 생년월일, main FROM 배우정보'],
+        ["SELECT date('now', '+9 hours', '-30 days')"],
         ['SELECT ja, ko, 로마자, 데뷔일, 레이블, 소속사, 생년월일, 출신지, 키, 쓰리사이즈 FROM 배우정보_프로필'],
         ['SELECT ja, 종류, 계정, 주소, 구분 FROM 배우정보_SNS ORDER BY 구분 DESC'],
         [`SELECT ja, 종류, 경로 FROM 배우_이미지 ORDER BY CASE 종류 WHEN '프로필' THEN 0 WHEN '갤러리' THEN 1 WHEN '순위' THEN 2 ELSE 3 END, 순서, 날짜 DESC`],
@@ -20,11 +20,16 @@ export async function readFeed(run) {
         ['SELECT 품번, 종류, 경로 FROM 작품_이미지 ORDER BY 품번, 순서'],
         ["SELECT 품번 FROM 품번_속성 WHERE 속성 = 'LTX'"],
     ]);
-    const [posts, tags, ranks, mentions, master, profiles, sns, photos, titles, casts, shots, ltx] = results.map(values);
+    const [posts, tags, ranks, master, [[monthAgo]], profiles, sns, photos, titles, casts, shots, ltx] = results.map(values);
+
+    // 저장한 뒤에 같은 배우로 묶은 이름도 대표 이름으로 합친다.
+    const mains = new Map(master.filter(row => row[4]).map(row => [row[0], row[4]]));
+    const mainOf = ja => mains.get(ja) ?? ja;
 
     const actors = new Map();
     const works = new Map();
-    const find = (kind, value) => {
+    const find = (kind, name) => {
+        const value = kind === '배우' ? mainOf(name) : name;
         const map = kind === '배우' ? actors : works;
         if (!map.has(value)) map.set(value, kind === '배우'
             ? { ja: value, ko: '', roman: '', sizes: '', birth: '', debut: '', label: '', agency: '', home: '', height: '', images: [], sns: [], codes: [], ranks: [], notes: [], mentions: 0, recent: 0, hot: false }
@@ -33,34 +38,43 @@ export async function readFeed(run) {
     };
 
     const feed = new Map(posts.map(([url, site, category, title, author, date, views, likes, comments, isLtx, summary, image]) => [url, {
-        url, site, category, title, author, date, views: number(views), likes: number(likes), comments: number(comments), ltx: Boolean(isLtx), summary, image, codes: [], actors: [],
+        url, site, category, title, author, date, views: number(views), likes: number(likes), comments: number(comments), ltx: Boolean(isLtx), summary: summary.replaceAll('**', ''), image, codes: [], actors: [],
     }]));
     for (const [url, kind, value, text] of tags) {
         const post = feed.get(url);
         if (!post) continue;
-        post[kind === '배우' ? 'actors' : 'codes'].push(value);
         const item = find(kind, value);
+        const list = kind === '배우' ? post.actors : post.codes;
+        const key = kind === '배우' ? item.ja : item.code;
+        if (!list.includes(key)) {
+            list.push(key);
+            item.mentions++;
+            if (post.date >= monthAgo) item.recent++;
+        }
         if (text) item.notes.push({ text, url });
     }
     for (const [kind, value, source, period, rank, comment, url] of ranks) find(kind, value).ranks.push({ source, period, rank: Number(rank), comment, url });
     // 소개는 최근 글부터
-    for (const { notes } of [...actors.values(), ...works.values()]) notes.sort((a, b) => feed.get(b.url).date.localeCompare(feed.get(a.url).date));
-    for (const [kind, value, all, recent] of mentions) {
-        const item = (kind === '배우' ? actors : works).get(value);
-        if (item) Object.assign(item, { mentions: Number(all), recent: Number(recent), hot: Number(recent) >= HOT });
+    for (const item of [...actors.values(), ...works.values()]) {
+        item.notes.sort((a, b) => feed.get(b.url).date.localeCompare(feed.get(a.url).date));
+        item.hot = item.recent >= HOT;
     }
 
     for (const [ja, ko, roman, debut, label, agency, birth, home, height, sizes] of profiles) {
-        if (actors.has(ja)) Object.assign(actors.get(ja), { ko, roman, debut, label, agency, birth, home, height, sizes });
+        const actor = actors.get(mainOf(ja));
+        for (const [key, value] of Object.entries({ ko, roman, debut, label, agency, birth, home, height, sizes })) if (actor && !actor[key]) actor[key] = value;
     }
     // 마스터 배우정보의 값이 먼저다.
     for (const [ja, ko, sizes, birth] of master) {
         const actor = actors.get(ja);
         if (actor) Object.assign(actor, { ko: ko || actor.ko, sizes: sizes || actor.sizes, birth: birth || actor.birth });
     }
-    for (const [ja, kind, account, url, role] of sns) actors.get(ja)?.sns.push({ kind, account, url, role });
+    for (const [ja, kind, account, url, role] of sns) {
+        const links = actors.get(mainOf(ja))?.sns;
+        if (links && !links.some(link => link.url === url)) links.push({ kind, account, url, role });
+    }
     for (const [ja, kind, path] of photos) {
-        const images = actors.get(ja)?.images;
+        const images = actors.get(mainOf(ja))?.images;
         if (images && !images.some(image => image.path === path)) images.push({ kind, path });
     }
     for (const [code, ko, ja, date] of titles) if (works.has(code)) Object.assign(works.get(code), { ko, ja, date });

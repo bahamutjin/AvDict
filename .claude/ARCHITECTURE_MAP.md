@@ -7,6 +7,9 @@ web/server.js        로컬 서버와 /api/*
 web/index.html       조회 탭과 두 탭의 공통 화면 함수(api, apiWithLogin, job)
 web/check.js         정리한 폴더 점검 탭
 web/gather.js        배우별 모아보기 탭
+web/feed-tab.js      피드 탭 화면
+web/feed.js          사이트 글·순위·이미지 수집과 저장(Turso). web/feed-schema.js 표 정의, web/feed-view.js 탭에 줄 자료, web/feed-sites.js 주소별 수집기
+web/kone.js, ksk.js, memorylane*.js, avkenkyukai.js, eenuki.js, tweets.js   사이트별 파서
 web/undo.js          이름 변경 되돌리기 창(두 탭 공통)
 web/subtitles.js      자막 검사 화면(두 탭 공통), web/subtitlecat.js가 사이트를 읽음
 web/sheets.js        구글 시트 동기화 창(두 탭 공통). web/gsheet.js가 작업 이력·작품 목록은 바뀐 묶음만 보내고, 배우 정보는 시트·CSV·기준 사본을 비교해 양방향으로 맞춤(mergeTable). web/sheets.gs가 시트에서 읽고 씀. .env에 TURSO_URL이 있으면 web/turso.js가 sheets.gs 대신 Turso(시트 하나 = 표 하나)에서 같은 규칙으로 읽고 씀

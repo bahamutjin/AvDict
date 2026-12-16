@@ -56,9 +56,9 @@ describe('parseMemoryLanePost', () => {
             <h2>SSIS-002 | 생일만 있음</h2>
             ${table({ 출연: '마바(Maba, 馬場)', 프로필: '생년월일 : 2000년 1월 1일' })}`));
         expect(works).toEqual([
-            { code: 'JUR-106', title: '두 번째 장', actors: ['山田ゆり'], comment: '줄거리\n추천 이유' },
-            { code: 'SSIS-001', title: '함께 출연', actors: ['仮名', '多良'], comment: '' },
-            { code: 'SSIS-002', title: '생일만 있음', actors: ['馬場'], comment: '' },
+            { code: 'JUR-106', title: '두 번째 장', actors: ['山田ゆり'], image: `${IMG}/jur-106.webp?ssl=1`, comment: '줄거리\n추천 이유' },
+            { code: 'SSIS-001', title: '함께 출연', actors: ['仮名', '多良'], image: '', comment: '' },
+            { code: 'SSIS-002', title: '생일만 있음', actors: ['馬場'], image: '', comment: '' },
         ]);
         expect(actors[0]).toEqual({
             ko: '야마다 유리', roman: 'Yuri Yamada', ja: '山田ゆり', birth: '2001-01-27', height: '150cm', sizes: 'B80(E컵)-W56-H84',

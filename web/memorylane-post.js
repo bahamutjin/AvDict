@@ -57,7 +57,7 @@ export function parseMemoryLanePost(html) {
                 .map(m => ({ ko: m[1].trim(), roman: m[2].trim(), ja: m[3].trim() }));
             works.push({
                 code, title: clean(head.slice(head.indexOf(code) + code.length).replace(/^[\s|｜:–-]+/, '')),
-                actors: cast.map(a => a.ja), comment,
+                actors: cast.map(a => a.ja), image: imageUrl(part.find('img').first().attr('src')), comment,
             });
             // 프로필은 한 명분이라 여럿이 나오면 누구 것인지 알 수 없다. 사진은 작품 커버라서 넣지 않는다.
             const profile = cast.length === 1 ? rows : {};

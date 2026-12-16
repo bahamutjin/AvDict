@@ -1,0 +1,305 @@
+// '피드' 탭: 모은 글과 순위를 배우·품번·글로 보여 준다. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
+
+// 띄어쓰기, 대소문자, 품번의 -는 무시하고 찾는다.
+export const searchKey = (text) => text.normalize('NFC').toLowerCase().replace(/[\s-]+/g, '');
+const keyOf = (item) => item.url ?? item.code ?? item.ja;
+export const imageUrl = (path) => `/${path.split('/').map(encodeURIComponent).join('/')}`;
+export const isWebUrl = (url) => /^https?:\/\//i.test(url);
+
+// 기간을 끝나는 달로 바꿔 비교한다. 예: 2026-상반기 → 2026-06
+const PERIOD_END = { 상반기: '06', 하반기: '12', 연간: '12', '1분기': '03', '2분기': '06', '3분기': '09', '4분기': '12' };
+const periodEnd = (period) => period.replace(/[^-]+$/, (part) => PERIOD_END[part] ?? part);
+export const sortRanks = (ranks) => [...ranks].sort((a, b) => periodEnd(b.period).localeCompare(periodEnd(a.period)) || a.rank - b.rank);
+// 출처마다 가장 최근 순위 하나씩, 최근 기간부터
+export function latestRanks(ranks, max = 4) {
+    const sources = new Set();
+    return sortRanks(ranks).filter(({ source }) => !sources.has(source) && sources.add(source)).slice(0, max);
+}
+export const rankLabel = ({ period, source, rank }) => [period, source, `${rank}위`].filter(Boolean).join(' ');
+
+// 조회나 추천을 알 수 없는 글만 있으면 null
+export function sumPosts(posts) {
+    const total = (key) => posts.reduce((sum, post) => (post[key] === null ? sum : (sum ?? 0) + post[key]), null);
+    return { count: posts.length, views: total('views'), likes: total('likes') };
+}
+
+// 카드가 서로를 찾는 표와 검색할 글자를 미리 만든다.
+export function indexFeed({ posts, actors, works, sources = [] }) {
+    const index = {
+        posts, actors, works, sources,
+        actorBy: new Map(actors.map(actor => [actor.ja, actor])),
+        workBy: new Map(works.map(work => [work.code, work])),
+        postBy: new Map(posts.map(post => [post.url, post])),
+        postsOf: new Map(works.map(({ code }) => [code, []])),
+        text: new Map(),
+    };
+    for (const post of posts) for (const code of post.codes) index.postsOf.get(code)?.push(post);
+    const names = (list) => list.flatMap((ja) => { const actor = index.actorBy.get(ja); return actor ? [ja, actor.ko, actor.roman] : [ja]; });
+    const titles = (list) => list.flatMap((code) => { const work = index.workBy.get(code); return work ? [code, work.ko, work.ja] : [code]; });
+    const save = (item, words) => index.text.set(item, words.map(searchKey).join('\n'));
+    for (const actor of actors) save(actor, [...names([actor.ja]), ...titles(actor.codes)]);
+    for (const work of works) save(work, [...titles([work.code]), ...names(work.actors)]);
+    for (const post of posts) save(post, [post.title, ...post.codes, ...names(post.actors)]);
+    return index;
+}
+
+// view: actors | works | posts. 이름이나 품번이 검색어와 똑같은 것을 맨 앞에 둔다.
+export function filterFeed(index, view, { query = '', site = '', ltx = false, hot = false, ranked = false } = {}) {
+    const words = query.split(/\s+/).map(searchKey).filter(Boolean);
+    const exact = searchKey(query);
+    const isLtx = (item) => (view === 'actors' ? item.codes.some(code => index.workBy.get(code)?.ltx) : item.ltx);
+    // 글은 🔥 배우나 품번이 나오면 🔥로 본다.
+    const isHot = (item) => (view === 'posts' ? item.actors.some(ja => index.actorBy.get(ja)?.hot) || item.codes.some(code => index.workBy.get(code)?.hot) : item.hot);
+    const found = index[view].filter(item => (!ltx || isLtx(item)) && (!hot || isHot(item))
+        && (view !== 'posts' || !site || item.site === site) && (view !== 'actors' || !ranked || item.ranks.length > 0)
+        && words.every(word => index.text.get(item).includes(word)));
+    const isExact = (item) => Boolean(exact) && searchKey(keyOf(item)) === exact;
+    return [...found.filter(isExact), ...found.filter(item => !isExact(item))];
+}
+
+// 프로필 사진이 없으면 갤러리, 순위 사진
+export const mainPhoto = (images) => ['프로필', '갤러리', '순위'].map(kind => images.find(image => image.kind === kind)).find(Boolean)?.path ?? '';
+
+const PAGE = 24;
+const TAGS = 12;   // 글 하나에 배우가 수십 명인 순위 글이 있어 처음에는 이만큼만 보인다.
+const $ = (id) => document.getElementById(id);
+const make = (tag, props, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter(child => child || child === 0));
+    return node;
+};
+const button = (textContent, onclick, props) => make('button', { type: 'button', textContent, onclick, ...props });
+const link = (textContent, url, props) => (isWebUrl(url) ? make('a', { textContent, href: url, target: '_blank', rel: 'noopener', ...props }) : make('span', { textContent, ...props }));
+const count = (number) => number.toLocaleString('ko');
+const stats = ({ views, likes, comments = null }) => [[views, '조회'], [likes, '추천'], [comments, '댓글']].filter(([value]) => value !== null).map(([value, label]) => `${label} ${count(value)}`).join(' · ');
+const photo = (path, alt, onerror) => make('img', { loading: 'lazy', alt, onerror, src: imageUrl(path) });
+
+export function createFeedTab({ api, say, job }) {
+    let index = indexFeed({ posts: [], actors: [], works: [] });
+    let loaded = false;
+    let view = 'actors';
+    let list = [];
+    let shown = PAGE;
+    let photos = [];   // 크게 보는 사진 목록
+    let at = 0;
+    const VIEWS = { actors: ['feedActors', actorCard, '명'], works: ['feedWorks', workCard, '개'], posts: ['feedPosts', postCard, '개'] };
+
+    // 4줄을 넘는 요약에만 펼치기를 보인다. 화면 폭이 바뀌어도 맞춘다.
+    const summaries = new ResizeObserver((entries) => {
+        for (const { target } of entries) if (target.classList.contains('clamp')) target.nextElementSibling.hidden = target.scrollHeight <= target.clientHeight + 1;
+    });
+
+    async function load() {
+        $('feedCount').textContent = '피드를 읽는 중입니다.';
+        try {
+            index = indexFeed(await api('feed'));
+        } catch (err) {
+            $('feedCount').textContent = '피드를 읽지 못했습니다. 새로고침을 누르세요.';
+            throw err;
+        }
+        loaded = true;
+        const site = $('feedSite').value;
+        const sites = [...new Set(index.posts.map(post => post.site))].sort((a, b) => a.localeCompare(b, 'ko'));
+        $('feedSite').replaceChildren(new Option('사이트 전체', ''), ...sites.map(name => new Option(name, name)));
+        $('feedSite').value = sites.includes(site) ? site : '';
+        draw();
+    }
+
+    function draw() {
+        list = filterFeed(index, view, {
+            query: $('feedSearch').value, site: $('feedSite').value, ltx: $('feedLtx').checked, hot: $('feedHot').checked, ranked: $('feedRanked').checked,
+        });
+        for (const [name, [id]] of Object.entries(VIEWS)) $(id).ariaPressed = String(name === view);
+        $('feedSite').hidden = view !== 'posts';
+        $('feedRanked').parentElement.hidden = view !== 'actors';
+        const total = index[view].length;
+        $('feedCount').textContent = list.length ? `${count(list.length)}${VIEWS[view][2]}${list.length < total ? ` / 전체 ${count(total)}${VIEWS[view][2]}` : ''}`
+            : total ? '조건에 맞는 것이 없습니다. 검색어나 거르기를 바꿔 보세요.' : '모은 자료가 없습니다. 새 글 가져오기를 누르세요.';
+        summaries.disconnect();
+        $('feedCards').replaceChildren();
+        shown = 0;
+        more();
+    }
+
+    function more() {
+        $('feedCards').append(...list.slice(shown, shown + PAGE).map(VIEWS[view][1]));
+        shown += PAGE;
+        $('feedMore').hidden = shown >= list.length;
+        $('feedMore').textContent = `더 보기 (${count(Math.max(list.length - shown, 0))}${VIEWS[view][2]} 남음)`;
+    }
+
+    // 배우나 품번을 누르면 거르기를 풀고 그 카드를 맨 앞에 보여 준다.
+    function open(next, key) {
+        view = next;
+        $('feedSearch').value = key;
+        for (const id of ['feedLtx', 'feedHot', 'feedRanked']) $(id).checked = false;
+        draw();
+        $('feed').scrollIntoView();
+        $(VIEWS[view][0]).focus({ preventScroll: true });
+    }
+
+    const nameOf = (ja) => index.actorBy.get(ja)?.ko || ja;
+    const ltxBadge = () => make('span', { className: 'badge ltx', textContent: 'LTX' });
+    const hotMark = () => make('span', { title: '최근 30일에 여러 번 언급됨', textContent: ' 🔥' });
+    const actorTag = (ja) => (index.actorBy.has(ja) ? button(nameOf(ja), () => open('actors', ja), { className: 'tag', title: ja }) : make('span', { className: 'tag', textContent: ja }));
+    function codeTag(code) {
+        const work = index.workBy.get(code);
+        if (!work) return make('span', { className: 'tag', textContent: code });
+        return make('span', { className: 'pair' }, button(code, () => open('works', code), { className: 'tag', title: work.ko || work.ja }), work.ltx && ltxBadge());
+    }
+    function tags(items, toTag, label) {
+        if (!items.length) return null;
+        const row = make('div', { className: 'tags', role: 'group', ariaLabel: label }, ...items.slice(0, TAGS).map(toTag));
+        if (items.length > TAGS) {
+            const rest = button(`+${items.length - TAGS}`, () => {
+                const added = items.slice(TAGS).map(toTag);
+                rest.replaceWith(...added);
+                (added[0].matches('button') ? added[0] : added[0].querySelector('button'))?.focus();
+            }, { className: 'tag', ariaLabel: `${label} ${items.length - TAGS}개 더 보기` });
+            row.append(rest);
+        }
+        return row;
+    }
+    const rankBadges = (ranks) => ranks.length > 0 && make('div', { className: 'tags' }, ...latestRanks(ranks).map(rank => make('span', { className: 'badge', textContent: rankLabel(rank) })));
+
+    // 펼칠 때 내용을 만든다.
+    function fold(label, items, toItem) {
+        if (!items.length) return null;
+        const box = make('details', {}, make('summary', { textContent: label }));
+        box.addEventListener('toggle', () => box.append(make('ul', {}, ...items.map(toItem))), { once: true });
+        return box;
+    }
+    const rankItem = (rank) => make('li', {}, link(rankLabel(rank), rank.url), rank.comment && make('p', { textContent: rank.comment }));
+    const postLink = (post) => [link(post.title || post.url, post.url), make('small', { textContent: [post.site, post.date.slice(0, 10)].filter(Boolean).join(' · ') })];
+    const noteItem = ({ text, url }) => {
+        const post = index.postBy.get(url);
+        return make('li', {}, make('p', { textContent: text }), ...(post ? postLink(post) : [link('출처', url)]));
+    };
+    const postItem = (post) => make('li', {}, ...postLink(post), make('small', { textContent: stats(post) }));
+
+    // 큰 사진과 사진 줄. 불러오지 못한 사진은 빼고 크게 본다.
+    function pictures(main, others, name, empty) {
+        const paths = [...new Set([main, ...others])].filter(Boolean);
+        const picture = (path, className, failed) => {
+            const node = button('', () => enlarge(paths, path, name), { className, ariaLabel: `${name} 사진 크게 보기` });
+            node.append(photo(path, '', () => {
+                paths.splice(paths.indexOf(path), 1);
+                failed(node);
+            }));
+            return node;
+        };
+        const blank = () => make('div', { className: 'photo blank', textContent: empty });
+        const strip = paths.filter(path => path !== main).map(path => picture(path, 'thumb', node => node.remove()));
+        return [main ? picture(main, 'photo', node => node.replaceWith(blank())) : blank(), strip.length > 0 && make('div', { className: 'strip' }, ...strip)];
+    }
+
+    function enlarge(paths, path, name) {
+        photos = paths.map(src => ({ src, name }));
+        at = paths.indexOf(path);
+        turn(0);
+        $('feedViewer').showModal();
+    }
+    function turn(step) {
+        at = (at + step + photos.length) % photos.length;
+        $('feedPhoto').src = imageUrl(photos[at].src);
+        $('feedPhoto').alt = `${photos[at].name} 사진`;
+        $('feedPhotoCount').textContent = `${photos[at].name} ${at + 1}/${photos.length}`;
+        $('feedPrev').hidden = $('feedNext').hidden = photos.length < 2;
+    }
+
+    function actorCard(actor) {
+        const name = actor.ko || actor.ja;
+        const [main, strip] = pictures(mainPhoto(actor.images), actor.images.map(({ path }) => path), name, '사진 없음');
+        const facts = [['데뷔', actor.debut], ['소속사', actor.agency], ['레이블', actor.label], ['생년월일', actor.birth], ['키', actor.height], ['출신', actor.home]].filter(([, value]) => value);
+        return make('article', { className: 'card' },
+            make('div', { className: 'person' }, main, make('div', {},
+                make('h2', {}, name, actor.hot && hotMark()),
+                make('small', { textContent: [actor.ko && actor.ja, actor.roman].filter(Boolean).join(' · ') }),
+                actor.sizes && make('p', { textContent: actor.sizes }),
+                facts.length > 0 && make('dl', {}, ...facts.flatMap(([label, value]) => [make('dt', { textContent: label }), make('dd', { textContent: value })])))),
+            rankBadges(actor.ranks),
+            actor.sns.length > 0 && make('div', { className: 'tags' }, ...actor.sns.map(({ kind, account, url, role }) => {
+                const node = link([kind, role].filter(Boolean).join(' '), url, { className: 'tag sns', title: account });
+                node.dataset.kind = kind;
+                return node;
+            })),
+            tags(actor.codes, codeTag, '출연 품번'),
+            strip,
+            fold(`순위 기록 ${actor.ranks.length}건`, sortRanks(actor.ranks), rankItem),
+            fold(`소식·소개 ${actor.notes.length}건`, actor.notes, noteItem));
+    }
+
+    function workCard(work) {
+        const [cover, strip] = pictures(work.cover, work.shots, work.code, '표지 없음');
+        const posts = index.postsOf.get(work.code);
+        return make('article', { className: 'card' }, cover, strip,
+            make('h2', {}, work.code, work.hot && hotMark(), work.ltx && ltxBadge()),
+            work.ko && make('p', { textContent: work.ko }),
+            work.ja && make(work.ko ? 'small' : 'p', { textContent: work.ja }),
+            tags(work.actors, actorTag, '배우'),
+            work.date && make('small', { textContent: `발매일 ${work.date}` }),
+            rankBadges(work.ranks),
+            posts.length > 0 && make('small', { textContent: [`언급 글 ${count(posts.length)}개`, stats(sumPosts(posts))].filter(Boolean).join(' · ') }),
+            fold(`소개 ${work.notes.length}건`, work.notes, noteItem),
+            fold(`언급된 글 ${posts.length}개`, posts, postItem));
+    }
+
+    function postCard(post) {
+        const card = make('article', { className: 'card' },
+            post.image && make('div', { className: 'photo' }, photo(post.image, '', ({ target }) => target.parentElement.remove())),
+            make('h2', {}, link(post.title || post.url, post.url), post.ltx && ltxBadge()),
+            make('small', { textContent: [post.site, post.category, post.date].filter(Boolean).join(' · ') }),
+            make('small', { textContent: stats(post) }));
+        if (post.summary) {
+            const text = make('p', { className: 'summary clamp', textContent: post.summary });
+            const toggle = button('펼치기', () => {
+                const closed = text.classList.toggle('clamp');
+                toggle.textContent = closed ? '펼치기' : '접기';
+                toggle.ariaExpanded = String(!closed);
+            }, { className: 'tag', hidden: true, ariaExpanded: 'false' });
+            card.append(text, toggle);
+            summaries.observe(text);
+        }
+        card.append(...[tags(post.actors, actorTag, '배우'), tags(post.codes, codeTag, '품번')].filter(Boolean));
+        return card;
+    }
+
+    const collect = () => job(async (each) => {
+        if (!loaded) await load();
+        const sources = index.sources.filter(({ collector }) => collector !== 'kone');
+        const errors = [];
+        let read = 0;
+        let failed = 0;
+        await each(sources, async ({ url, name }, label) => {
+            say(`${name} 새 글을 가져오는 중 (${label}). 목록 하나에 몇 분 걸릴 수 있습니다.`);
+            try {
+                const result = await api('feed-collect', { url, pages: 1 });
+                read += result.read ?? 0;
+                failed += result.failed.length;
+            } catch (err) {
+                errors.push(`${name}: ${err.message}`);
+            }
+        });
+        await load();
+        say(sources.length ? `새 글 ${read}개를 가져왔습니다. 실패 ${failed + errors.length}건${errors.length ? ` (읽지 못한 목록 ${errors.join(' / ')})` : ''}.` : '가져올 목록이 없습니다.', failed + errors.length > 0);
+    });
+
+    // 작업 중에도 카드를 보고 찾을 수 있게, 새로 읽는 버튼만 막는다.
+    function refresh(busy = false) {
+        for (const el of $('feed').querySelectorAll('button, input, select')) el.disabled = false;
+        $('feedCollect').disabled = $('feedReload').disabled = busy;
+        $('feedStop').disabled = !busy;
+    }
+
+    for (const [name, [id]] of Object.entries(VIEWS)) $(id).onclick = () => { view = name; draw(); };
+    for (const id of ['feedSite', 'feedLtx', 'feedHot', 'feedRanked']) $(id).onchange = draw;
+    $('feedSearch').oninput = draw;
+    $('feedMore').onclick = more;
+    $('feedCollect').onclick = collect;
+    $('feedReload').onclick = () => job(async () => { await load(); say('피드를 새로 읽었습니다.'); });
+    $('feedPrev').onclick = () => turn(-1);
+    $('feedNext').onclick = () => turn(1);
+    $('feedViewerClose').onclick = () => $('feedViewer').close();
+    $('feedViewer').onkeydown = ({ key }) => { if (key === 'ArrowLeft') turn(-1); else if (key === 'ArrowRight') turn(1); };
+    return { show: () => { if (!loaded) load().catch(err => say(err.message, true)); }, refresh };
+}

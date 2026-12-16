@@ -192,7 +192,7 @@ PRED-153  LTX  #코네
 | kskjapan 신인 데뷔·랭킹 수집, 프로필·SNS, 요약, 언급 순위 | Claude | 끝남 (`/api/feed-collect`) |
 | 메모리레인 순위 글(`순위_기록`)과 신인소개·배우추천·품번추천 글 수집 | Claude | 끝남 (`/api/feed-collect`) |
 | AV연구회 인기 작품 순위·표지, ええぬき 최근 글 | Gemini(파서), Claude | 끝남 (`/api/feed-collect`, ええぬき는 `pages`로 쪽수) |
-| 피드 화면(2~3열 카드, 해시태그, 🔥) | Claude | 미리보기만 |
+| 피드 탭(배우·품번·글 보기, 순위 배지, 사진 크게 보기, 새 글 가져오기) | Claude | 끝남 (`web/feed-tab.js`) |
 | 7장 결정 | 사용자 | **다음** |
 | 1단계 | 미정 | 안 함 |
 

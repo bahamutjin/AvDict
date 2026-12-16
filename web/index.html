@@ -112,6 +112,34 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #items input,#preview input{width:18px;min-height:18px;margin:3px 0 0;accent-color:var(--main)}
 #history td:nth-child(-n+3){white-space:nowrap}#history th:nth-child(4){width:16%}
 #history .scroll{max-height:420px;overflow:auto;color:var(--ink)}
+#form[hidden],#feed [hidden]{display:none!important}
+#feedCount{margin:0 0 12px;color:var(--soft)}
+#feed .views{display:flex;gap:4px}#feed .views button[aria-pressed=true]{border-color:var(--main);color:var(--main);font-weight:600}
+#feedCards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+#feedMore{display:block;margin:16px auto 0}
+#feed .card{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--line);border-radius:10px;font-size:15px;overflow-wrap:anywhere}
+#feed h2{margin:0;font-size:17px;line-height:1.35}#feed h2 .badge{margin-left:6px}
+#feed .card p{margin:0;white-space:pre-line}#feed .card small{display:block;color:var(--soft)}#feed .card small:empty{display:none}
+#feed .card a{color:inherit}
+#feed .person{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px}
+#feed .photo{display:block;width:100%;min-height:0;padding:0;aspect-ratio:3/2;border:0;border-radius:8px;background:var(--field);overflow:hidden}
+#feed .person .photo{align-self:start;aspect-ratio:3/4}#feed .blank{display:grid;place-items:center;color:var(--soft);font-size:14px}#feed .card>.blank{aspect-ratio:auto;height:44px}
+#feed .photo img,#feed .thumb img{display:block;width:100%;height:100%;object-fit:contain}#feed .person .photo img,#feed .thumb img{object-fit:cover}
+#feed .strip{display:flex;gap:6px;padding:3px 3px 6px;overflow-x:auto}
+#feed .thumb{flex:none;width:84px;height:84px;min-height:0;padding:0;border-radius:6px;overflow:hidden}
+#feed dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 8px;margin:4px 0 0;font-size:14px}#feed dt{color:var(--soft)}#feed dd{margin:0}
+#feed .tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px}#feed .pair{display:inline-flex;align-items:center;gap:4px}
+#feed .tag,#feed .badge{display:inline-block;min-height:0;padding:2px 10px;font-size:14px;font-weight:400;line-height:1.5;background:var(--field);border:1px solid var(--line);border-radius:99px;text-decoration:none}
+#feed button.tag{align-self:start;min-height:30px}#feed .badge{font-size:13px;padding:1px 8px}#feed .ltx{border-color:var(--ok);color:var(--ok);font-weight:600}
+#feed .sns{border-color:currentColor}#feed .sns[data-kind=Instagram]{color:light-dark(#b02a7c,#ff8fcb)}#feed .sns[data-kind=TikTok]{color:light-dark(#00707a,#5fdbe4)}#feed .sns[data-kind=YouTube]{color:light-dark(#b3201a,#ff9088)}#feed .sns[data-kind=TwitCasting]{color:light-dark(#1b62b5,#8abfff)}#feed .sns[data-kind=블로그]{color:light-dark(#17703a,#6fd394)}
+#feed .clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+#feed details{margin:0}#feed summary{cursor:pointer}#feed .card ul{max-height:360px;overflow:auto;margin:8px 0 0;padding:0;list-style:none;color:var(--ink)}#feed li{padding:8px 0;border-top:1px solid var(--line)}
+#feedViewer{width:min(1100px,94vw);padding:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px}
+#feedViewer::backdrop{background:rgb(0 0 0/.7)}
+#feedViewer img{display:block;width:100%;height:min(76vh,900px);object-fit:contain}
+#feedViewer .bar{justify-content:center;margin:12px 0 0}
+@media(min-width:1200px){#feedCards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){#feedCards{grid-template-columns:minmax(0,1fr)}}
 td button{white-space:nowrap;min-height:32px;padding:0 10px;font-size:14px}
 details{margin-top:20px;color:var(--soft)}
 li{overflow-wrap:anywhere}
@@ -125,6 +153,7 @@ li{overflow-wrap:anywhere}
   <button type="button" role="tab" id="tabWork" aria-controls="work" aria-selected="true">새 폴더 정리</button>
   <button type="button" role="tab" id="tabCheck" aria-controls="check" aria-selected="false">정리한 폴더 점검</button>
   <button type="button" role="tab" id="tabGather" aria-controls="gather" aria-selected="false">배우별 모아보기</button>
+  <button type="button" role="tab" id="tabFeed" aria-controls="feed" aria-selected="false">피드</button>
   <button type="button" id="openAlias">같은 배우 이름 관리</button>
   <button type="button" id="openUndo">이름 변경 되돌리기</button>
   <button type="button" id="openSheets">구글 시트 동기화</button>
@@ -205,6 +234,30 @@ li{overflow-wrap:anywhere}
     <details><summary>읽은 위치</summary><ul id="gatherPlaces"></ul></details>
   </section>
 </div>
+<div id="feed" role="tabpanel" aria-labelledby="tabFeed" hidden>
+  <div class="bar">
+    <div class="views" role="group" aria-label="보기">
+      <button type="button" id="feedActors" aria-pressed="true">배우</button>
+      <button type="button" id="feedWorks" aria-pressed="false">품번</button>
+      <button type="button" id="feedPosts" aria-pressed="false">글</button>
+    </div>
+    <input type="search" id="feedSearch" aria-label="찾기" placeholder="배우, 품번, 제목으로 찾기" autocomplete="off">
+    <select id="feedSite" aria-label="사이트" hidden><option value="">사이트 전체</option></select>
+    <label><input type="checkbox" id="feedLtx">LTX만</label>
+    <label><input type="checkbox" id="feedHot">🔥만</label>
+    <label><input type="checkbox" id="feedRanked">순위 있는 배우만</label>
+    <button type="button" id="feedCollect" class="main" title="등록한 사이트의 목록에서 새 글을 가져옵니다. 코네(kone.gg)는 이번에는 제외합니다">새 글 가져오기</button>
+    <button type="button" id="feedStop" disabled>중지</button>
+    <button type="button" id="feedReload" title="저장된 자료를 다시 읽습니다">새로고침</button>
+  </div>
+  <p id="feedCount" role="status"></p>
+  <div id="feedCards"></div>
+  <button type="button" id="feedMore" hidden>더 보기</button>
+  <dialog id="feedViewer" aria-label="사진 크게 보기">
+    <img id="feedPhoto" alt="">
+    <div class="bar"><button type="button" id="feedPrev">이전</button><span id="feedPhotoCount"></span><button type="button" id="feedNext">다음</button><button type="button" id="feedViewerClose">닫기</button></div>
+  </dialog>
+</div>
 <details id="history" hidden>
   <summary></summary>
   <p></p>
@@ -255,6 +308,7 @@ li{overflow-wrap:anywhere}
 </main>
 <script type="module">
 import { createCheck } from '/check.js';
+import { createFeedTab } from '/feed-tab.js';
 import { createGather } from '/gather.js';
 import { createSheets } from '/sheets.js';
 import { createSubtitles } from '/subtitles.js';
@@ -340,6 +394,7 @@ function setBusy(busy) {
     for (const el of document.querySelectorAll('button, input, select, textarea')) el.disabled = busy && el.role !== 'tab';
     check.refresh(busy);
     gather.refresh(busy);
+    feedTab.refresh(busy);
     $('start').disabled = busy || !items.length;
     $('subtitles').disabled = busy || !items.length;
     $('shots').disabled = none(hasImages, hasImages);
@@ -986,6 +1041,7 @@ const subtitles = createSubtitles({
     },
 });
 const gather = createGather({ api, say, job, watchProgress, pickFolder: async (start) => (await api('choose', { path: start })).path });
+const feedTab = createFeedTab({ api, say, job });
 const check = createCheck({ api, apiWithLogin, say, job, watchProgress, subtitles });
 // 두 탭이 함께 쓴다. 되돌린 뒤 양쪽 목록의 폴더명을 맞춘다.
 createUndo({
@@ -1000,19 +1056,26 @@ createUndo({
 createSheets({ api });
 const onCheckTab = () => !$('check').hidden;
 const onGatherTab = () => !$('gather').hidden;
+const onFeedTab = () => !$('feed').hidden;
 const scanTab = (path) => (onGatherTab() ? gather.scan(path) : onCheckTab() ? check.scan(path) : scan(path));
 
 function showTab(id) {
-    for (const [tab, panel] of [['tabWork', 'work'], ['tabCheck', 'check'], ['tabGather', 'gather']]) {
+    for (const [tab, panel] of [['tabWork', 'work'], ['tabCheck', 'check'], ['tabGather', 'gather'], ['tabFeed', 'feed']]) {
         $(tab).ariaSelected = String(tab === id);
         $(panel).hidden = tab !== id;
     }
+    $('form').hidden = onFeedTab();   // 피드는 폴더를 쓰지 않는다.
+    if (onFeedTab()) {
+        choosing?.abort();
+        feedTab.show();
+    }
     if (onGatherTab() && !running) gather.show();   // 다른 탭에서 바꾼 이름과 배우 자료를 반영한다.
-    if (!running) say(onGatherTab() ? '폴더 이름에서 배우를 읽어 어느 드라이브에 있는지 보여 줍니다. 모든 드라이브를 읽거나, 폴더 하나만 골라 추가하세요.' : onCheckTab() ? '이미 정리한 폴더를 선택하면 이름에 빠진 배우명·쓰리사이즈와 사진이 없는 폴더를 찾습니다.' : '폴더를 선택하면 하위 폴더 이름에서 품번을 찾습니다.');
+    if (!running) say(onFeedTab() ? '모은 글과 순위를 배우·품번·글로 나눠 보여 줍니다. 배우나 품번을 누르면 그 카드로 갑니다.' : onGatherTab() ? '폴더 이름에서 배우를 읽어 어느 드라이브에 있는지 보여 줍니다. 모든 드라이브를 읽거나, 폴더 하나만 골라 추가하세요.' : onCheckTab() ? '이미 정리한 폴더를 선택하면 이름에 빠진 배우명·쓰리사이즈와 사진이 없는 폴더를 찾습니다.' : '폴더를 선택하면 하위 폴더 이름에서 품번을 찾습니다.');
 }
 $('tabWork').onclick = () => showTab('tabWork');
 $('tabCheck').onclick = () => showTab('tabCheck');
 $('tabGather').onclick = () => showTab('tabGather');
+$('tabFeed').onclick = () => showTab('tabFeed');
 
 $('openAlias').onclick = () => openAlias();
 $('closeAlias').onclick = () => $('alias').close();
@@ -1075,7 +1138,7 @@ $('shots').onclick = () => {
     if (targets.length) saveAll(targets, found.length - targets.length);
     else say(`조회한 폴더 ${found.length}개 모두 이미 저장했습니다. 다시 확인하려면 건너뛰기를 끄세요.`);
 };
-$('stop').onclick = $('checkStop').onclick = $('gatherStop').onclick = ({ target }) => { stopping = true; target.disabled = true; say('현재 품번까지만 처리하고 멈춥니다.'); };
+$('stop').onclick = $('checkStop').onclick = $('gatherStop').onclick = $('feedStop').onclick = ({ target }) => { stopping = true; target.disabled = true; say(`현재 ${target.id === 'feedStop' ? '목록' : '품번'}까지만 처리하고 멈춥니다.`); };
 loadHistory().then(count => { $('history').open = count > 0; });
 </script>
 </body>

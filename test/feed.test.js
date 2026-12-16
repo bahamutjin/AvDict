@@ -419,6 +419,12 @@ it('피드 탭 자료를 배우·품번·글로 묶고, 없는 이미지 파일�
     });
     expect(works).toMatchObject([{ code: 'ABC-001', ko: '제목', ltx: true, actors: ['新人'], mentions: 1 }]);
 
+    // 저장한 뒤에 같은 배우로 묶으면 한 명으로 합친다. 한 글에 두 이름이 있어도 한 번만 센다.
+    db.exec("INSERT INTO 게시글_태그 VALUES ('p1', '배우', '旧名', '옛 이름 소개'); INSERT INTO 배우정보 (ja, main) VALUES ('旧名', '新人')");
+    const merged = await show();
+    expect(merged.actors).toMatchObject([{ ja: '新人', mentions: 1, notes: [{ text: '소개' }, { text: '옛 이름 소개' }] }]);
+    expect(merged.posts[0].actors).toEqual(['新人']);
+
     const turso = fetch;
     const original = vi.fn(async () => new Response(new Uint8Array([5]), { headers: { 'Content-Type': 'image/jpeg' } }));
     vi.stubGlobal('fetch', (src, init) => (src.startsWith('https://img.example/') ? original() : turso(src, init)));

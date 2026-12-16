@@ -103,6 +103,8 @@ const tagRow = (url, kind, value, text = '') => [`INSERT INTO 게시글_태그 (
 const workRow = (code, cast, date = '') => [fillEmpty('작품정보', '품번', ['배우', '발매일']),
     [code, cast.map(({ ko, ja }) => `${ko}(${ja})`).join(', '), date.length === 10 ? date : '']];
 
+const coverRow = (code, path, url) => [`INSERT OR IGNORE INTO 작품_이미지 (품번, 종류, 순서, 경로, "출처 주소") VALUES (?, '표지', 0, ?, ?)`, [code, path, url]];
+
 const rankRow = (url, source, period, kind, value, rank, comment = '') => [
     'INSERT OR REPLACE INTO 순위_기록 ("출처 주소", 출처, 기간, 종류, 값, 순위, 코멘트) VALUES (?, ?, ?, ?, ?, ?, ?)',
     [url, source, period, kind, value, rank, comment]];
@@ -305,9 +307,14 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const statements = articleRows({
             url, domain: MEMORY_LANE_DOMAIN, source, category, title: post.title || title, author: '메모리레인', date: post.date, summary, image, ltx,
         });
-        for (const code of post.codes) statements.push(tagRow(url, '품번', code, post.works.find(work => work.code === code)?.comment));
+        const about = new Map(post.works.map(work => [work.code, [work.title, work.comment].filter(Boolean).join('\n')]));
+        for (const code of post.codes) statements.push(tagRow(url, '품번', code, about.get(code)));
         if (ltx) for (const code of codes) statements.push(['INSERT OR IGNORE INTO 품번_속성 VALUES (?, \'LTX\', ?, ?)', [code, url, koreaToday()]]);
-        for (const { code, actors } of post.works) statements.push(workRow(code, post.actors.filter(actor => actors.includes(actor.ja))));
+        for (const { code, actors, image: cover } of post.works) {
+            statements.push(workRow(code, post.actors.filter(actor => actors.includes(actor.ja))));
+            const stored = cover && await storeImage(run, cover, MEMORY_LANE + '/', posix.join('feed', 'works', code, '_cover'));
+            if (stored) statements.push(coverRow(code, stored.path, url));
+        }
         for (const actor of post.actors) {
             const ja = known.get(actor.ja) || actor.ja;
             statements.push(tagRow(url, '배우', ja, actor.comment), ...actorRows(ja, actor, url));
@@ -438,7 +445,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             const stored = await storeImage(run, src, KENKYUKAI, posix.join('feed', 'works', code, '_cover'));
             if (!stored) return;
             result.covers++;
-            statements.push(['INSERT OR IGNORE INTO 작품_이미지 (품번, 종류, 순서, 경로, "출처 주소") VALUES (?, \'표지\', 0, ?, ?)', [code, stored.path, url]]);
+            statements.push(coverRow(code, stored.path, url));
         });
         await run(statements);
         return result;
