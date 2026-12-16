@@ -521,7 +521,7 @@ async function readSheet(name) {
 async function describeWork(code) {
     const result = await lookup(code);
     if (result.status !== 'found') return null;
-    if (actresses.needsSearch(code, result.data)) await actresses.find(code, result.data, fetchPage).catch(() => {});
+    // 배우를 모르더라도 avdbs에서 찾지 않는다. 글을 수백 개씩 읽는 수집이라 자동 수집 금지에 걸려 계정이 차단될 수 있다.
     if (titleOf(result.data).needsTitle) await translateAndSave(titleBody(result.data)).catch(() => {});
     const body = titleBody(result.data);
     return {
