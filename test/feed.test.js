@@ -298,3 +298,28 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
     expect(await collectKsk({ url: `${ksk}/ko/category/rankings-ko/` })).toMatchObject({ read: 0, skipped: 2 });
     expect(summarize).toHaveBeenCalledTimes(2);
 });
+
+it('메모리레인 순위: 한국어명만 있는 배우는 아는 이름일 때만, 품번 순위는 품번으로 저장한다', async () => {
+    const site = 'https://memory-lane.co.kr';
+    const card = slug => `<article class="ml-archive-card"><h2 class="ml-archive-post-title"><a href="${site}/${slug}/">${slug}</a></h2></article>`;
+    const post = (title, body) => `<meta property="article:published_time" content="2026-04-14T10:00:00+09:00"><h1>${title}</h1><div class="entry-content">${body}</div>`;
+    const pages = {
+        [`${site}/category/rank/`]: card('quarter') + card('works'),
+        [`${site}/quarter/`]: post('2026년 1분기 AV 시장 총결산', `<table><tr><td>100위</td><td>기존 배우</td><td>99위</td><td>모름</td></tr></table>
+            <h4>1위 신인(Shin, 新人)</h4><ul><li>2025년 12월 데뷔</li></ul><p>평가</p>`),
+        [`${site}/works/`]: post('2025년 AV 시장 총결산! 인기 품번', `<h5>2위 신인(Shin, 新人)</h5><ul><li>품번 : SNOS-008</li></ul><p>평</p><h5>1위 MIDA-039(가, 나)</h5><p>공동</p>`),
+    };
+    const { collectRanking } = setup(vi.fn());
+    db.exec(`DROP TABLE 배우정보;
+        CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '',
+            main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
+        INSERT INTO 배우정보 (ja, ko) VALUES ('既存', '기존 배우');`);
+    const turso = fetch;
+    vi.stubGlobal('fetch', async (src, init) => (src.startsWith(site) ? new Response(pages[src] ?? '', { status: pages[src] ? 200 : 404 }) : turso(src, init)));
+    expect(await collectRanking({ url: `${site}/category/rank/` })).toMatchObject({ found: 2, read: 2, failed: [], ranks: 4 });
+    expect(db.prepare('SELECT 종류, 값, 순위, 출처, 기간 FROM 순위_기록 ORDER BY 종류, 순위').all()).toEqual([
+        { 종류: '배우', 값: '新人', 순위: 1, 출처: '종합', 기간: '2026-1분기' }, { 종류: '배우', 값: '既存', 순위: 100, 출처: '종합', 기간: '2026-1분기' },
+        { 종류: '품번', 값: 'MIDA-039', 순위: 1, 출처: '종합', 기간: '2025-연간' }, { 종류: '품번', 값: 'SNOS-008', 순위: 2, 출처: '종합', 기간: '2025-연간' },
+    ]);
+    expect(db.prepare('SELECT ja, 데뷔일 FROM 배우정보_프로필').all()).toEqual([{ ja: '新人', 데뷔일: '2025-12' }]);
+});

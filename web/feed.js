@@ -278,7 +278,14 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const ranking = parseMemoryLaneRanking(await fetchText(url));
         const today = koreaToday();
         const title = ranking.title || listTitle;
-        const known = new Map((await actorNames(run)).map(name => [name.ja, name.main || name.ja]));
+        const names = await actorNames(run);
+        const known = new Map(names.map(name => [name.ja, name.main || name.ja]));
+        // 한국어명만 적힌 순위(분기 51~100위 등)는 그 이름의 배우가 한 명일 때만 쓴다.
+        const onlyKorean = ko => {
+            const found = new Set(names.filter(name => name.ko && compact(name.ko) === compact(ko)).map(name => name.main || name.ja));
+            return found.size === 1 ? [...found][0] : '';
+        };
+        const byWork = ranking.entries.filter(entry => entry.code).length > ranking.entries.length / 2;
         const saved = await savedImages(run);
         const cover = thumbnail ? await storeImage(run, thumbnail, MEMORY_LANE + '/', join('feed', 'memory-lane.co.kr', url.split('/').filter(Boolean).pop().slice(0, 80), '1')) : null;
         const statements = [
@@ -289,11 +296,21 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
                 [today, cover?.path || '', cover ? 1 : 0, url]],
         ];
         let gallery = 0;
+        let ranks = 0;
         for (const entry of ranking.entries) {
-            const ja = known.get(entry.ja) || entry.ja;
+            const ja = entry.ja ? known.get(entry.ja) || entry.ja : onlyKorean(entry.ko);
+            if (byWork && entry.code) {
+                statements.push(['INSERT OR IGNORE INTO 게시글_태그 ("게시글 주소", 종류, 값) VALUES (?, \'품번\', ?)', [url, entry.code]]);
+            }
+            const value = byWork ? entry.code : ja;
+            if (value) {
+                ranks++;
+                statements.push([`INSERT OR REPLACE INTO 순위_기록 ("출처 주소", 종류, 값, 순위, 출처, 기간, 코멘트, 날짜) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [url, byWork ? '품번' : '배우', value, entry.rank, ranking.source, ranking.period, entry.comment, ranking.date]]);
+            }
+            if (!ja) continue;
             statements.push(['INSERT OR IGNORE INTO 게시글_태그 ("게시글 주소", 종류, 값) VALUES (?, \'배우\', ?)', [url, ja]]);
-            statements.push([`INSERT OR REPLACE INTO 순위_기록 ("출처 주소", 종류, 값, 순위, 출처, 기간, 코멘트, 날짜) VALUES (?, '배우', ?, ?, ?, ?, ?, ?)`,
-                [url, ja, entry.rank, ranking.source, ranking.period, entry.comment, ranking.date]]);
+            if (!entry.ja) continue;
             statements.push([fillEmpty('배우정보_프로필', 'ja', ['ko', '로마자', '데뷔일', '생년월일', '키', '쓰리사이즈', '"출처 주소"']), [
                 entry.ja, entry.ko, entry.roman, entry.debut, entry.birth, entry.height, entry.sizes, url]]);
             statements.push([fillEmpty('배우정보', 'ja', ['ko', 'sizes', '생년월일']), [entry.ja, entry.ko, entry.sizes, entry.birth]]);
@@ -309,7 +326,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             }
         }
         await run(statements);
-        return { ranks: ranking.entries.length, gallery };
+        // 이 글에서 새로 알게 된 배우를 다음 글이 쓴다.
+        cache = null;
+        return { ranks, gallery };
     }
 
     // 배우 페이지의 갤러리 사진(최대 12장). 사이트가 다른 배우 페이지를 거는 때가 있어 일본어명이 같을 때만 쓴다.
