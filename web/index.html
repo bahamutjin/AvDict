@@ -134,6 +134,7 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #feed .sns{border-color:currentColor}#feed .sns[data-kind=Instagram]{color:light-dark(#b02a7c,#ff8fcb)}#feed .sns[data-kind=TikTok]{color:light-dark(#00707a,#5fdbe4)}#feed .sns[data-kind=YouTube]{color:light-dark(#b3201a,#ff9088)}#feed .sns[data-kind=TwitCasting]{color:light-dark(#1b62b5,#8abfff)}#feed .sns[data-kind=블로그]{color:light-dark(#17703a,#6fd394)}
 #feed .clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 #feed .reaction{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:8px;background:var(--field)}#feed h3{margin:0;font-size:14px;color:var(--soft)}
+#feed .names{font-size:14px;color:var(--soft)}#feedNames ul{margin:8px 0;padding:0;list-style:none}
 #feed details{margin:0}#feed summary{cursor:pointer}#feed .card ul{max-height:360px;overflow:auto;margin:8px 0 0;padding:0;list-style:none;color:var(--ink)}#feed li{padding:8px 0;border-top:1px solid var(--line)}
 #feedViewer{width:min(1100px,94vw);padding:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px}
 #feedViewer::backdrop{background:rgb(0 0 0/.7)}
@@ -249,8 +250,10 @@ li{overflow-wrap:anywhere}
     <label><input type="checkbox" id="feedRanked">순위 있는 배우만</label>
     <button type="button" id="feedCollect" class="main" title="등록한 사이트의 목록에서 새 글을 가져옵니다. 코네(kone.gg)는 이번에는 제외합니다">새 글 가져오기</button>
     <button type="button" id="feedStop" disabled>중지</button>
+    <button type="button" id="feedFindNames" title="활동명을 바꾼 듯한 배우를 avdbs에서 찾아 지금 이름으로 묶습니다">활동명 찾기</button>
     <button type="button" id="feedReload" title="저장된 자료를 다시 읽습니다">새로고침</button>
   </div>
+  <details id="feedNames" hidden><summary></summary><ul></ul></details>
   <p id="feedCount" role="status"></p>
   <div id="feedCards"></div>
   <button type="button" id="feedMore" hidden>더 보기</button>
@@ -1042,7 +1045,7 @@ const subtitles = createSubtitles({
     },
 });
 const gather = createGather({ api, say, job, watchProgress, pickFolder: async (start) => (await api('choose', { path: start })).path });
-const feedTab = createFeedTab({ api, say, job });
+const feedTab = createFeedTab({ api, apiWithLogin, say, job });
 const check = createCheck({ api, apiWithLogin, say, job, watchProgress, subtitles });
 // 두 탭이 함께 쓴다. 되돌린 뒤 양쪽 목록의 폴더명을 맞춘다.
 createUndo({

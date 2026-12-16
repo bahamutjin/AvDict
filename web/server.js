@@ -20,6 +20,7 @@ import { movePath, rootOf, upperDrive } from './paths.js';
 import { renameFolder } from './rename.js';
 import { checkWritable, replaceFile } from './save.js';
 import { createActresses } from './actresses.js';
+import { findActorNames } from './avdbs.js';
 import { createPeople } from './people.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
 import { agyCli, koreanNameWithAgy, reactionsWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
@@ -490,6 +491,15 @@ const fetchPage = (url, readySelector) => bridge.read(url, readySelector);
 const feed = createFeed({
     envFile: ENV_FILE, fetchPage, dataDir: DATA, describeWork,
     summarize: text => (agyCli() ? summarizeWithAgy(text, agyCli()) : Promise.resolve('')),
+    findNames: (ja, birth) => findActorNames(ja, birth, fetchPage),
+    // 배우 정보에서 묶은 뒤 Turso와 맞춰야 피드에도 보인다.
+    async linkNames(names) {
+        for (const { ja, main, ko } of names) {
+            store.add(main, ko);
+            await actresses.link(ja, main);
+        }
+        if (actorSheet.report().ready) await actorSheet.sync(true);
+    },
     react: (actor, posts) => (agyCli() ? reactionsWithAgy(actor, posts, agyCli()) : Promise.resolve(null)),
 });
 
@@ -645,6 +655,9 @@ const API = {
     '/api/feed-page': ({ url, page }) => feed.collectPage({ url, page }),
     '/api/feed-collect': ({ url, pages, again }) => feed.collect({ url, pages, again }),
     '/api/feed-reactions': ({ limit }) => feed.updateReactions({ limit }),
+    '/api/feed-name-todo': () => feed.nameTodo(),
+    '/api/feed-names': ({ ja }) => feed.updateNames({ ja }),
+    '/api/feed-name-confirm': ({ main, name, same }) => feed.confirmName({ main, name, same: same === true }),
     '/api/feed-sites': async () => feed.saveSites(await readSheet('뮤즈-사이트')),
     '/api/login': (body) => waitForLogin(body.site, bridge.login),
 };

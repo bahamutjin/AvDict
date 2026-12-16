@@ -20,13 +20,16 @@ export async function readFeed(run) {
         ['SELECT 품번, ja FROM 작품_배우'],
         ['SELECT 품번, 종류, 경로 FROM 작품_이미지 ORDER BY 품번, 순서'],
         ["SELECT 품번 FROM 품번_속성 WHERE 속성 = 'LTX'"],
+        ['SELECT 대표, 이름, 한국어명, 구분, 상태, "근거 주소" FROM 배우_활동명 ORDER BY 대표, 순서'],
         ['SELECT ja, 소식, 반응, "글 수", 날짜 FROM 배우_반응 ORDER BY 날짜 DESC'],
         [`SELECT ja, 작성자, 계정, 날짜, 원문, 번역, "출처 주소" FROM 배우_SNS글 WHERE 번역 <> '' ORDER BY 날짜 DESC`],
     ]);
-    const [posts, tags, ranks, master, [[monthAgo]], profiles, sns, photos, titles, casts, shots, ltx, reactions, tweets] = results.map(values);
+    const [posts, tags, ranks, master, [[monthAgo]], profiles, sns, photos, titles, casts, shots, ltx, names, reactions, tweets] = results.map(values);
 
     // 저장한 뒤에 같은 배우로 묶은 이름도 대표 이름으로 합친다.
     const mains = new Map(master.filter(row => row[4]).map(row => [row[0], row[4]]));
+    const own = new Set(master.map(([ja]) => ja));
+    for (const [main, name, , kind, state] of names) if (state === '확인' && kind !== '현재' && !own.has(name)) mains.set(name, mains.get(main) ?? main);
     const mainOf = ja => mains.get(ja) ?? ja;
 
     const actors = new Map();
@@ -35,7 +38,7 @@ export async function readFeed(run) {
         const value = kind === '배우' ? mainOf(name) : name;
         const map = kind === '배우' ? actors : works;
         if (!map.has(value)) map.set(value, kind === '배우'
-            ? { ja: value, ko: '', roman: '', sizes: '', birth: '', debut: '', label: '', agency: '', home: '', height: '', images: [], sns: [], codes: [], ranks: [], notes: [], reaction: null, mentions: 0, recent: 0, hot: false }
+            ? { ja: value, ko: '', names: [], roman: '', sizes: '', birth: '', debut: '', label: '', agency: '', home: '', height: '', images: [], sns: [], codes: [], ranks: [], notes: [], reaction: null, mentions: 0, recent: 0, hot: false }
             : { code: value, ko: '', ja: '', date: '', actors: [], cover: '', shots: [], ltx: false, ranks: [], notes: [], mentions: 0, recent: 0, hot: false });
         return map.get(value);
     };
@@ -76,6 +79,12 @@ export async function readFeed(run) {
         const links = actors.get(mainOf(ja))?.sns;
         if (links && !links.some(link => link.url === url)) links.push({ kind, account, url, role });
     }
+    for (const [main, name, ko, kind, state] of names) {
+        const actor = actors.get(mainOf(main));
+        // 대표를 나중에 바꿨으면 avdbs의 현재 이름도 예전 이름이 된다.
+        if (actor && state === '확인' && name !== actor.ja) actor.names.push({ ja: name, ko, kind: kind === '현재' ? '예전 활동명' : kind });
+    }
+    const pending = names.filter(([, , , , state]) => state === '후보').map(([main, name, ko, kind, , url]) => ({ main, name, ko, kind, url }));
     for (const [ja, news, mood, total, date] of reactions) {
         const actor = actors.get(mainOf(ja));
         if (actor) actor.reaction ??= { news, mood, total: Number(total), date, posts: [] };
@@ -101,5 +110,5 @@ export async function readFeed(run) {
     }
     for (const [code] of ltx) if (works.has(code)) works.get(code).ltx = true;
     const byMentions = (a, b) => b.recent - a.recent || b.mentions - a.mentions || b.ranks.length - a.ranks.length;
-    return { posts: [...feed.values()], actors: [...actors.values()].sort(byMentions), works: [...works.values()].sort(byMentions) };
+    return { posts: [...feed.values()], actors: [...actors.values()].sort(byMentions), works: [...works.values()].sort(byMentions), pending };
 }

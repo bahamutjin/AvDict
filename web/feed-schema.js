@@ -53,6 +53,13 @@ export const feedSchema = [
         ja TEXT NOT NULL, 종류 TEXT NOT NULL, 계정 TEXT NOT NULL, 주소 TEXT NOT NULL, 구분 TEXT NOT NULL DEFAULT '',
         "출처 주소" TEXT NOT NULL DEFAULT '', "처음 본 날" TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 주소)
     )`,
+    // 배우의 예전 활동명과 다른 표기(avdbs). 묶는 기준은 배우정보.main이고, 여기는 어떤 이름인지와 근거를 남긴다.
+    // 구분: 현재(찾아본 배우마다 한 줄, 이름 = 대표) / 예전 활동명 / 표기 차이. 상태: 확인 / 후보 / 아님 / 없음(avdbs에 없는 배우)
+    `CREATE TABLE IF NOT EXISTS 배우_활동명 (
+        대표 TEXT NOT NULL, 이름 TEXT NOT NULL, 한국어명 TEXT NOT NULL DEFAULT '', 구분 TEXT NOT NULL, 순서 INTEGER NOT NULL DEFAULT 0,
+        상태 TEXT NOT NULL, "근거 주소" TEXT NOT NULL DEFAULT '', "찾은 날" TEXT NOT NULL DEFAULT '', PRIMARY KEY (대표, 이름)
+    )`,
+    'CREATE INDEX IF NOT EXISTS 배우_활동명_이름 ON 배우_활동명 (이름)',
     // 배우 이름으로 모은 X 게시물(ええぬき). 광고는 빼고 저장한다. 번역은 화면에 보여 줄 대표 글에만 있다.
     `CREATE TABLE IF NOT EXISTS 배우_SNS글 (
         ja TEXT NOT NULL, 계정 TEXT NOT NULL, 원문 TEXT NOT NULL, 작성자 TEXT NOT NULL DEFAULT '', 날짜 TEXT NOT NULL DEFAULT '',

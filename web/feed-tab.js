@@ -24,9 +24,9 @@ export function sumPosts(posts) {
 }
 
 // 카드가 서로를 찾는 표와 검색할 글자를 미리 만든다.
-export function indexFeed({ posts, actors, works, sources = [] }) {
+export function indexFeed({ posts, actors, works, sources = [], pending = [] }) {
     const index = {
-        posts, actors, works, sources,
+        posts, actors, works, sources, pending,
         actorBy: new Map(actors.map(actor => [actor.ja, actor])),
         workBy: new Map(works.map(work => [work.code, work])),
         postBy: new Map(posts.map(post => [post.url, post])),
@@ -34,7 +34,7 @@ export function indexFeed({ posts, actors, works, sources = [] }) {
         text: new Map(),
     };
     for (const post of posts) for (const code of post.codes) index.postsOf.get(code)?.push(post);
-    const names = (list) => list.flatMap((ja) => { const actor = index.actorBy.get(ja); return actor ? [ja, actor.ko, actor.roman] : [ja]; });
+    const names = (list) => list.flatMap((ja) => { const actor = index.actorBy.get(ja); return actor ? [ja, actor.ko, actor.roman, ...(actor.names ?? []).flatMap(name => [name.ja, name.ko])] : [ja]; });
     const titles = (list) => list.flatMap((code) => { const work = index.workBy.get(code); return work ? [code, work.ko, work.ja] : [code]; });
     const save = (item, words) => index.text.set(item, words.map(searchKey).join('\n'));
     for (const actor of actors) save(actor, [...names([actor.ja]), ...titles(actor.codes)]);
@@ -74,7 +74,7 @@ const count = (number) => number.toLocaleString('ko');
 const stats = ({ views, likes, comments = null }) => [[views, '조회'], [likes, '추천'], [comments, '댓글']].filter(([value]) => value !== null).map(([value, label]) => `${label} ${count(value)}`).join(' · ');
 const photo = (path, alt, onerror) => make('img', { loading: 'lazy', alt, onerror, src: imageUrl(path) });
 
-export function createFeedTab({ api, say, job }) {
+export function createFeedTab({ api, apiWithLogin, say, job }) {
     let index = indexFeed({ posts: [], actors: [], works: [] });
     let loaded = false;
     let view = 'actors';
@@ -115,6 +115,7 @@ export function createFeedTab({ api, say, job }) {
         const total = index[view].length;
         $('feedCount').textContent = list.length ? `${count(list.length)}${VIEWS[view][2]}${list.length < total ? ` / 전체 ${count(total)}${VIEWS[view][2]}` : ''}`
             : total ? '조건에 맞는 것이 없습니다. 검색어나 거르기를 바꿔 보세요.' : '모은 자료가 없습니다. 새 글 가져오기를 누르세요.';
+        drawPending();
         summaries.disconnect();
         $('feedCards').replaceChildren();
         shown = 0;
@@ -227,6 +228,9 @@ export function createFeedTab({ api, say, job }) {
             make('div', { className: 'person' }, main, make('div', {},
                 make('h2', {}, name, actor.hot && hotMark()),
                 make('small', { textContent: [actor.ko && actor.ja, actor.roman].filter(Boolean).join(' · ') }),
+                ...['예전 활동명', '표기 차이'].map(kind => [kind, actor.names.filter(name => name.kind === kind)]).filter(([, names]) => names.length).map(([kind, names]) => make('p', {
+                    className: 'names', textContent: `${kind === '예전 활동명' ? kind : '다른 표기'}: ${names.map(({ ja, ko }) => (kind === '예전 활동명' && ko ? `${ko}(${ja})` : ja)).join(', ')}`,
+                })),
                 actor.sizes && make('p', { textContent: actor.sizes }),
                 facts.length > 0 && make('dl', {}, ...facts.flatMap(([label, value]) => [make('dt', { textContent: label }), make('dd', { textContent: value })])))),
             rankBadges(actor.ranks),
@@ -277,6 +281,40 @@ export function createFeedTab({ api, say, job }) {
         return card;
     }
 
+    // 같은 배우인지 확실하지 않은 이름을 사용자가 정한다.
+    function drawPending() {
+        $('feedNames').hidden = !index.pending.length;
+        $('feedNames').firstElementChild.textContent = `같은 배우인지 확인할 이름 ${index.pending.length}개`;
+        $('feedNames').lastElementChild.replaceChildren(...index.pending.map(({ main, name, ko, kind, url }) => {
+            const answer = (same) => () => job(async () => {
+                await api('feed-name-confirm', { main, name, same });
+                await load();
+                say(same ? `${name}을(를) ${main}의 ${kind}으로 묶었습니다.` : `${name}은(는) ${main}과 다른 배우로 남겼습니다.`);
+            });
+            return make('li', {}, make('span', { textContent: `${nameOf(main)}(${main})의 ${kind}: ${ko ? `${ko}(${name})` : name} ` }), link('근거', url), ' ', button('같은 배우', answer(true), { className: 'tag' }), ' ', button('다른 배우', answer(false), { className: 'tag' }));
+        }));
+    }
+
+    // 이름이 바뀐 듯한 배우를 avdbs에서 찾는다.
+    const findNames = () => job(async (each) => {
+        const { names } = await api('feed-name-todo');
+        let linked = 0;
+        let pending = 0;
+        let failed = 0;
+        await each(names, async (ja, label) => {
+            say(`${nameOf(ja)}의 예전 활동명을 avdbs에서 찾는 중 (${label})`);
+            try {
+                const result = await apiWithLogin('feed-names', { ja });
+                linked += result.linked.length;
+                pending += result.pending;
+            } catch {
+                failed++;
+            }
+        });
+        await load();
+        say(names.length ? `이름 ${linked}개를 대표 이름에 묶었습니다. 확인할 이름 ${pending}개, 실패 ${failed}명.` : '새로 찾아볼 배우가 없습니다.', failed > 0);
+    });
+
     const collect = () => job(async (each) => {
         if (!loaded) await load();
         const sources = index.sources.filter(({ collector }) => collector !== 'kone');
@@ -300,7 +338,8 @@ export function createFeedTab({ api, say, job }) {
     // 작업 중에도 카드를 보고 찾을 수 있게, 새로 읽는 버튼만 막는다.
     function refresh(busy = false) {
         for (const el of $('feed').querySelectorAll('button, input, select')) el.disabled = false;
-        $('feedCollect').disabled = $('feedReload').disabled = busy;
+        $('feedCollect').disabled = $('feedReload').disabled = $('feedFindNames').disabled = busy;
+        for (const el of $('feedNames').querySelectorAll('button')) el.disabled = busy;
         $('feedStop').disabled = !busy;
     }
 
@@ -309,6 +348,7 @@ export function createFeedTab({ api, say, job }) {
     $('feedSearch').oninput = draw;
     $('feedMore').onclick = more;
     $('feedCollect').onclick = collect;
+    $('feedFindNames').onclick = findNames;
     $('feedReload').onclick = () => job(async () => { await load(); say('피드를 새로 읽었습니다.'); });
     $('feedPrev').onclick = () => turn(-1);
     $('feedNext').onclick = () => turn(1);

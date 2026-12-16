@@ -66,14 +66,14 @@ afterEach(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-function setup(fetchPage, settings = 'TURSO_URL=libsql://sample.turso.io\nTURSO_TOKEN=test', describeWork, summarize, react) {
+function setup(fetchPage, settings = 'TURSO_URL=libsql://sample.turso.io\nTURSO_TOKEN=test', describeWork, summarize, react, names = {}) {
     dir = mkdtempSync(join(tmpdir(), 'feed-'));
     const envFile = join(dir, 'settings');
     writeFileSync(envFile, settings);
     db = new DatabaseSync(':memory:');
     db.exec('CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT, main TEXT)');
     vi.stubGlobal('fetch', fakeTurso(db));
-    return createFeed({ envFile, fetchPage, dataDir: dir, backupDir: join(dir, 'backup'), describeWork, summarize, react });
+    return createFeed({ envFile, fetchPage, dataDir: dir, backupDir: join(dir, 'backup'), describeWork, summarize, react, ...names });
 }
 
 it('공지와 중복을 빼고 새 글에만 태그를 붙인다', async () => {
@@ -104,7 +104,7 @@ it('태그 저장 실패 시 페이지 전체를 되돌린다', async () => {
     db.exec('CREATE TABLE 게시글_태그 ("게시글 주소" TEXT, 종류 TEXT, 값 TEXT CHECK (0))');
     await expect(collectPage({ url })).rejects.toThrow(/CHECK/);
     expect(db.isTransaction).toBe(false);
-    expect(db.prepare("SELECT name FROM sqlite_master WHERE name='게시글'").get()).toBeUndefined();
+    expect(db.prepare('SELECT count(*) AS n FROM 게시글').get()).toEqual({ n: 0 });
 });
 
 it('로그인 요청을 전달한다', async () => {
@@ -411,7 +411,7 @@ it('피드 탭 자료를 배우·품번·글로 묶고, 없는 이미지 파일�
         CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '', 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');
         INSERT INTO 배우정보 (ja, ko, sizes) VALUES ('新人', '신인', 'B88');
         INSERT INTO 작품정보 (품번, "한국어 제목", 배우) VALUES ('ABC-001', '제목', '신인(新人)');`);
-    expect(await show()).toEqual({ posts: [], actors: [], works: [], sources: [] });
+    expect(await show()).toEqual({ posts: [], actors: [], works: [], sources: [], pending: [] });
     db.exec(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", "글 날짜", 조회, 상태) VALUES ('p1', 'a.kr', '글', '글', '2026-01-01', 3778, '읽음'), ('p2', 'a.kr', '안 읽은 글', '안', '', NULL, '새 글');
         INSERT INTO 게시글_태그 VALUES ('p1', '배우', '新人', '소개'), ('p1', '품번', 'ABC-001', ''), ('p2', '배우', '無視', '');
         INSERT INTO 순위_기록 VALUES ('r', 'FANZA DVD', '2026-10', '배우', '新人', 5, ''), ('r', 'FANZA DVD', '2026-11', '배우', '新人', 3, '평가');
@@ -439,4 +439,32 @@ it('피드 탭 자료를 배우·품번·글로 묶고, 없는 이미지 파일�
     for (const path of ['feed/../settings.jpg', 'feed/x/../../a.jpg', 'settings', 'feed/x/none.jpg']) expect(await image(path)).toBeNull();
     for (let i = 0; i < 2; i++) expect(await image('feed/x/a%20b.jpg')).toEqual({ type: 'image/jpeg', bytes: Buffer.from([5]) });
     expect(original).toHaveBeenCalledTimes(1);
+});
+
+it('예전 활동명을 찾아 글에 나온 이름만 대표로 묶고, 불확실한 이름은 확인을 받는다', async () => {
+    const actor = { ja: '凪ひかる', ko: '나기 히카루', birth: '1998-02-17', x: '_nagihikaru', url: 'https://avdbs/1',
+        aliases: [{ ja: '有栖花あか', ko: '아스카 아카', kind: '예전 활동명' }, { ja: '汐世', ko: '시오세', kind: '예전 활동명' }, { ja: '同名子', ko: '도메이코', kind: '예전 활동명' }] };
+    const findNames = vi.fn(async ja => (ja === '凪ひかる' ? actor : null));
+    const linkNames = vi.fn();
+    const { show, nameTodo, updateNames, confirmName } = setup(vi.fn(), undefined, undefined, undefined, undefined, { findNames, linkNames });
+    db.exec(`DROP TABLE 배우정보;
+        CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
+        CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '', 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');
+        INSERT INTO 배우정보 (ja, ko, 생년월일) VALUES ('凪ひかる', '나기 히카루', '1998-02-17'), ('同名子', '도메이코', '1980-01-01');`);
+    expect(await nameTodo()).toEqual({ names: [] });
+    db.exec(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", "글 날짜", 상태) VALUES ('p1', 'a.kr', '아스카 아카(나기 히카루) 작품', 'a', '2026-01-01', '읽음');
+        INSERT INTO 게시글_태그 VALUES ('p1', '배우', '有栖花あか', '')`);
+    expect(await nameTodo()).toEqual({ names: ['凪ひかる'] });
+    expect(await updateNames({ ja: '凪ひかる' })).toEqual({ found: true, main: '凪ひかる', linked: ['有栖花あか'], pending: 1 });
+    expect(linkNames).toHaveBeenCalledWith([{ ja: '有栖花あか', main: '凪ひかる', ko: '나기 히카루' }]);
+    expect(await nameTodo()).toEqual({ names: [] });
+
+    const { actors, pending } = await show();
+    expect(actors).toMatchObject([{ ja: '凪ひかる', mentions: 1, names: [{ ja: '有栖花あか' }, { ja: '汐世' }] }]);
+    expect(pending).toMatchObject([{ main: '凪ひかる', name: '同名子' }]);
+    await confirmName({ main: '凪ひかる', name: '同名子', same: false });
+    await updateNames({ ja: '凪ひかる' });
+    expect((await show()).pending).toEqual([]);
+    expect(linkNames).toHaveBeenCalledTimes(2);
+    expect(await updateNames({ ja: '모름' })).toEqual({ found: false, linked: [], pending: 0 });
 });
