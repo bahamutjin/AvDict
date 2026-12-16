@@ -144,6 +144,61 @@ describe('mergeTable', () => {
     });
 });
 
+describe('배우 표 우선순위', () => {
+    const cup = 'B85(C컵)-W60-H90';
+    const plain = 'B85-W60-H90';
+    const other = 'B86-W60-H90';
+
+    it('어느 쪽에서 이름을 지워도 복원하고, 둘 다 고치면 CSV 이름을 쓴다', () => {
+        const names = (...list) => [['ja', 'ko', 'sizes'], ...list.map(ko => ['葵', ko, ''])];
+        const merged = mergeTable({
+            local: names('', '나', '다'), sheet: names('가', '', '라'), base: names('가', '나', '마'),
+        });
+        expect(merged.table).toEqual(names('가', '나', '다'));
+        expect(merged.rows.map(row => row.ko)).toEqual(['가', '나', '다']);
+        expect(merged.pulled).toBe(1);
+        expect(merged.changes.map(change => change.values)).toEqual([{ ko: '나' }, { ko: '다' }]);
+    });
+
+    it.each([
+        ['CSV에서 컵 삭제', plain, cup, cup, true],
+        ['시트에서 컵 삭제', cup, plain, cup, false],
+        ['양쪽 변경', plain, cup, other, true],
+        ['첫 동기화', cup, plain, null, false],
+        ['일반 치수와 기타', '미상', plain, null, true],
+        ['같은 등급에서 시트만 변경', plain, other, plain, true],
+        ['같은 등급에서 양쪽 변경', plain, other, '', false],
+    ])('%s: 출처와 갱신일, 사용 여부도 치수를 따른다', (_, mine, theirs, before, pull) => {
+        const header = ['ja', 'ko', 'source', 'updated', 'used', 'sizes'];
+        const table = (sizes, tag) => [header, ['葵', '아오이', tag, tag, tag, sizes]];
+        const local = table(mine, 'L');
+        const sheet = table(theirs, 'S');
+        const base = before === null ? null : table(before, pull ? 'S' : 'L');
+        const winner = pull ? sheet : local;
+        expect(mergeTable({ local, sheet, base })).toEqual({
+            table: winner, pulled: pull ? 4 : 0, conflicts: [],
+            rows: pull ? [{ ja: '葵', ko: '아오이', source: 'S', updated: 'S', used: 'S', sizes: theirs }] : null,
+            changes: pull ? [] : [{ id: '葵\u00010', values: { source: 'L', updated: 'L', used: 'L', sizes: mine } }],
+        });
+    });
+
+    it('첫 동기화에서 같은 등급의 치수는 충돌하고 출처는 따로 합친다', () => {
+        const header = ['ja', 'ko', 'sizes', 'source'];
+        const local = [header, ['葵', '', plain, '']];
+        const sheet = [header, ['葵', '', other, 'S']];
+        const merged = mergeTable({ local, sheet, base: null });
+        expect(merged.conflicts).toEqual([{ ja: '葵', nth: 0, column: 'sizes', csv: plain, sheet: other }]);
+        expect(merged.rows[0]).toMatchObject({ sizes: plain, source: 'S' });
+        expect(merged.table).toEqual(sheet);
+    });
+
+    it('ko가 없는 표는 컵을 지운 변경도 반영한다', () => {
+        const local = [['ja', 'sizes'], ['葵', cup]];
+        const sheet = [['ja', 'sizes'], ['葵', plain]];
+        expect(mergeTable({ local, sheet, base: local }).rows).toEqual([{ ja: '葵', sizes: plain }]);
+    });
+});
+
 describe('createSheetSync', () => {
     let dir;
     let env;

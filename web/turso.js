@@ -1,7 +1,7 @@
 // 구글 시트 대신 Turso(클라우드 SQLite)에 같은 내용을 둔다. web/sheets.gs(doGet, doPost)와 같은 요청을 받아 같은 모양으로 답하므로,
 // web/gsheet.js는 보내는 곳만 바꾸면 된다. 시트 하나가 표 하나이고, 시트의 머리글이 표의 열이다(모두 TEXT).
 // _r은 줄 순서이며 시트의 줄 번호 대신 쓴다. 열이 실제로 있으므로 Turso 웹 화면에서 표처럼 고칠 수 있다.
-// 연결은 HTTP API(POST <주소>/v2/pipeline)로 하며 추가 패키지가 필요 없다.
+// 연결은 HTTP API(POST <주소>/v3/pipeline, 조건 is_autocommit 때문에 Hrana 3)로 하며 추가 패키지가 필요 없다.
 
 // .env의 TURSO_URL을 HTTP 주소로 바꾼다. 자료가 다른 곳으로 나가지 않게 Turso 주소(시험용으로 이 PC의 turso dev)만 받는다.
 export function tursoTarget(value) {
@@ -31,7 +31,7 @@ async function pipeline(target, token, requests, options, stream, keep = false) 
     const send = options.fetch ?? fetch;
     let res;
     try {
-        res = await send(`${target}/v2/pipeline`, {
+        res = await send(`${target}/v3/pipeline`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
             body: JSON.stringify({ baton: stream?.baton, requests }),

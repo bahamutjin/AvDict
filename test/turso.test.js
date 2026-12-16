@@ -13,7 +13,7 @@ const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const TARGET = 'https://avdict-test.aws-ap-northeast-1.turso.io';
 const TOKEN = 'secret-token';
 
-// Turso HTTP API(/v2/pipeline)를 흉내 내는 가짜 서버. 실제 SQLite(node:sqlite)에서 문장을 실행한다.
+// Turso HTTP API(/v3/pipeline)를 흉내 내는 가짜 서버. 실제 SQLite(node:sqlite)에서 문장을 실행한다.
 function fakeTurso() {
     const db = new DatabaseSync(':memory:');
     const requests = [];
@@ -87,7 +87,7 @@ describe('tursoTarget', () => {
         expect(tursoTarget('libsql://avdict-jin.aws-ap-northeast-1.turso.io')).toBe('https://avdict-jin.aws-ap-northeast-1.turso.io');
         expect(tursoTarget(' https://avdict-jin.turso.io/ ')).toBe('https://avdict-jin.turso.io');
         expect(tursoTarget('http://127.0.0.1:8080')).toBe('http://127.0.0.1:8080');
-        for (const bad of ['https://evil.com', 'https://turso.io.evil.com', 'http://avdict.turso.io', 'https://x.turso.io/v2/pipeline', 'http://10.0.0.1:8080']) {
+        for (const bad of ['https://evil.com', 'https://turso.io.evil.com', 'http://avdict.turso.io', 'https://x.turso.io/v3/pipeline', 'http://10.0.0.1:8080']) {
             expect(() => tursoTarget(bad)).toThrow('TURSO_URL');
         }
     });
@@ -246,7 +246,7 @@ describe('createSheetSync를 Turso로 (배우 정보 양방향)', () => {
     });
 
     it('처음에 CSV를 올리고, 웹 화면에서 고친 칸은 CSV로, CSV에서 고친 칸은 Turso로 간다', async () => {
-        expect(turso.fetch.mock.calls[0][0]).toBe(`${TARGET}/v2/pipeline`);
+        expect(turso.fetch.mock.calls[0][0]).toBe(`${TARGET}/v3/pipeline`);
         expect(turso.table(NAME)).toEqual([['ja', 'ko', 'sizes'], ['葵', '아오이', 'B85'], ['凛', '린', '']]);
         turso.db.exec(`UPDATE "${NAME}" SET "sizes" = 'B80' WHERE "ja" = '凛'`);
         writeFileSync(csv, 'ja,ko,sizes\n葵,아오이 츠카사,B85\n凛,린,\n');

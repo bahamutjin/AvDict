@@ -26,6 +26,11 @@ export function rowIds(values) {
 const toObjects = ([header = [], ...rows]) => rows.map(row => Object.fromEntries(header.map((name, i) => [name, row[i] ?? ''])));
 const byId = (rows) => new Map(rowIds(rows.map(row => row[KEY])).map((id, i) => [id, rows[i]]).filter(([id]) => id));
 
+function sizeRank(value) {
+    if (/^B\d+\(([A-Z])컵\)-W\d+-H\d+$/.test(value)) return 2;
+    return /^B\d+-W\d+-H\d+$/.test(value) ? 1 : 0;
+}
+
 // CSV(local)와 시트(sheet)를 기준 사본(base, 마지막으로 맞춘 시트 내용)과 비교해 합친다. 모두 머리글이 첫 줄인 2차원 배열이며,
 // base가 null이면 첫 동기화다. 규칙은 docs/sheets-two-way-plan.md 2장.
 // - 한쪽에서만 바뀐 칸은 바뀐 값을, 양쪽에서 바뀐 칸은 CSV 값을 쓴다. 기준에 없는 줄은 빈 줄이 기준이다.
@@ -33,12 +38,15 @@ const byId = (rows) => new Map(rowIds(rows.map(row => row[KEY])).map((id, i) => 
 // - 줄은 지우지 않는다. 시트에서 사라진 줄은 다시 쓰고, CSV에서 사라진 줄(기준에 있음)은 CSV로 가져오지 않는다.
 // - 첫 동기화는 빈 칸 채우기와 새 줄 추가만 하고, 값이 다른 칸은 시트 값을 둔 채 conflicts로 돌려준다.
 //   기준 사본에는 시트 값이 남으므로 다음 동기화에서는 CSV만 바뀐 칸이 되어 CSV 값을 쓴다.
+// - 배우 표(ko, sizes)는 첫 동기화부터 빈 이름보다 있는 이름을, 컵 포함 치수 > 일반 치수 > 기타 순으로 우선한다.
+//   치수가 달라 한쪽을 골랐다면 source, updated, used도 그쪽 값을 쓴다.
 // 돌려주는 값: rows는 CSV에 쓸 줄(객체, 바뀌지 않았으면 null), changes는 시트에 보낼 { id, values },
 // table은 합친 뒤의 시트 내용(다음 기준 사본), pulled는 CSV로 받은 칸과 줄 수.
 export function mergeTable({ local, sheet, base }) {
     const localHeader = local[0] ?? [];
     const sheetHeader = sheet[0] ?? [];
     const header = [...localHeader, ...sheetHeader.filter(name => name && !localHeader.includes(name))];
+    const actress = header.includes('ko') && header.includes('sizes');
     const sheetRows = toObjects(sheet);
     const sheetById = byId(sheetRows);
     const baseById = base && byId(toObjects(base));
@@ -61,6 +69,25 @@ export function mergeTable({ local, sheet, base }) {
             return Object.fromEntries(header.map(name => [name, row[name] ?? '']));
         }
         const before = baseById?.get(id) ?? {};
+        function choose(name) {
+            const mine = row[name];
+            const theirs = now[name];
+            if (mine === undefined) return now;
+            if (theirs === undefined) return row;
+            if (actress && name === 'ko' && (!mine || !theirs)) return mine ? row : now;
+            if (actress && name === 'sizes') {
+                const diff = sizeRank(mine) - sizeRank(theirs);
+                if (diff) return diff > 0 ? row : now;
+            }
+            if (!baseById) {
+                if (!mine) return now;
+                return theirs ? null : row;
+            }
+            return mine === (before[name] ?? '') ? now : row;
+        }
+
+        // 열 순서와 무관하게 치수를 먼저 고른다.
+        const sizeSide = actress && (row.sizes ?? '') !== (now.sizes ?? '') ? choose('sizes') : null;
         const merged = {};
         const values = {};
         for (const name of header) {
@@ -75,20 +102,17 @@ export function mergeTable({ local, sheet, base }) {
                 if (mine) values[name] = mine;
             } else if (mine === theirs) {
                 continue;
-            } else if (!baseById) {
-                if (!mine) {
+            } else {
+                const side = ['sizes', 'source', 'updated', 'used'].includes(name) && sizeSide
+                    ? sizeSide : choose(name);
+                if (side === now) {
                     merged[name] = theirs;
                     pulled++;
-                } else if (!theirs) {
+                } else if (side === row) {
                     values[name] = mine;
                 } else {
                     conflicts.push({ ja: row[KEY], nth: Number(id.split('\u0001')[1]), column: name, csv: mine, sheet: theirs });
                 }
-            } else if (mine === (before[name] ?? '')) {   // 시트에서만 바뀐 칸
-                merged[name] = theirs;
-                pulled++;
-            } else {
-                values[name] = mine;
             }
         }
         if (Object.keys(values).length) {
