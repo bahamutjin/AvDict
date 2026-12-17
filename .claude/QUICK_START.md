@@ -13,4 +13,4 @@ PORT=4399 AVDICT_DATA=<복사본 폴더> AVDICT_ENV=<임시.env> node web/server
 - `web/server.js`나 import하는 모듈을 고치면 서버를 다시 켭니다. 먼저 진행 중인 작업이 없는지 확인합니다.
 - `web/index.html`, `web/check.js`, `web/gather.js`, `web/feed-tab.js`, `web/undo.js`, `web/subtitles.js`, `web/naming.js`는 페이지를 새로고침하면 반영됩니다(`naming.js`는 서버도 쓰므로 재시작도 필요).
 - 피드는 `turso dev --port 8090 --db-file <복사본>.db`로 시험합니다(`<임시.env>`에 `TURSO_URL=http://127.0.0.1:8090`). 복사본은 `.feed-samples/dev/`(git 제외)에 둡니다.
-- 시험 서버에 `AVDICT_ENV`를 빼면 실제 `.env`의 `SHEETS_URL`로 시험 자료가 올라갑니다.
+- 시험 서버에 `AVDICT_ENV`를 빼면 실제 `.env`의 `TURSO_URL`(없으면 `SHEETS_URL`)로 시험 자료가 올라갑니다.

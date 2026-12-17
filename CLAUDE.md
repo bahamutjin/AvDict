@@ -5,7 +5,7 @@
 품번으로 작품 정보를 조회하는 CLI(`index.js`, `lib/`)와, 폴더를 정리하는 로컬 웹 UI(`web/`)입니다.
 웹 UI는 조회, 배우명·쓰리사이즈 찾기, 제목 번역, 폴더명 변경, 이미지 저장을 합니다.
 
-**Tech Stack**: Node.js ESM(프레임워크·빌드 없음), Vitest, Windows 전용, Chrome 확장 프로그램(`extension/`)
+**Tech Stack**: Node.js ESM(프레임워크·빌드 없음), Vitest, Windows·macOS 공통(브랜치 `main` 하나), Chrome 확장 프로그램(`extension/`)
 
 ## Session Start Protocol
 
@@ -22,7 +22,8 @@
 
 ## 진행 중인 작업
 
-- 구글 시트 동기화를 Turso로 옮기는 중(2026-12-17~). 시작할 때 `docs/turso-migration-plan.md` 6장(진행 상황과 다음 할 일)을 읽고 이어갑니다.
+- 구글 시트 동기화를 Turso로 옮기는 중: 맥은 끝났고(2026-12-17) 윈도우가 남았습니다. 동기화를 고치거나 윈도우를 전환할 때 `docs/turso-migration-plan.md` 6장(진행 상황과 다음 할 일)을 읽습니다.
+- 피드 탭: 사이트를 추가하거나 수집을 고칠 때 `docs/feed-portal-spec.md`와 `docs/feed-collect-playbook.md`를 읽습니다. AVDBS는 자동으로 읽지 않습니다(2026-12-17 결정).
 
 ## Rules
 
@@ -31,5 +32,5 @@
 
 ---
 
-**Last Updated**: 2026-12-13
+**Last Updated**: 2026-12-17
 **Optimized with**: [Claude Token Optimizer](https://github.com/nadimtuhin/claude-token-optimizer)
