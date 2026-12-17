@@ -22,7 +22,9 @@ public static class Dialogs {
   }
 }`;
 
+// 맥은 선택 창을 찾지 못하므로 null을 준다(폴더 선택 시험을 생략함).
 export async function dialogs() {
+    if (process.platform !== 'win32') return null;
     const shell = spawn('powershell', ['-NoProfile', '-Command', '-'], { stdio: ['pipe', 'pipe', 'inherit'] });
     let text = '', done;
     shell.stdout.setEncoding('utf8').on('data', (data) => {

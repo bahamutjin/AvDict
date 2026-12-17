@@ -10,7 +10,8 @@ const make = (tag, props, ...children) => {
 const sizeText = (bytes) => (bytes >= 1024 ** 4 ? `${(bytes / 1024 ** 4).toFixed(2)}TB` : bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)}GB` : `${Math.ceil(bytes / 1024 ** 2)}MB`);
 const sum = (items) => items.reduce((total, { size }) => total + size, 0);
 const trimEnd = (path) => path.replace(/[\\/]$/, '');
-const driveOf = (path) => trimEnd(rootOf(path)) || path;
+// 맥에서 /Volumes 밖의 경로는 모두 시동 디스크(/)에 있다.
+const driveOf = (path) => trimEnd(rootOf(path)) || (path.startsWith('/') ? '/' : path);
 const within = (path, folder) => path.toLowerCase().startsWith(`${trimEnd(folder).toLowerCase()}${separatorOf(folder)}`);
 const grade = ({ rating }) => rating.match(/^A+/)?.[0].length ?? 0;
 const UNKNOWN = { ja: '', ko: '배우를 모르는 작품', sizes: '', homes: [] };

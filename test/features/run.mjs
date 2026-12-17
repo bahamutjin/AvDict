@@ -9,6 +9,9 @@ import { chrome, sleep } from './chrome.mjs';
 import { dialogs } from './dialog.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
+const MAC = process.platform === 'darwin';
+// 더블클릭 실행 파일(start-web.cmd, 맥은 start-web.command)을 그대로 실행한다
+const START = MAC ? ['bash', ['start-web.command']] : ['cmd.exe', ['/d', '/c', '.\\start-web.cmd']];
 const OFFLINE = process.argv.includes('--offline');
 const PORT = process.env.PORT || 4310;
 const ONLY = process.argv.find(arg => arg.startsWith('--only='))?.slice(7) || '';   // 예: --only=1. 또는 --only=9.8
@@ -33,6 +36,13 @@ async function test(id, name, work) {
     try { note = await work() ?? ''; } catch (err) { error = err.message; }
     results.push({ id, error });
     console.log(`${error ? '실패' : '통과'}  ${id.padEnd(5)}${name} (${((Date.now() - start) / 1000).toFixed(1)}초)${error || note ? `\n        ${error || note}` : ''}`);
+}
+// 폴더 선택 창을 찾는 시험(dialog.mjs)은 윈도우에서만 한다
+async function windowsOnly(id, name, work) {
+    if (!id.startsWith(ONLY)) return;
+    if (dialog) return test(id, name, work);
+    results.push({ id, skipped: true });
+    console.log(`생략  ${id.padEnd(5)}${name} (윈도우에서만)`);
 }
 async function site(id, name, work) {
     if (!id.startsWith(ONLY)) return;
@@ -65,14 +75,16 @@ const ADDED = join(REPO, 'web', 'feature-test-temp.js');   // 코드가 바뀐 �
 let server;
 async function up() {
     let log = '';
-    server = spawn('cmd.exe', ['/d', '/c', '.\\start-web.cmd'], { cwd: REPO, env, windowsHide: true });
+    server = spawn(...START, { cwd: REPO, env, windowsHide: true });
     for (const stream of [server.stdout, server.stderr]) stream.setEncoding('utf8').on('data', (text) => { log += text; });
     for (let i = 0; i < 80 && !log.includes('이 창을 닫으면'); i++) await sleep(250);
     check(log.includes('이 창을 닫으면'), `켜지지 않음: ${log}`);
 }
 // 선택 창이 스스로 닫히는지 보려고 하위 프로세스는 남기고 서버만 끈다.
-const down = () => execFileSync('powershell', ['-NoProfile', '-Command',
-    `Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }; exit 0`]);
+const down = () => MAC
+    ? execFileSync('bash', ['-c', `lsof -ti tcp:${PORT} -sTCP:LISTEN | xargs kill -9 2>/dev/null; exit 0`])
+    : execFileSync('powershell', ['-NoProfile', '-Command',
+        `Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }; exit 0`]);
 
 // ---- 화면 조작 ----
 const c = await chrome(9339);
@@ -117,7 +129,7 @@ try {
         same(await c.js('document.title'), 'AvDict 폴더 조회');
     });
     await test('1.2', '이미 켜져 있으면 화면만 연다', () => {
-        const text = execFileSync('cmd.exe', ['/d', '/c', '.\\start-web.cmd'], { cwd: REPO, env, encoding: 'utf8', windowsHide: true });
+        const text = execFileSync(...START, { cwd: REPO, env, encoding: 'utf8', windowsHide: true });
         check(text.includes('이미 켜져 있어'), text);
     });
     await test('1.3', '꺼지면 한국어로 알리고, 다시 켜면 이어서 쓴다', async () => {
@@ -159,20 +171,20 @@ try {
     });
 
     // ---- 2. 폴더 선택 ----
-    await test('2.1', '선택 창이 3초 안에 맨 위에 뜬다', async () => {
+    await windowsOnly('2.1', '선택 창이 3초 안에 맨 위에 뜬다', async () => {
         await setPath(NEW);
         const time = await choose();
         check(time < 3, `${time}초`);
         check(await dialog.top(), '맨 위가 아님');
         return `${time.toFixed(1)}초`;
     });
-    await test('2.2', '고른 폴더를 바로 읽는다', async () => {
+    await windowsOnly('2.2', '고른 폴더를 바로 읽는다', async () => {
         await sleep(800);
         await dialog.ok();
         await says('찾았습니다');
         same(await c.js(`document.getElementById('path').value`), NEW);
     });
-    await test('2.3', '취소하면 목록을 그대로 둔다', async () => {
+    await windowsOnly('2.3', '취소하면 목록을 그대로 둔다', async () => {
         const before = (await rows()).length;
         await choose();
         await sleep(800);
@@ -180,19 +192,19 @@ try {
         await says('취소');
         same((await rows()).length, before, '줄 수');
     });
-    await test('2.4', '다시 눌러도 창은 하나다', async () => {
+    await windowsOnly('2.4', '다시 눌러도 창은 하나다', async () => {
         await choose();
         await choose();
         await sleep(2000);
         same(await dialog.count(), 1, '창 수');
     });
-    await test('2.5', '창이 떠 있을 때 경로를 입력해 읽는다', async () => {
+    await windowsOnly('2.5', '창이 떠 있을 때 경로를 입력해 읽는다', async () => {
         await read(join(NEW, '안쪽'));
         await sleep(500);
         same(await dialog.count(), 0, '창 수');
         same((await rows()).length, 1, '줄 수');
     });
-    await test('2.6', '새로고침하거나 끄면 창도 닫힌다', async () => {
+    await windowsOnly('2.6', '새로고침하거나 끄면 창도 닫힌다', async () => {
         await choose();
         await c.go(PAGE);
         await sleep(700);
@@ -541,7 +553,7 @@ try {
         await read(SCATTER, '명을 찾았습니다');
         const list = await actors();
         same(list.map(r => [r[0].split('\n')[0], r[1]]), [['▸ 아오이 츠카사', '3개'], ['▸ 아이카', '1개']]);
-        check(list[0][2] === `${TEMP.slice(0, 2)} 3개` && list[0][4].startsWith('AAA') && list[0][4].includes('얼굴9 몸매8') && list[0][5] === '중복 품번 1개', list[0].join(' | '));
+        check(list[0][2] === `${MAC ? '/' : TEMP.slice(0, 2)} 3개` && list[0][4].startsWith('AAA') && list[0][4].includes('얼굴9 몸매8') && list[0][5] === '중복 품번 1개', list[0].join(' | '));
     });
     await test('13.2', '배우를 누르면 작품마다 있는 위치를 보여준다', async () => {
         await openActor('아오이');
@@ -638,7 +650,7 @@ try {
 } finally {
     rmSync(ADDED, { force: true });
     down();
-    dialog.close();
+    dialog?.close();
     await c.close();
     await sleep(500);
     rmSync(TEMP, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
