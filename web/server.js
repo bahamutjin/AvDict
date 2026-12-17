@@ -30,6 +30,7 @@ import { isCensored, parseWords, toTranslate, translateInOrder } from './uncenso
 import { watchVersion } from './version.js';
 import { updateWorks, worksIn } from './works.js';
 import { createFeed } from './feed.js';
+import { readCounts, readLabel } from './turso.js';
 import { createBridge } from './bridge.js';
 import { actressCsv, chooseFolder, otherDrives, prepareChooser, showFolder } from './platform.js';
 import { WAIT_LIMIT } from '../lib/chrome.js';
@@ -639,6 +640,8 @@ const API = {
     '/api/sheets-sync': async () => sheetsReport(...await Promise.all([sheets.sync(true), actorSheet.sync(true)])),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
     '/api/feed': () => feed.show(),
+    // 서버를 켠 뒤 곳별로 Turso에서 읽은 행 수(많은 순)
+    '/api/db-reads': () => Object.fromEntries([...readCounts].sort((a, b) => b[1] - a[1])),
     '/api/feed-post': ({ url, again }) => feed.collectPost({ url, again }),
     '/api/feed-page': ({ url, page }) => feed.collectPage({ url, page }),
     '/api/feed-collect': ({ url, pages, again, offline }) => feed.collect({ url, pages, again, offline }),
@@ -730,7 +733,7 @@ const server = createServer(async (req, res) => {
         const body = await readJson(req, req.url === '/ext/result' ? 30_000_000 : 10_000);
         const aborted = new AbortController();
         res.on('close', () => aborted.abort());
-        send(200, await handler(body, aborted.signal));
+        send(200, await readLabel.run(req.url, () => handler(body, aborted.signal)));
     } catch (err) {
         send(400, { error: err.message, login: err.site });
     }

@@ -5,7 +5,7 @@ import { join } from 'path';
 import { createRequire } from 'module';
 import { createSheetSync, rowIds } from '../web/gsheet.js';
 import { parseCsv, toCsv } from '../web/history.js';
-import { tursoImport, tursoRequest, tursoTarget } from '../web/turso.js';
+import { readCounts, readLabel, tursoImport, tursoRequest, tursoRun, tursoTarget } from '../web/turso.js';
 
 // Vitest 1이 node:sqlite를 import로 읽지 못해 require로 불러온다.
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -259,4 +259,12 @@ describe('createSheetSync를 Turso로 (배우 정보 양방향)', () => {
         expect(readFileSync(join(dir, '.sheets-sent.json'), 'utf-8')).not.toContain(TOKEN);
         expect(JSON.parse(readFileSync(join(dir, '.sheets-sent.json'), 'utf-8')).target).toBe(TARGET);
     });
+});
+
+it('읽은 행 수를 요청 이름별로 센다', async () => {
+    const reply = rows_read => ({ json: async () => ({ results: [{ type: 'ok', response: { type: 'batch', result: { step_results: [{ cols: [], rows: [], rows_read }, { cols: [], rows: [], rows_read: 2 }, { cols: [], rows: [] }, null] } } }, { type: 'ok', response: { type: 'close' } }] }), ok: true, status: 200 });
+    readCounts.clear();
+    await readLabel.run('/api/feed', () => tursoRun(TARGET, TOKEN, [['SELECT 1']], { fetch: async () => reply(5) }));
+    await tursoRun(TARGET, TOKEN, [['SELECT 1']], { fetch: async () => reply(1) });
+    expect(Object.fromEntries(readCounts)).toEqual({ '/api/feed': 7, '요청 밖(자동 동기화 등)': 3 });
 });

@@ -255,9 +255,15 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             [ja, kind, source, order, stored.path, date]];
     }
 
+    // 받은 배우 이미지 목록. 글마다 표 전체를 읽으면 읽은 행이 많아지므로 10분 동안 같은 목록을 쓴다.
+    // actorImage가 새로 받은 것을 이 목록에 더한다. 다른 PC가 받은 것은 10분 뒤에 보인다(다시 받아도 같은 파일).
+    let saved = null;
     async function savedImages(run) {
-        const [result] = await run([['SELECT ja, 종류, "출처 주소", 순서 FROM 배우_이미지']]);
-        return new Set(values(result).map(row => row.join('\n')));
+        if (!saved || saved.until <= Date.now()) {
+            const [result] = await run([['SELECT ja, 종류, "출처 주소", 순서 FROM 배우_이미지']]);
+            saved = { keys: new Set(values(result).map(row => row.join('\n'))), until: Date.now() + 600000 };
+        }
+        return saved.keys;
     }
 
     // 글 대표 이미지

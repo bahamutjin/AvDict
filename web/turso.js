@@ -12,6 +12,19 @@ export function tursoTarget(value) {
     throw new Error('.env의 TURSO_URL이 Turso 주소(libsql://<DB 이름>-<조직>.turso.io)가 아닙니다.');
 }
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+// 무료 요금제 한도를 넘지 않게 읽은 행 수를 곳별로 센다. 이름은 서버가 요청마다 붙인다(없으면 '요청 밖').
+export const readLabel = new AsyncLocalStorage();
+export const readCounts = new Map();
+function countReads(results) {
+    const steps = results.flatMap(result => result?.step_results ?? [result]);
+    const rows = steps.reduce((sum, step) => sum + (Number(step?.rows_read) || 0), 0);
+    if (!rows) return;
+    const label = readLabel.getStore() ?? '요청 밖(자동 동기화 등)';
+    readCounts.set(label, (readCounts.get(label) ?? 0) + rows);
+}
+
 const quote = (name) => `"${String(name).replace(/"/g, '""')}"`;
 const text = (value) => ({ type: 'text', value: String(value) });
 const cell = (value) => (value.type === 'null' ? '' : String(value.value ?? ''));
@@ -52,7 +65,9 @@ async function pipeline(target, token, requests, options, stream, keep = false) 
     if (failed) throw new Error(`Turso 오류: ${failed.error?.message ?? '알 수 없음'}`);
     if (keep && (!result.baton || typeof result.baton !== 'string')) throw new Error('Turso 연결을 이어갈 baton이 없습니다.');
     if (!results || requests.some((req, i) => results[i]?.response?.type !== req.type)) throw new Error('Turso 응답이 올바르지 않습니다.');
-    return results.map(item => item.response.result);
+    const out = results.map(item => item.response.result);
+    countReads(out);
+    return out;
 }
 
 const ok = step => ({ type: 'ok', step });
