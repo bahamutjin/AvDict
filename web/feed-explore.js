@@ -19,10 +19,10 @@ export const siteNames = (posts) => [...new Set(posts.map(post => post.site).fil
 // 품번 하나라도 LTX면 LTX 글로 본다. workBy: 품번 → 작품
 const isLtx = (post, workBy) => post.ltx || post.codes.some(code => workBy?.get(code)?.ltx);
 
-// 격자에 보일 글: 이미지가 있고, 사이트·기간·LTX 거르기에 맞는 것
-export function filterTiles(posts, { site = '', days = '', ltx = false, today = '', workBy } = {}) {
+// 격자에 보일 글: 이미지가 있고(못 읽은 사진 broken은 빼고), 사이트·기간·LTX 거르기에 맞는 것
+export function filterTiles(posts, { site = '', days = '', ltx = false, today = '', workBy, broken } = {}) {
     const start = periodStart(days, today);
-    return posts.filter(post => post.image
+    return posts.filter(post => post.image && !broken?.has(post.image)
         && (!site || post.site === site)
         && (!start || (post.date ?? '').slice(0, 10) >= start)
         && (!ltx || isLtx(post, workBy)));
@@ -125,11 +125,35 @@ function addStyle() {
     document.head.append(make('style', { id: 'feed-explore-style', textContent: STYLE }));
 }
 
-// 정사각 타일: 사진 위 아래쪽에 반투명 띠(첫 배우 이름, 사이트 · 조회). 사진을 못 읽으면 타일을 뺀다.
-function tile(post, actorBy, onopen) {
+// 못 읽은 사진 경로(이 PC에 없는 사진 등). 격자를 다시 그려도 그 타일을 다시 만들지 않는다.
+const broken = new Set();
+// 그리기 전에 사진을 미리 읽어 본다. 못 읽은 것은 broken에 넣어 타일이 생겼다 사라지지 않게 한다.
+// 경로마다 한 번만 읽고, PROBE_WAIT보다 오래 걸리면 기다리지 않는다(그 타일은 위 onerror가 뺀다).
+const PROBE_WAIT = 3000;
+const probes = new Map();
+function probe(path) {
+    if (!probes.has(path)) probes.set(path, new Promise((resolve) => {
+        const img = new Image();
+        img.onload = resolve;
+        img.onerror = () => { broken.add(path); resolve(); };
+        img.src = imageUrl(path);
+    }));
+    return probes.get(path);
+}
+const probeAll = (posts) => Promise.race([
+    Promise.all(posts.filter(post => post.image).map(post => probe(post.image))),
+    new Promise(resolve => setTimeout(resolve, PROBE_WAIT)),
+]);
+
+// 정사각 타일: 사진 위 아래쪽에 반투명 띠(첫 배우 이름, 사이트 · 조회). 사진을 못 읽으면 타일을 빼고 onbroken을 부른다.
+function tile(post, actorBy, onopen, onbroken) {
     const { name, meta, label } = tileCaption(post, actorBy);
     return button('', () => onopen(post.url), { className: 'tile', title: post.title || label, ariaLabel: `${label} 글 보기` },
-        photo(post.image, ({ target }) => target.closest('.tile')?.remove()),
+        photo(post.image, ({ target }) => {
+            broken.add(post.image);
+            target.closest('.tile')?.remove();
+            onbroken?.();
+        }),
         make('span', { className: 'band', ariaHidden: 'true' }, name && make('strong', { textContent: name }), meta && make('small', { textContent: meta })));
 }
 
@@ -163,14 +187,25 @@ export function mountExplore(section, ctx) {
     function draw() {
         siteSelect.value = choice.site;
         for (const node of periodButtons) node.ariaPressed = String(node.value === choice.days);
-        const tiles = filterTiles(loaded, { ...choice, today: localDay(), workBy: pager.workBy });
-        grid.replaceChildren(...tiles.map(post => tile(post, pager.actorBy, open)));
+        const tiles = filterTiles(loaded, { ...choice, today: localDay(), workBy: pager.workBy, broken });
+        grid.replaceChildren(...tiles.map(post => tile(post, pager.actorBy, open, recount)));
+        showStatus();
+    }
+
+    // 안내의 글 수는 보이는 타일 수. 끝이 보이면 다음 묶음을 읽게 다시 지켜본다.
+    function showStatus() {
+        const shown = grid.childElementCount;
         const left = needMore();
         status.textContent = !loaded.length && left ? '글을 읽는 중입니다.'
-            : tiles.length ? `글 ${count(tiles.length)}개${left ? '' : ' · 끝까지 봤습니다'}`
+            : shown ? `글 ${count(shown)}개${left ? '' : ' · 끝까지 봤습니다'}`
                 : left ? '맞는 글을 더 찾는 중입니다.' : '맞는 글이 없습니다.';
         ending.unobserve(end);
         if (left) ending.observe(end);
+    }
+    // 사진이 한꺼번에 여럿 실패해도 안내는 한 프레임에 한 번만 고친다(격자는 다시 그리지 않음).
+    let counting = 0;
+    function recount() {
+        if (!counting) counting = requestAnimationFrame(() => { counting = 0; showStatus(); });
     }
 
     function fillSites() {
@@ -179,8 +214,9 @@ export function mountExplore(section, ctx) {
         siteSelect.replaceChildren(make('option', { value: '', textContent: '모든 사이트' }), ...names.map(name => make('option', { value: name, textContent: name })));
     }
 
+    let probing = false;   // 사진을 미리 읽는 동안에는 다음 묶음을 읽지 않는다(묶음 순서 유지).
     async function more() {
-        if (!needMore()) return;
+        if (probing || !needMore()) return;
         let posts;
         try {
             posts = await pager.more();
@@ -190,6 +226,11 @@ export function mountExplore(section, ctx) {
             return;
         }
         if (!posts) return;
+        const list = loaded;
+        probing = true;
+        await probeAll(posts);
+        probing = false;
+        if (list !== loaded) return more();   // 기다리는 동안 처음부터 다시 읽었다.
         loaded.push(...byViews(posts));
         fillSites();
         draw();
@@ -214,12 +255,14 @@ export function mountExplore(section, ctx) {
             return;
         }
         if (mine !== round) return;
+        await probeAll(found.posts ?? []);
+        if (mine !== round) return;
         drawResults(found);
     }
 
     function drawResults({ actors = [], works = [], posts = [] }) {
         const actorBy = new Map(actors.map(actor => [actor.ja, actor]));
-        const pictured = posts.filter(post => post.image);
+        const pictured = filterTiles(posts, { broken });
         const parts = [];
         if (actors.length) parts.push(make('h3', { textContent: `배우 ${count(actors.length)}` }), make('ul', { className: 'people' }, ...actors.map((actor) => {
             const path = mainPhoto(actor.images ?? []);
@@ -305,7 +348,7 @@ export async function openPost(container, ctx, url) {
             ...marks.map(mark => make('span', { className: 'badge', textContent: mark }))),
         memo && make('p', { className: 'memo', textContent: memo }),
         summary && make('p', { textContent: summary }));
-    const pictured = related.filter(other => other.image && other.url !== post.url);
+    const pictured = filterTiles(related, { broken }).filter(other => other.url !== post.url);
 
     dialog.replaceChildren(top, ...[
         post.image && make('img', { className: 'big', alt: '', src: imageUrl(post.image), onerror: ({ target }) => target.remove() }),

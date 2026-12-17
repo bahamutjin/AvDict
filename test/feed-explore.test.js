@@ -28,6 +28,13 @@ it('이미지 없는 글은 빼고 사이트·기간·LTX로 거른다', () => {
     expect(urls(filterTiles(posts, { ltx: true, workBy: new Map([['ABC-001', { ltx: true }]]) }))).toEqual(['a', 'b']);
 });
 
+it('못 읽은 사진의 글은 격자에 다시 넣지 않는다', () => {
+    const broken = new Set(['img/a.jpg', 'img/d.jpg']);
+    expect(urls(filterTiles(posts, { broken }))).toEqual(['b']);
+    expect(urls(filterTiles(posts, { site: '코네', broken }))).toEqual([]);
+    expect(urls(filterTiles(posts, { broken: new Set() }))).toEqual(['a', 'b', 'd']);
+});
+
 it('가장 오래된 글이 기간보다 앞이면 더 읽지 않는다', () => {
     expect(pastPeriod(posts, '7', today)).toBe(true);
     expect(pastPeriod(posts, '', today)).toBe(false);
