@@ -4,12 +4,16 @@ const total = Number(process.argv[2]) || Infinity;
 const time = () => new Date().toTimeString().slice(0, 8);
 let done = 0;
 let misses = 0;
+let drops = 0;
 while (done < total) {
     const response = await fetch('http://localhost:4310/api/feed-notes', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit: Math.min(5, total - done) }),
     }).catch(() => null);
     const result = response ? await response.json().catch(() => null) : null;
+    // 연결 실패는 서버 재시작이나 긴 묶음(fetch는 5분까지만 기다림)일 수 있어 30초 뒤 3번까지 다시 한다.
+    if (!response && drops < 3) { drops++; console.log(`${time()} 연결 실패, 30초 뒤 다시 합니다(${drops}/3).`); await new Promise(r => setTimeout(r, 30000)); continue; }
     if (!response?.ok || !result) { console.log(`${time()} 서버 오류: ${result?.error ?? '연결 실패'}. 다시 실행하면 이어서 합니다.`); process.exit(1); }
+    drops = 0;
     done += result.posts;
     console.log(`${time()} 글 ${result.posts}개, 항목 ${result.items}개 정리(누적 글 ${done})${result.failed.length ? `, 실패 ${result.failed.map(f => f.error).join(' / ')}` : ''}`);
     // 실패한 글은 '실패'로 적히므로 한 번은 넘어가고, 두 묶음 연달아 하나도 못 하면 멈춘다(AI 한도 등).
