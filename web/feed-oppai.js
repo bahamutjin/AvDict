@@ -22,17 +22,17 @@ export const progressLabel = ({ done, total }) => (!total ? `${done}명` : done 
 const STYLE = `
 #feed .op-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}
 #feed .op-bar button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:var(--on)}
-#feed .op-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
-#feed .op-card{height:auto;align-items:stretch;display:flex;flex-direction:column;gap:4px;min-height:0;padding:0 0 8px;text-align:left;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+#feed .op-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(180px*var(--grid-scale,1))),1fr));gap:12px}
+#feed .op-card{height:auto;align-items:stretch;display:flex;flex-direction:column;gap:4px;min-height:0;padding:0 0 8px;text-align:left;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;font-size:calc(16px*var(--card-scale,1))}
 #feed .op-card .op-chest{width:100%;aspect-ratio:2/1;object-fit:cover;background:var(--field)}
 #feed .op-card .op-who{display:flex;gap:8px;align-items:center;padding:0 8px}
-#feed .op-face{width:40px;height:40px;border-radius:50%;object-fit:cover;background:var(--field);flex:none}
+#feed .op-face{width:calc(40px*var(--card-scale,1));height:calc(40px*var(--card-scale,1));border-radius:50%;object-fit:cover;background:var(--field);flex:none}
 #feed .op-face.big{width:96px;height:96px}
 #feed .op-card small,#feed .op-card .op-score{padding:0 8px}
 #feed .op-progress{color:var(--soft);font-weight:400;font-size:14px}
 #feed .op-score{color:var(--main);font-weight:600}
 #feed .op-tags{display:flex;flex-wrap:wrap;gap:4px;padding:0 8px}
-#feed .op-tags span{padding:1px 8px;font-size:13px;border:1px solid var(--line);border-radius:999px}
+#feed .op-tags span{padding:1px 8px;font-size:calc(13px*var(--card-scale,1));border:1px solid var(--line);border-radius:999px}
 #feed .op-dot{display:inline-block;width:10px;height:10px;margin-right:4px;border-radius:50%;vertical-align:-1px}
 #feed .op-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 #feed .op-head > img{width:100%;border-radius:var(--radius);background:var(--field)}

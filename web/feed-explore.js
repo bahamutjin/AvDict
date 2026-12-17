@@ -75,7 +75,8 @@ const STYLE = `
 #feedExplore .filters label{display:inline-flex;align-items:center;gap:4px;color:var(--ink)}
 #feedExplore h3{margin:16px 0 8px;font-size:16px}
 #feedExplore .status{margin:8px 0;color:var(--soft)}
-#feedExplore .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+#feedExplore .grid{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:4px}
+#feed[data-columns="1"] #feedExplore :not(.related)>.grid{max-width:640px;margin:0 auto}
 #feedExplore .tile{position:relative;display:block;width:100%;min-height:0;aspect-ratio:1/1;padding:0;overflow:hidden;background:var(--field);border:0;border-radius:var(--radius);cursor:pointer}
 #feedExplore .tile img{display:block;width:100%;height:100%;object-fit:cover}
 #feedExplore .band{position:absolute;inset:auto 0 0 0;display:flex;flex-direction:column;padding:4px 8px;text-align:left;color:var(--ink);background:color-mix(in srgb,var(--bg) 72%,transparent);font-size:13px;line-height:1.3}
@@ -85,8 +86,8 @@ const STYLE = `
 #feedExplore .person{display:flex;flex-direction:column;align-items:center;gap:4px;width:84px;min-height:0;padding:4px;color:var(--ink);background:none;border:0;font-size:13px;overflow-wrap:anywhere}
 #feedExplore .person img,#feedExplore .person .blank{width:64px;height:64px;border-radius:var(--pill);object-fit:cover;background:var(--field)}
 #feedExplore .blank{display:grid;place-items:center;color:var(--soft)}
-#feedExplore .works{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
-#feedExplore .work{display:flex;flex-direction:column;gap:4px;min-height:0;padding:6px;text-align:left;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);font-size:13px;overflow-wrap:anywhere}
+#feedExplore .works{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(140px*var(--grid-scale,1))),1fr));gap:10px}
+#feedExplore .work{display:flex;flex-direction:column;gap:4px;min-height:0;padding:6px;text-align:left;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);font-size:calc(13px*var(--card-scale,1));overflow-wrap:anywhere}
 #feedExplore .work img,#feedExplore .work .blank{width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:var(--radius);background:var(--field)}
 #feedExplore .work small{color:var(--soft)}
 #feedExplore .end{height:1px}

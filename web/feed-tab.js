@@ -115,9 +115,9 @@ export function timeAgo(date, now = new Date()) {
         : minutes < 43200 ? `${Math.floor(minutes / 1440)}일 전` : day;
 }
 
-// 테마와 홈 카드 열. 값은 브라우저(localStorage)에 기억한다. 색은 index.html의 [data-feed-theme]에 있다.
+// 테마와 목록 열(홈·저장 글 카드는 N열, 배우·가슴 격자는 카드 크기가 단계로 바뀐다). 값은 브라우저(localStorage)에 기억한다. 색은 index.html의 [data-feed-theme]에 있다.
 export const THEMES = [['default', '기본'], ['dark', '다크'], ['sexy', '섹시'], ['modern', '모던'], ['cute', '큐트']];
-export const COLUMNS = [['1', '1열'], ['2', '2열']];
+export const COLUMNS = [['1', '1열'], ['2', '2열'], ['3', '3열']];
 export const THEME_KEY = 'feedTheme';
 export const COLUMNS_KEY = 'feedColumns';
 // 기억한 값이 목록에 없으면 첫 값(기본, 1열)
@@ -554,7 +554,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
         node.dataset.feedTheme = value;   // 견본은 자기 테마의 색으로 칠해진다.
         return node;
     }));
-    $('feedColumns').replaceChildren(...COLUMNS.map(([value, label]) => button('', () => choose(COLUMNS_KEY, value, 'data-columns', 'feedColumns'), { className: 'swatch', value, title: `홈 카드 ${label}` }, chips(Number(value)), label)));
+    $('feedColumns').replaceChildren(...COLUMNS.map(([value, label]) => button('', () => choose(COLUMNS_KEY, value, 'data-columns', 'feedColumns'), { className: 'swatch', value, title: `목록 ${label} 보기` }, chips(Number(value)), label)));
     choose(THEME_KEY, readChoice(localStorage, THEME_KEY, THEMES), 'data-feed-theme', 'feedThemes');
     choose(COLUMNS_KEY, readChoice(localStorage, COLUMNS_KEY, COLUMNS), 'data-columns', 'feedColumns');
 
