@@ -7,6 +7,7 @@
 | `docs/HANDOFF.md` | 시작할 때. 맥과 윈도우가 서로 넘기는 할 일(모두 끝나면 지움) |
 | `docs/windows-viewer.md` | 윈도우에서 작업할 때(보기 전용 설정) |
 | `docs/turso-migration-plan.md` | 동기화를 고칠 때. Turso 설계와 진행 상황(6장) |
+| `docs/db-sharing-design.md` | 맥 수집 전용 + DB 공유를 구현할 때. 마스터 → 배우 정보 역방향 채우기, 번역·조회 캐시 공유, 단계(4장) |
 | `docs/sheets-two-way-plan.md` | 배우 정보 합치기 규칙(2장)과 인터페이스를 볼 때 |
 | `docs/feed-portal-spec.md` | 피드 자료(표)와 규칙을 볼 때 |
 | `docs/feed-collect-playbook.md` | 피드에 사이트를 추가하거나 수집기를 맡길 때 |
