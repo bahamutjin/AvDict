@@ -60,6 +60,24 @@ export const feedSchema = [
         상태 TEXT NOT NULL, "근거 주소" TEXT NOT NULL DEFAULT '', "찾은 날" TEXT NOT NULL DEFAULT '', PRIMARY KEY (대표, 이름)
     )`,
     'CREATE INDEX IF NOT EXISTS 배우_활동명_이름 ON 배우_활동명 (이름)',
+    // 글에 적힌 작품의 출시일과 제작사. 글마다 한 줄이고, 제작사는 적힌 그대로 둔다(표기 통합은 나중에).
+    // 작품정보.발매일은 빈 칸일 때만 이 값으로 채우고, 다르면 덮어쓰지 않고 화면에 보여 준다.
+    `CREATE TABLE IF NOT EXISTS 작품_글정보 (
+        품번 TEXT NOT NULL, "출처 주소" TEXT NOT NULL, 출시일 TEXT NOT NULL DEFAULT '', 제작사 TEXT NOT NULL DEFAULT '',
+        "찾은 날" TEXT NOT NULL DEFAULT '', PRIMARY KEY (품번, "출처 주소")
+    )`,
+    // 글에 적힌 활동 기간. 시작·끝·복귀일은 아는 데까지만 적는다('2013', '2016-04', '2026-02-03').
+    // 끝이 비어 있으면 활동 중이거나 글에 없는 것이다. 원문: 글에 적힌 그대로('2013 – 2022').
+    `CREATE TABLE IF NOT EXISTS 배우_글정보 (
+        ja TEXT NOT NULL, "출처 주소" TEXT NOT NULL, "활동 시작" TEXT NOT NULL DEFAULT '', "활동 끝" TEXT NOT NULL DEFAULT '',
+        복귀일 TEXT NOT NULL DEFAULT '', "활동 원문" TEXT NOT NULL DEFAULT '', "찾은 날" TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (ja, "출처 주소")
+    )`,
+    // 글에 「이전 예명」으로 적힌 이름. 사용자가 같은 배우라고 확인해야 배우_활동명으로 묶는다.
+    `CREATE TABLE IF NOT EXISTS 배우_예명후보 (
+        ja TEXT NOT NULL, 이름 TEXT NOT NULL, 한국어명 TEXT NOT NULL DEFAULT '', "출처 주소" TEXT NOT NULL DEFAULT '',
+        "찾은 날" TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 이름)
+    )`,
     // 배우 이름으로 모은 X 게시물(ええぬき). 광고는 빼고 저장한다. 번역은 화면에 보여 줄 대표 글에만 있다.
     `CREATE TABLE IF NOT EXISTS 배우_SNS글 (
         ja TEXT NOT NULL, 계정 TEXT NOT NULL, 원문 TEXT NOT NULL, 작성자 TEXT NOT NULL DEFAULT '', 날짜 TEXT NOT NULL DEFAULT '',
