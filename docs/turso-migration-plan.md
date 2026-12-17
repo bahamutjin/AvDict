@@ -107,7 +107,7 @@ Turso HTTP API(`POST <주소>/v2/pipeline`, `Authorization: Bearer <토큰>`)로
 | E | A·B에서 나온 문제 고치기. 5초 제한 때문에 트랜잭션을 요청 한 번(`batch`와 조건)으로 보내는 방식도 검토 | Codex(`--write`) | 끝남 | A, B | 쓰기는 요청 2번(조건 달린 `batch`로 쓰기·COMMIT·ROLLBACK), 옮기기는 3번(COMMIT 전에 다시 읽어 비교). `npm test` 319개 통과 |
 | F | 4장 2번: 실제 DB로 시험 | Claude | 끝남 | D, E | 2026-12-17: 옮기기 스크립트로 세 표(948·317·1052줄) 모두 "같음", 약 27초(대부분 시트 읽기). 시험 서버 첫 동기화 3.5초, 값이 다른 칸 0개. Turso에서 고친 칸이 CSV로, CSV에서 고친 칸이 Turso로 들어옴. 시험 뒤 세 표를 지워 DB는 빈 상태 |
 | G | 이 표와 README 최신화 | Codex(`--write`, 문서만) | 끝남 | F | README_kr.md에 토큰 형식, 옮기기 비교, 5초 제한, 보관 해제(`turso group unarchive tokyo`)를 적음 |
-| H | 4장 3~6번: 두 PC 전환 | 사용자(맥 확인은 Claude) | **맥 끝남, 윈도우 남음** | G | 2026-12-17 맥: 시트와 마지막 동기화 → 실제 `.env`에 `TURSO_URL`·`TURSO_TOKEN` 추가(`SHEETS_URL` 둠) → 옮기기 스크립트 세 표 "같음"(948·317·1052줄) → Turso로 동기화, 값이 다른 칸 0개, 줄 수 그대로. 윈도우: `git pull`, 그 PC에서 `turso db tokens create avdict`로 토큰을 받아 `.env`에 두 줄 추가, 동기화 창에서 값이 다른 칸 0개 확인 |
+| H | 4장 3~6번: 두 PC 전환 | 사용자(맥 확인은 Claude) | **끝남** | G | 2026-12-17 맥: 시트와 마지막 동기화 → 실제 `.env`에 `TURSO_URL`·`TURSO_TOKEN` 추가(`SHEETS_URL` 둠) → 옮기기 스크립트 세 표 "같음"(948·317·1052줄) → Turso로 동기화, 값이 다른 칸 0개, 줄 수 그대로. 윈도우: `git pull`, 그 PC에서 `turso db tokens create avdict`로 토큰을 받아 `.env`에 두 줄 추가, 동기화 창에서 값이 다른 칸 0개 확인. 2026-12-17 윈도우 끝남: 보기 전용(`AVDICT_ROLE=viewer`)으로 Turso 첫 동기화. 값이 다른 칸 목록은 놓쳤으나 맥이 기준 사본과 비교해 덮어쓴 칸 없음을 확인 |
 | J | 배우 정보 동기화 우선순위(이름 > 쓰리사이즈, 컵 우선)와 마스터 표·변경 이력(3.4.1) | Codex 구현, Claude 검토·시험 | 끝남 | — | `615c812`. 로컬 `turso dev`로 이력이 쌓이는 것 확인, 실제 DB에 설치(배우 1,041명, 작품 317개), 설치 뒤 실제 동기화 정상 |
 | I | 4장 7번: `SHEETS_URL`과 Apps Script 코드를 지울지 결정 | 사용자 | 안 함 | H 뒤 며칠 | 피드의 사이트 목록(`/api/feed-sites`)도 `SHEETS_URL`로 구글 시트를 읽으므로, 지우려면 이것부터 옮긴다. 2026-12-17 08시 맥 동기화 정상(이력 527·작품 162·배우 1,066줄, 값이 다른 칸 0개) |
 
