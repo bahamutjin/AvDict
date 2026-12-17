@@ -312,8 +312,15 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
         { ja: '既存', 종류: '글', 경로: expect.stringMatching(/^feed\/blog\.kskjapan-store\.com\/[ab]-ko\/1\.png$/), 출처: expect.stringContaining('/b-ko/') },
     ]);
     expect(readFileSync(join(dir, 'feed', 'actors', '新人', 'profile.jpg'))).toEqual(Buffer.from([8]));
-    expect(await collect({ url: `${ksk}/ko/category/rankings-ko/` })).toMatchObject({ read: 0, skipped: 2 });
-    expect(summarize).toHaveBeenCalledTimes(2);
+    // 1쪽 글을 모두 읽었으므로 2쪽은 읽지 않는다. again이면 끝까지 읽는다.
+    const asked = [];
+    const before = fetch;
+    vi.stubGlobal('fetch', (src, init) => { asked.push(src); return before(src, init); });
+    expect(await collect({ url: `${ksk}/ko/category/rankings-ko/` })).toMatchObject({ found: 1, read: 0, skipped: 1 });
+    expect(asked).not.toContain(`${ksk}/ko/category/rankings-ko/page/2/`);
+    expect(await collect({ url: `${ksk}/ko/category/rankings-ko/`, again: true })).toMatchObject({ found: 2, read: 2 });
+    expect(asked).toContain(`${ksk}/ko/category/rankings-ko/page/2/`);
+    expect(summarize).toHaveBeenCalledTimes(4);
 });
 
 it('메모리레인 순위: 한국어명만 있는 배우는 아는 이름일 때만, 품번 순위는 품번으로 저장한다', async () => {

@@ -92,7 +92,7 @@ export async function readFeed(run, scope) {
 
     const feed = new Map(posts.map(([url, site, category, title, author, date, views, likes, comments, isLtx, summary, image, expires]) => [url, {
         url, site, category, title, author, date, views: number(views), likes: number(likes), comments: number(comments), ltx: Boolean(isLtx), summary: summary.replaceAll('**', ''), image,
-        expires, seen: null, digests: [], codes: [], actors: [],
+        expires, request: isKoneRequest(URL.canParse(url) ? new URL(url).hostname : '', title), seen: null, digests: [], codes: [], actors: [],
     }]));
     // 글 × 배우·품번 정리와 확인 횟수. 읽은 행이 늘지 않게 보여 줄 글의 주소로만 찾는다(키 검색).
     const urls = JSON.stringify([...feed.keys()]);
@@ -195,6 +195,10 @@ export async function readFeed(run, scope) {
 // 마스터와 글에 적힌 값이 다른 것. 고치지 않고 화면에 보여 주기만 한다.
 // 피드 한 묶음: 글 날짜가 새로운 순. before는 지난 묶음의 next('글 날짜\n주소'). filter: { site, actor, code, saved, followed }
 // 돌려주는 모양은 readFeed와 같고 posts에 saved, actors에 followed가 붙는다. next가 null이면 끝.
+// 코네의 요청 글: (요청), [복구 요청] 처럼 제목에 '요청'이 있는 글
+const KONE_REQUEST = table => `(${table}.도메인 = 'kone.gg' AND ${table}.제목 LIKE '%요청%')`;
+export const isKoneRequest = (domain, title) => domain === 'kone.gg' && title.includes('요청');
+
 export async function readFeedPage(run, { before = '', limit = 20, filter = {} } = {}) {
     const size = Math.min(Math.max(Number(limit) || 20, 1), 60);
     const where = ["g.상태 = '읽음'"];
@@ -211,6 +215,11 @@ export async function readFeedPage(run, { before = '', limit = 20, filter = {} }
     }
     if (filter.code) { where.push(`g.주소 IN (SELECT "게시글 주소" FROM 게시글_태그 WHERE 종류 = '품번' AND 값 = ?)`); args.push(filter.code); }
     if (filter.saved) where.push('g.주소 IN (SELECT 주소 FROM 저장한_글)');
+    // 코네의 복구·요청 글은 내용이 없으므로, 같은 품번의 다른 글이 있으면 홈에서 뺀다(품번으로 거르면 보여 준다).
+    if (!filter.code) where.push(`NOT (${KONE_REQUEST('g')} AND EXISTS (SELECT 1 FROM 게시글_태그 t
+        JOIN 게시글_태그 o ON o.종류 = '품번' AND o.값 = t.값 AND o."게시글 주소" <> t."게시글 주소"
+        JOIN 게시글 h ON h.주소 = o."게시글 주소" AND h.상태 = '읽음' AND NOT (${KONE_REQUEST('h')})
+        WHERE t."게시글 주소" = g.주소 AND t.종류 = '품번'))`);
     if (filter.followed) where.push(`(g.도메인 IN (SELECT 값 FROM 팔로우 WHERE 종류 = '사이트')
         OR g.주소 IN (SELECT t."게시글 주소" FROM 게시글_태그 t JOIN 팔로우 f ON f.종류 = t.종류 AND f.값 = t.값)
         OR g.주소 IN (SELECT t."게시글 주소" FROM 게시글_태그 t JOIN 배우정보 m ON m.ja = t.값 JOIN 팔로우 f ON f.종류 = '배우' AND f.값 = m.main WHERE t.종류 = '배우'))`);

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, fillsFrame } from '../web/feed-tab.js';
+import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, fillsFrame, samePosts } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
 const index = indexFeed({
@@ -149,4 +149,12 @@ it('카드 갤러리 사진과 꽉 채울 비율', () => {
     expect(galleryOf({ image: 'p/1.jpg', codes: ['A-1'] }, works)).toEqual(['p/1.jpg', 'feed/works/A-1/c.jpg']);
     expect(galleryOf({ image: '', codes: ['B-2'] }, works)).toEqual([]);
     expect([fillsFrame(800, 538), fillsFrame(600, 900), fillsFrame(1200, 400), fillsFrame(1, 0)]).toEqual([true, false, false, false]);
+});
+
+it('같은 품번 글: 다른 글이 가장 많은 품번, 이 글은 빼고 센다', () => {
+    const workBy = new Map([['A-1', { mentions: 1 }], ['B-2', { mentions: 4 }], ['C-3', { mentions: 2 }]]);
+    expect(samePosts({ codes: ['A-1', 'B-2', 'C-3'] }, workBy)).toEqual({ code: 'B-2', count: 3 });
+    expect(samePosts({ codes: ['A-1'] }, workBy)).toBe(null);
+    expect(samePosts({ codes: [] }, workBy)).toBe(null);
+    expect(samePosts({ codes: ['X-9'] })).toBe(null);
 });

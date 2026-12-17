@@ -126,6 +126,25 @@ it('묶음 읽기: 전체 읽기와 같은 가공, 커서로 다음 묶음, 저�
     expect((await readFeedPage(run, { filter: { site: 'none' } }))).toEqual({ posts: [], actors: [], works: [], next: null });
 });
 
+it('코네 요청 글은 같은 품번의 다른 글이 있으면 홈에서 빼고, 품번으로 거르면 보여 준다', async () => {
+    const { db, run } = memory();
+    const post = (url, title, date, domain = 'kone.gg') => `('${url}', '${domain}', '${title}', '${title.toLowerCase()}', '읽음', '${date}')`;
+    db.exec(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "글 날짜") VALUES
+        ${post('https://kone.gg/k1', 'LTX MEYD-607 [4.27GB]', '2026-12-01')}, ${post('https://kone.gg/k2', '[복구 요청] LTX MEYD-607', '2026-12-02')},
+        ${post('https://kone.gg/k3', '[복구] LTX MEYD-607 [4.27GB]', '2026-12-03')}, ${post('https://kone.gg/k4', '(요청) SSNI-324 LTX 요청드립니다', '2026-12-04')},
+        ${post('b1', '요청 받은 SSNI-111 소개', '2026-12-05', 'blog.jp')};
+        INSERT INTO 게시글_태그 VALUES ('https://kone.gg/k1', '품번', 'MEYD-607', ''), ('https://kone.gg/k2', '품번', 'MEYD-607', ''), ('https://kone.gg/k3', '품번', 'MEYD-607', ''),
+            ('https://kone.gg/k4', '품번', 'SSNI-324', ''), ('b1', '품번', 'SSNI-111', '');`);
+    const urls = async filter => (await readFeedPage(run, { filter })).posts.map(item => item.url);
+    // k4는 같은 품번의 다른 글이 없어 남긴다. 다른 사이트 글은 제목에 '요청'이 있어도 빼지 않는다.
+    expect(await urls({})).toEqual(['b1', 'https://kone.gg/k4', 'https://kone.gg/k3', 'https://kone.gg/k1']);
+    expect(await urls({ code: 'MEYD-607' })).toEqual(['https://kone.gg/k3', 'https://kone.gg/k2', 'https://kone.gg/k1']);
+    const page = await readFeedPage(run, {});
+    expect(page.works.find(work => work.code === 'MEYD-607').mentions).toBe(3);   // 숨긴 요청 글도 센다
+    expect(page.posts.find(item => item.url === 'https://kone.gg/k4').request).toBe(true);
+    expect(page.posts.find(item => item.url === 'https://kone.gg/k1').request).toBe(false);
+});
+
 it('검색·글 상세·배우 목록·배우 프로필', async () => {
     const run = sample();
     await run([[`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "글 날짜") VALUES ('p2', 'b.jp', 'ABC-001 후기', 'x', '읽음', '2026-12-02')`],

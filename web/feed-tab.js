@@ -43,6 +43,12 @@ export function galleryOf(post, workBy = new Map()) {
     return [...new Set([...own, ...(own.length > 1 ? [] : covers)])].slice(0, 10);
 }
 // 틀(3:2)과 비율이 가까우면 꽉 채우고, 세로로 길거나 아주 넓으면 잘리지 않게 전체를 보인다.
+// 글의 품번 중 다른 글이 가장 많은 품번과 그 글 수(이 글 빼고). 없으면 null. mentions는 전체 글 기준이다.
+export function samePosts(post, workBy = new Map()) {
+    const [code, total] = post.codes.map(code => [code, workBy.get(code)?.mentions ?? 0]).sort((a, b) => b[1] - a[1])[0] ?? [];
+    return total > 1 ? { code, count: total - 1 } : null;
+}
+
 export const fillsFrame = (width, height) => height > 0 && width / height >= 1.25 && width / height <= 1.8;
 
 export function expiryOf(expires, today) {
@@ -350,7 +356,8 @@ export function createFeedTab({ api, say, job }) {
         const memo = digested.find(item => item.memo)?.memo;
         const card = make('article', { className: 'card post' },
             make('header', {}, make('strong', { textContent: post.site }),
-                make('small', { textContent: [timeAgo(post.date), post.category].filter(Boolean).join(' · '), title: post.date }), post.ltx && ltxBadge()),
+                make('small', { textContent: [timeAgo(post.date), post.category].filter(Boolean).join(' · '), title: post.date }), post.ltx && ltxBadge(),
+                post.request && make('span', { className: 'badge', textContent: '요청', title: '복구·요청 글입니다. 같은 품번의 다른 글이 있으면 홈에서는 숨깁니다.' })),
             memo && make('p', { className: 'lead', textContent: memo }),
             make('h2', {}, link(post.title || post.url, post.url)));
         if (post.summary) {
@@ -364,8 +371,10 @@ export function createFeedTab({ api, say, job }) {
             summaries.observe(text);
         }
         const name = post.title || post.site;
+        const same = samePosts(post, pager.workBy);
         card.append(...[
             tags([...post.actors.map(actorTag), ...post.codes.map(codeTag)], '배우·품번'),
+            same && pager.filter?.code !== same.code && button(`같은 품번(${same.code}) 글 ${same.count}개 더`, () => home({ code: same.code }), { className: 'tag' }),
             gallery(galleryOf(post, pager.workBy), name),
             digested.length > 0 && make('ul', { className: 'digests', ariaLabel: '배우·품번 정리' }, ...digested.slice(0, TAGS).map(digestItem)),
             fold(`정리 ${digested.length - TAGS}건 더 보기`, digested.slice(TAGS), digestItem),

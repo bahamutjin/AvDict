@@ -298,10 +298,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
         const run = database();
         await run(feedSchema);
-        const posts = offline ? await storedPosts(run, url) : await memoryLaneList(path);
+        const done = await readUrls(run, 'memory-lane.co.kr');
+        const posts = offline ? await storedPosts(run, url) : await memoryLaneList(path, done, again);
         if (!offline) await run(seenRows(posts.map(post => post.url)));
-        const [read] = await run([['SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL', ['memory-lane.co.kr']]]);
-        const done = new Set(values(read).map(([address]) => address));
         for (const post of posts) post.source = url;
         const result = { found: posts.length, read: 0, skipped: 0, failed: [], empty: [], ranks: 0, gallery: 0, actors: 0 };
         const galleries = new Set();
@@ -321,13 +320,11 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         return result;
     }
 
-    async function memoryLaneList(path) {
+    async function memoryLaneList(path, done, again) {
         const first = parseMemoryLaneList(await fetchText(MEMORY_LANE + path), MEMORY_LANE + path);
-        const posts = [...first.posts];
-        for (let page = 2; page <= first.lastPage; page++) {
-            posts.push(...parseMemoryLaneList(await fetchText(`${MEMORY_LANE}${path}page/${page}/`), MEMORY_LANE + path).posts);
-        }
-        return posts;
+        return listPages(first.posts, first.lastPage,
+            async page => parseMemoryLaneList(await fetchText(`${MEMORY_LANE}${path}page/${page}/`), MEMORY_LANE + path).posts,
+            post => !done.has(post.url), again);
     }
 
     // 이 목록에서 찾아 저장한 글. 목록에만 있는 값(썸네일, 제목의 품번)은 없다.
@@ -446,18 +443,15 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
         const run = database();
         await run(feedSchema);
+        const done = await readUrls(run, new URL(KSK).hostname);
         let urls = [KSK + path];
         if (list) {
             const first = parseKskList(await fetchText(KSK + path), KSK + path);
-            const found = new Set(first.urls);
-            for (let page = 2; page <= first.lastPage; page++) {
-                for (const link of parseKskList(await fetchText(`${KSK}${path}page/${page}/`), KSK + path).urls) found.add(link);
-            }
-            urls = [...found];
+            urls = [...new Set(await listPages(first.urls, first.lastPage,
+                async page => parseKskList(await fetchText(`${KSK}${path}page/${page}/`), KSK + path).urls,
+                address => !done.has(address), again))];
         }
         await run(seenRows(urls));
-        const [read] = await run([[`SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL`, [new URL(KSK).hostname]]]);
-        const done = new Set(values(read).map(([address]) => address));
         const result = { found: urls.length, read: 0, skipped: 0, failed: [], empty: [], actors: 0, sns: 0 };
         const todo = urls.filter(address => again === true || !done.has(address));
         result.skipped = urls.length - todo.length;
@@ -550,14 +544,11 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         if (!Number.isSafeInteger(pages) || pages < 1) throw new Error('쪽수는 양의 정수여야 합니다.');
         const run = database();
         await run(feedSchema);
-        const urls = new Set();
-        for (let page = 1; page <= pages; page++) {
-            for (const address of parseEenukiList(await fetchText(`${EENUKI}/${page > 1 ? `?p=${page}` : ''}`)).urls) urls.add(address);
-        }
         const domain = new URL(EENUKI).hostname;
+        const done = await readUrls(run, domain);
+        const listOf = async page => parseEenukiList(await fetchText(`${EENUKI}/${page > 1 ? `?p=${page}` : ''}`)).urls;
+        const urls = new Set(await listPages(await listOf(1), pages, listOf, address => !done.has(address), again));
         await run(seenRows([...urls]));
-        const [read] = await run([['SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL', [domain]]]);
-        const done = new Set(values(read).map(([address]) => address));
         const todo = [...urls].filter(address => again === true || !done.has(address));
         const result = { found: urls.size, read: 0, skipped: urls.size - todo.length, failed: [] };
         await mapLimit(todo, PUBLIC_LIMIT, async address => {
@@ -605,15 +596,13 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         // 글 주소에도 다른 글 카드가 있어 목록인지는 주소로 정한다.
         const single = !site.isList(new URL(url).pathname);
         let urls = single ? [] : site.list(first, url).urls;
+        const done = await readUrls(run, new URL(urls[0] ?? url).hostname);
         if (single) urls = [url];
         else {
-            const found = new Set(urls);
-            for (let n = 2; n <= Math.min(pages, site.list(first, url).lastPage); n++) for (const link of site.list(await readPage(site.page(url, n)), url).urls) found.add(link);
-            urls = [...found];
+            urls = [...new Set(await listPages(urls, Math.min(pages, site.list(first, url).lastPage),
+                async n => site.list(await readPage(site.page(url, n)), url).urls, address => !done.has(address), again))];
         }
         await run(seenRows(urls));
-        const [read] = await run([['SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL', [new URL(urls[0]).hostname]]]);
-        const done = new Set(values(read).map(([address]) => address));
         const todo = urls.filter(address => again === true || !done.has(address));
         const result = { found: urls.length, read: 0, skipped: urls.length - todo.length, failed: [], empty: [] };
         await mapLimit(todo, site.browser ? 1 : PUBLIC_LIMIT, async address => {
@@ -1064,6 +1053,25 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
     }
 
     return { show, posts, trending, admin, savePost, follow, search, postDetail, actor, actorList, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
+}
+
+// 목록의 2쪽부터 last쪽까지 읽어 first 뒤에 붙인다. 한 쪽의 글이 모두 이미 읽은 글이면(isNew가 모두 false)
+// 그 뒤 쪽은 읽지 않는다. 목록은 최근 글부터이므로 그 뒤는 예전에 읽은 글이다. again이면 끝까지 읽는다.
+async function listPages(first, last, readPage, isNew, again) {
+    const items = [...first];
+    let fresh = first.some(isNew);
+    for (let page = 2; page <= last && (again === true || fresh); page++) {
+        const found = await readPage(page);
+        items.push(...found);
+        fresh = found.some(isNew);
+    }
+    return items;
+}
+
+// 이미 읽은 글 주소(도메인 하나)
+async function readUrls(run, domain) {
+    const [read] = await run([['SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL', [domain]]]);
+    return new Set(values(read).map(([address]) => address));
 }
 
 // 목록에서 본 글의 확인 횟수를 하나 올린다(게시글_확인).
