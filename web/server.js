@@ -50,7 +50,8 @@ const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', impo
 // 보기 전용 PC(.env의 AVDICT_ROLE=viewer, docs/windows-viewer.md): 피드는 읽기만 하고 수집·AI 정리·뮤즈 시트 합치기·저장·팔로우는 하지 않는다.
 const VIEWER = (() => { try { return parseEnv(readFileSync(ENV_FILE, 'utf-8')).AVDICT_ROLE === 'viewer'; } catch { return false; } })();
 // 보기 전용 PC에서 막는 주소(DB나 시트에 쓰거나 사이트를 읽는 일)
-const WRITES = new Set(['/api/feed-collect', '/api/feed-notes', '/api/muse-sync', '/api/feed-name', '/api/feed-save', '/api/feed-follow', '/api/feed-stop']);
+const WRITES = new Set(['/api/feed-collect', '/api/feed-notes', '/api/muse-sync', '/api/feed-name', '/api/feed-save', '/api/feed-follow', '/api/feed-stop',
+    '/api/feed-post', '/api/feed-page', '/api/feed-work', '/api/feed-reactions', '/api/feed-sites']);
 const UNCENSORED = join(DATA, 'uncensored.json');
 const ACTRESS_CSV = actressCsv(ENV_FILE, DATA);
 const store = createPeople(DATA, { csv: ACTRESS_CSV });
