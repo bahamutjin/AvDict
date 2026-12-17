@@ -41,6 +41,9 @@ export const feedSchema = [
     `CREATE TABLE IF NOT EXISTS 게시글_확인 (
         주소 TEXT PRIMARY KEY, "최초 확인" TEXT NOT NULL, "최종 확인" TEXT NOT NULL, "확인 횟수" INTEGER NOT NULL DEFAULT 0
     )`,
+    // 팔로우: 종류 배우 / 품번 / 사이트(도메인). 저장한 글: 책갈피
+    `CREATE TABLE IF NOT EXISTS 팔로우 (종류 TEXT NOT NULL, 값 TEXT NOT NULL, 추가일 TEXT NOT NULL DEFAULT '', PRIMARY KEY (종류, 값))`,
+    `CREATE TABLE IF NOT EXISTS 저장한_글 (주소 TEXT PRIMARY KEY, 저장일 TEXT NOT NULL DEFAULT '')`,
     // 사이트의 지역(KR, JP 등), 플랫폼(게시판, X, 인스타그램), 공식/팬. 처음 값은 뮤즈 시트에서 가져온다.
     `CREATE TABLE IF NOT EXISTS 사이트_구분 (
         도메인 TEXT PRIMARY KEY, 지역 TEXT NOT NULL DEFAULT '', 플랫폼 TEXT NOT NULL DEFAULT '', "공식/팬" TEXT NOT NULL DEFAULT ''

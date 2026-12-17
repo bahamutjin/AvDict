@@ -675,6 +675,11 @@ const API = {
     '/api/sheets-sync': async () => sheetsReport(...await Promise.all([sheets.sync(true), actorSheet.sync(true)])),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
     '/api/feed': () => feed.show(),
+    '/api/feed-posts': body => feed.posts(body),
+    '/api/feed-trending': body => feed.trending(body),
+    '/api/feed-admin': () => feed.admin(),
+    '/api/feed-save': body => feed.savePost(body),
+    '/api/feed-follow': body => feed.follow(body),
     '/api/feed-notes': ({ limit }) => feed.fillNotes({ limit }),
     '/api/muse-sync': ({ dry }) => syncMuse({ dry: dry !== false }),
     // 서버를 켠 뒤 곳별로 Turso에서 읽은 행 수(많은 순)

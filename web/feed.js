@@ -13,7 +13,7 @@ import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema } from './feed-schema.js';
 import { nameCandidates } from './stage-names.js';
-import { readConflicts, readFeed, SNS_POSTS } from './feed-view.js';
+import { readConflicts, readFeed, readFeedPage, readTrending, SNS_POSTS } from './feed-view.js';
 import { createRawStore } from './feed-raw.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
 import { parseEenukiList, parseEenukiPost } from './eenuki.js';
@@ -764,6 +764,42 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         return { ...feed, sources, pending, conflicts };
     }
 
+    // 화면 개편(docs/feed-portal-redesign.md 3.1): 보이는 것만 읽는다.
+    const posts = async ({ before, limit, filter }) => readFeedPage(await ready(), { before, limit, filter: filter ?? {} });
+    const trending = async ({ limit }) => readTrending(await ready(), { limit });
+    // 수집 관리: 수집할 목록 주소, 같은 사람 확인, 값 차이, 배우·품번이 하나도 안 나온 글(최근 100개)
+    async function admin() {
+        const run = await ready();
+        const [sources, empty] = (await run([
+            [`SELECT 주소, 이름, 수집기 FROM 사이트_주소 WHERE 수집기 <> '' AND 구분 = '수동 모니터링'`],
+            [`SELECT g.주소, g.제목, COALESCE(s.이름, g.도메인), g."글 날짜" FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인
+                WHERE g.상태 = '읽음' AND NOT EXISTS (SELECT 1 FROM 게시글_태그 t WHERE t."게시글 주소" = g.주소) ORDER BY g."글 날짜" DESC LIMIT 100`],
+        ])).map(values);
+        const [pending, conflicts] = await Promise.all([nameTodo(), readConflicts(run)]);
+        return {
+            sources: sources.map(([url, name, collector]) => ({ url, name, collector })),
+            empty: empty.map(([url, title, site, date]) => ({ url, title, site, date })), pending, conflicts,
+        };
+    }
+    async function savePost({ url, on }) {
+        if (!URL.canParse(url ?? '')) throw new Error('글 주소를 확인하세요.');
+        await (await ready())([on ? ['INSERT OR IGNORE INTO 저장한_글 VALUES (?, ?)', [url, koreaToday()]] : ['DELETE FROM 저장한_글 WHERE 주소 = ?', [url]]]);
+        return { on: Boolean(on) };
+    }
+    async function follow({ kind, value, on }) {
+        if (!['배우', '품번', '사이트'].includes(kind) || !value) throw new Error('팔로우할 배우·품번·사이트를 확인하세요.');
+        await (await ready())([on ? ['INSERT OR IGNORE INTO 팔로우 VALUES (?, ?, ?)', [kind, value, koreaToday()]] : ['DELETE FROM 팔로우 WHERE 종류 = ? AND 값 = ?', [kind, value]]]);
+        return { on: Boolean(on) };
+    }
+    // 표 만들기는 서버를 켠 뒤 한 번만(매번 하면 요청이 늘어난다)
+    let schemaReady = null;
+    async function ready() {
+        const run = database();
+        schemaReady ??= run(feedSchema).catch(err => { schemaReady = null; throw err; });
+        await schemaReady;
+        return run;
+    }
+
     // 피드 이미지 파일. 다른 PC가 받아 이 PC에 파일이 없으면 원본 주소에서 다시 받는다.
     async function image(path) {
         if (!/^feed\/[^\\]+\.(jpg|png|webp|gif)$/.test(path) || path.split('/').some(part => !part || part === '.' || part === '..')) return null;
@@ -973,7 +1009,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         return kinds.size;
     }
 
-    return { show, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
+    return { show, posts, trending, admin, savePost, follow, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
 }
 
 // 목록에서 본 글의 확인 횟수를 하나 올린다(게시글_확인).

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import { feedSchema } from '../web/feed-schema.js';
-import { readConflicts, readFeed } from '../web/feed-view.js';
+import { readConflicts, readFeed, readFeedPage, readTrending } from '../web/feed-view.js';
 import { expiryOf, seenLabel } from '../web/feed-tab.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -100,4 +100,28 @@ it('확인 횟수는 2회부터, 만료일은 지남·3일 안을 구분한다',
     expect(expiryOf('2026-12-17', '2026-12-17')).toEqual({ label: '12-17 만료', state: 'soon' });
     expect(expiryOf('2026-12-20', '2026-12-17')).toEqual({ label: '12-20 만료', state: 'soon' });
     expect(expiryOf('2026-12-21', '2026-12-17')).toEqual({ label: '12-21 만료', state: '' });
+});
+
+it('묶음 읽기: 전체 읽기와 같은 가공, 커서로 다음 묶음, 저장·팔로우·거르기', async () => {
+    const run = sample();
+    await run([[`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "글 날짜") VALUES ('p2', 'b.jp', '둘', '둘', '읽음', '2026-12-02'), ('p3', 'b.jp', '셋', '셋', '새 글', '2026-12-03')`],
+        [`INSERT INTO 게시글_태그 VALUES ('p2', '배우', '旧名', '')`], [`INSERT INTO 저장한_글 VALUES ('p1', '2026-12-17')`], [`INSERT INTO 팔로우 VALUES ('배우', '新人', '')`]]);
+    const full = await readFeed(run);
+    const first = await readFeedPage(run, { limit: 1 });
+    expect(first.posts.map(post => post.url)).toEqual(['p2']);
+    expect(first.next).toBe('2026-12-02\np2');
+    expect(first.actors.map(actor => actor.ja)).toEqual(['新人']);   // 旧名은 대표 이름으로
+    expect(first.actors[0].followed).toBe(true);
+    const second = await readFeedPage(run, { limit: 1, before: first.next });
+    expect(second.posts.map(post => post.url)).toEqual(['p1']);
+    expect(second.next).toBe(null);
+    expect(second.posts[0].saved).toBe(true);
+    const actor = name => (list => list.find(item => item.ja === name))(second.actors);
+    expect(actor('新人').active).toEqual(full.actors.find(item => item.ja === '新人').active);
+    expect(actor('新人').mentions).toBe(2);   // 전체 글 기준(이 묶음이 아니라)
+    expect((await readFeedPage(run, { filter: { saved: true } })).posts.map(post => post.url)).toEqual(['p1']);
+    expect((await readFeedPage(run, { filter: { actor: '新人' } })).posts.map(post => post.url)).toEqual(['p2', 'p1']);
+    expect((await readFeedPage(run, { filter: { code: 'ABC-002' } })).posts.map(post => post.url)).toEqual(['p1']);
+    expect((await readFeedPage(run, { filter: { followed: true } })).posts.map(post => post.url)).toEqual(['p2', 'p1']);
+    expect((await readFeedPage(run, { filter: { site: 'none' } }))).toEqual({ posts: [], actors: [], works: [], next: null });
 });
