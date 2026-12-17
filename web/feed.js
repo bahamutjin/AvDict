@@ -766,7 +766,12 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
 
     // 화면 개편(docs/feed-portal-redesign.md 3.1): 보이는 것만 읽는다.
     const posts = async ({ before, limit, filter }) => readFeedPage(await ready(), { before, limit, filter: filter ?? {} });
-    const trending = async ({ limit }) => readTrending(await ready(), { limit });
+    // 요즘 뜨는 배우는 표 전체를 세어야 해서 10분 동안 같은 결과를 쓴다.
+    let hot = null;
+    async function trending({ limit = 20 }) {
+        if (!hot || hot.until <= Date.now() || hot.limit !== limit) hot = { limit, until: Date.now() + 600000, value: await readTrending(await ready(), { limit }) };
+        return hot.value;
+    }
     // 수집 관리: 수집할 목록 주소, 같은 사람 확인, 값 차이, 배우·품번이 하나도 안 나온 글(최근 100개)
     async function admin() {
         const run = await ready();

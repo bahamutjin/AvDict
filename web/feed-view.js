@@ -59,9 +59,13 @@ async function fetchFeed(run, scope) {
         [`SELECT ja, "활동 시작", "활동 끝", 복귀일, "활동 원문", "출처 주소" FROM 배우_글정보 WHERE ja ${inActors} ORDER BY "찾은 날" DESC, "활동 끝" = ''`, [actors]],
         [`SELECT 품번, 출시일, 제작사 FROM 작품_글정보 WHERE 품번 ${inActors} ORDER BY "찾은 날" DESC, "출처 주소"`, [codes]],
         // 언급 수는 이 묶음이 아니라 전체 글 기준(언급_순위 뷰, 값으로 찾음)
-        [`SELECT 종류, 값, "전체 글 수", "최근 30일 글 수" FROM 언급_순위 WHERE (종류 = '배우' AND 값 ${inActors}) OR (종류 = '품번' AND 값 ${inActors})`, [actors, codes]],
+        // (언급_순위 뷰는 표 전체를 묶어 읽으므로 값 인덱스로 직접 센다)
+        ...[['배우', actors], ['품번', codes]].map(([kind, list]) => [`SELECT t.종류, t.값, COUNT(*),
+            SUM(COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날") >= date('now', '+9 hours', '-30 days'))
+            FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소" WHERE t.종류 = ? AND t.값 ${inActors} GROUP BY t.종류, t.값`, [kind, list]]),
     ])).map(values);
-    const [ranks, profiles, sns, photos, titles, casts, shots, ltx, reactions, tweets, periods, workPosts, mentions] = results;
+    const [ranks, profiles, sns, photos, titles, casts, shots, ltx, reactions, tweets, periods, workPosts, actorMentions, workMentions] = results;
+    const mentions = [...actorMentions, ...workMentions];
     return [scope.posts, tags, ranks, master, [[monthAgo]], profiles, sns, photos, titles, casts, shots, ltx, names, reactions, tweets, periods, workPosts, mentions];
 }
 
