@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { compareKo, decideKo, kanaToKo, readingNames, ruleKo, titleKo } from '../web/kana-ko.js';
+import { aiNamesPrompt, compareKo, decideAiKo, decideKo, isNameJa, kanaToKo, parseAiNames, readingNames, ruleKo, titleKo } from '../web/kana-ko.js';
 
 // 고정값은 2026-12-18 가슴 표 배우로 한 시험에서 가져왔다.
 it('가나를 커뮤니티 표기로 바꾼다: つ→츠, ん·っ 받침, 장음은 적지 않는다', () => {
@@ -55,4 +55,28 @@ it('커뮤니티 표기와 맞으면 확신 높음, 규칙만이면 추정, 이�
 it('가나로 나눈 한 글자 이름과 커뮤니티 표기와 맞는 이름은 그대로 채운다', () => {
     expect(decideKo({ ja: '堀北わん', reading: 'ほりきたわん' })).toMatchObject({ ko: '호리키타 완', check: '' });
     expect(decideKo({ ja: '野宮あん', reading: 'のみやあん', titles: ['LTX 모파 노미야 안 HNAMH-027'] })).toMatchObject({ ko: '노미야 안', sure: '높음', check: '' });
+});
+
+it('AI 추정: 사람 이름이 아닌 값은 묻지 않고, 여러 명을 번호로 묻고 읽는다', () => {
+    expect(isNameJa('三木夏海')).toBe(true);
+    expect(isNameJa('Yurara Sasamoto')).toBe(true);
+    expect(isNameJa('雪平さやかゆきひらさやか)')).toBe(false);
+    expect(isNameJa('M')).toBe(false);
+    expect(aiNamesPrompt(['三木夏海', 'KAORI'])).toMatch(/\n1\|三木夏海\n2\|KAORI$/);
+    const answer = parseAiNames('1|みき なつみ|미키 나츠미\n설명 줄\n2 ｜ かおり ｜ 카오리');
+    expect([...answer]).toEqual([[0, { reading: 'みき なつみ', ko: '미키 나츠미' }], [1, { reading: 'かおり', ko: '카오리' }]]);
+});
+
+it('AI 추정: 읽기 변환과 맞으면 채우고, 장음만 다르면 읽기 변환, 다르면 확인', () => {
+    expect(decideAiKo({ reading: 'みき なつみ', ko: '미키 나츠미' })).toEqual({ ko: '미키 나츠미', rule: '미키 나츠미', check: '' });
+    expect(decideAiKo({ reading: 'くどう ゆうり', ko: '쿠도우 유우리' })).toMatchObject({ ko: '쿠도 유리', check: '' });
+    expect(decideAiKo({ reading: 'みき なつみ', ko: '미키나츠미' })).toMatchObject({ ko: '미키 나츠미', check: '' });
+    expect(decideAiKo({ reading: 'みき なつみ', ko: '미키 나쓰미' }).check).toBe('AI 한글과 읽기 변환이 다름');
+    expect(decideAiKo({ reading: 'くろき まお', ko: '구로키 마오' })).toMatchObject({ ko: '쿠로키 마오', check: '' });
+    expect(decideAiKo({ reading: 'こうさか けいこ', ko: '코사카 게코' }).check).toBe('AI 한글과 읽기 변환이 다름');
+    expect(decideAiKo({ ja: '愛里るい', reading: 'あいりるい', ko: '아이리루이' })).toMatchObject({ ko: '아이리 루이', check: '' });
+    expect(decideAiKo({ ja: '春日友紀', reading: 'かすがゆき', ko: '카스가유키' }).check).toBe('띄어쓰기 미정');
+    expect(decideAiKo({ ja: 'かずみ', reading: 'かずみ', ko: '카즈미' })).toMatchObject({ ko: '카즈미', check: '' });
+    expect(decideAiKo({ reading: 'mio', ko: '미오' }).check).toBe('AI 읽기가 이상함');
+    expect(decideAiKo({ reading: 'みお', ko: 'Mio' }).check).toBe('AI 한국어 표기가 이상함');
 });

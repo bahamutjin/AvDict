@@ -39,6 +39,10 @@ export function nameLines(actor) {
 export const snsLinks = (actor) => (actor.sns ?? []).filter(({ url }) => isWebUrl(url ?? ''))
     .map(({ kind, account, url, role }) => ({ label: [kind, role].filter(Boolean).join(' ') || url, url, title: account ?? '' }));
 
+// 한국어명을 가나 읽기 규칙이나 AI로 추정해 채웠으면(배우정보 source) 이름 옆에 '추정'을 붙인다.
+export const GUESS_SOURCES = ['(읽기 변환)', '(AI 발음)'];
+export const isGuessedKo = (actor) => Boolean(actor?.ko) && GUESS_SOURCES.includes(actor.koSource);
+
 // 이름 아래 작은 줄: 일본어명(한국어명이 있을 때), 로마자
 export const subName = (actor) => [actor.ko && actor.ja, actor.roman].filter(Boolean).join(' · ');
 export const recentLabel = (actor) => `최근 30일 글 ${(actor.recent ?? 0).toLocaleString('ko')}개`;
@@ -90,6 +94,7 @@ const STYLE = `
 #feed .fp-bar button{min-height:34px;padding:0 14px;border-radius:var(--pill);background:var(--field);color:var(--ink);border:1px solid var(--line)}
 #feed .fp-bar button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:var(--on);font-weight:600}
 #feed .fp-note{margin:0 0 12px;color:var(--soft)}
+#feed .fp-guess{color:var(--soft);font-size:12px;font-weight:400}
 #feed .fp-end{height:1px}
 #feed .fp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(170px*var(--grid-scale,1))),1fr));gap:14px}
 #feed .fp-user{display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 10px;text-align:center;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);overflow-wrap:anywhere}
@@ -143,6 +148,7 @@ const make = (tag, props, ...children) => {
 const button = (textContent, onclick, props, ...children) => make('button', { type: 'button', textContent, onclick, ...props }, ...children);
 const link = (textContent, url, props) => (isWebUrl(url ?? '') ? make('a', { textContent, href: url, target: '_blank', rel: 'noreferrer', ...props }) : make('span', { textContent, ...props }));
 const block = (title, ...children) => make('section', { className: 'fp-block' }, make('h3', { textContent: title }), ...children);
+const guessTag = (actor) => isGuessedKo(actor) && make('span', { className: 'fp-guess', textContent: ' 추정', title: '읽기나 AI로 추정한 한국어명' });
 
 // 원형 사진. 없거나 불러오지 못하면 ?
 function face(images, big = false) {
@@ -280,7 +286,7 @@ function actorCard(state, actor) {
     // 태그는 눌러서 거르므로 프로필 버튼 밖에 둔다(버튼 안에 버튼을 넣을 수 없다).
     return make('article', { className: 'fp-user' },
         button('', () => openActor(state.list.parentElement, state.ctx, actor.ja), { className: 'fp-open', title: `${name} 프로필 보기` },
-            face(actor.images), make('strong', { textContent: name }), actor.ko && make('small', { textContent: actor.ja }),
+            face(actor.images), make('strong', { textContent: name }, guessTag(actor)), actor.ko && make('small', { textContent: actor.ja }),
             sizesLabel(actor.sizes) && make('small', { textContent: sizesLabel(actor.sizes) })),
         tags.length > 0 && make('span', { className: 'body' }, ...tags.map(tag => bodyButton(state, tag, actor.sizes))),
         make('small', { className: 'fp-recent', textContent: `${recentLabel(actor)}${actor.hot ? ' 🔥' : ''}` }),
@@ -348,7 +354,7 @@ function profileView(state, { actor, works = [], posts = [] }) {
     const ranks = latestRanks(actor.ranks ?? []);
 
     const head = make('header', { className: 'fp-head' }, face(actor.images, true), make('div', { className: 'fp-who' },
-        make('h2', { textContent: `${name}${actor.hot ? ' 🔥' : ''}` }),
+        make('h2', { textContent: `${name}${actor.hot ? ' 🔥' : ''}` }, guessTag(actor)),
         subName(actor) && make('p', { textContent: subName(actor) }),
         ...nameLines(actor).map(text => make('p', { textContent: text })),
         bodyTags(actor.sizes).length > 0 && make('span', { className: 'body' }, ...bodyTags(actor.sizes).map(tag => bodyButton(state, tag, actor.sizes))),

@@ -271,7 +271,7 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
     const { collect } = setup(vi.fn(), undefined, undefined, summarize);
     db.exec(`DROP TABLE 배우정보;
         CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '',
-            main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
+            main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '');
         INSERT INTO 배우정보 (ja, ko, sizes) VALUES ('既存', '기존 이름', 'B81(D컵)-W55-H80');`);
     const turso = fetch;
     vi.stubGlobal('fetch', async (src, init) => {
@@ -336,7 +336,7 @@ it('메모리레인 순위: 한국어명만 있는 배우는 아는 이름일 �
     const { collect } = setup(vi.fn());
     db.exec(`DROP TABLE 배우정보;
         CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '',
-            main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
+            main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '');
         INSERT INTO 배우정보 (ja, ko) VALUES ('既存', '기존 배우');`);
     const turso = fetch;
     vi.stubGlobal('fetch', async (src, init) => (src.startsWith(site) ? new Response(pages[src] ?? '', { status: pages[src] ? 200 : 404 }) : turso(src, init)));
@@ -359,7 +359,7 @@ it('메모리레인 일반 글: 품번·배우 태그와 프로필 빈 칸, 머�
     const { collect } = setup(vi.fn());
     db.exec(`DROP TABLE 배우정보;
         CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '',
-            main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
+            main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '');
         CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');
         INSERT INTO 배우정보 (ja, ko, main) VALUES ('柊りつ', '직접 고친 이름', '대표');`);
     const turso = fetch;
@@ -387,7 +387,7 @@ it('메모리레인 글의 출시일·제작사·활동 기간·이전 예명을
     };
     const { collect } = setup(vi.fn());
     db.exec(`CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');
-        DROP TABLE 배우정보; CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');`);
+        DROP TABLE 배우정보; CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '');`);
     const turso = fetch;
     const seen = [];
     vi.stubGlobal('fetch', async (src, init) => {
@@ -493,7 +493,7 @@ it('eenuki: 최근 쪽만 읽고, 배우 정보에 있는 이름의 X 게시물�
 it('피드 탭 자료를 배우·품번·글로 묶고, 없는 이미지 파일은 원본에서 다시 받는다', async () => {
     const { show, image } = setup(vi.fn());
     db.exec(`DROP TABLE 배우정보;
-        CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
+        CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '');
         CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '', 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');
         INSERT INTO 배우정보 (ja, ko, sizes) VALUES ('新人', '신인', 'B88');
         INSERT INTO 작품정보 (품번, "한국어 제목", 배우) VALUES ('ABC-001', '제목', '신인(新人)');`);
@@ -531,7 +531,7 @@ it('확인할 배우를 사용자가 정한 대로 묶거나 남기고, 다시 �
     const linkNames = vi.fn(async names => { for (const { ja, main } of names) db.prepare('UPDATE 배우정보 SET main = ? WHERE ja = ?').run(main, ja); });
     const { show, decideName } = setup(vi.fn(), undefined, undefined, undefined, undefined, { linkNames });
     db.exec(`DROP TABLE 배우정보;
-        CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
+        CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '');
         CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '', 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');
         INSERT INTO 배우정보 (ja, ko, 생년월일) VALUES ('凪ひかる', '나기 히카루', '1998-02-17'), ('同名子', '도메이코', '1980-01-01');`);
     expect((await show()).pending).toEqual([]);

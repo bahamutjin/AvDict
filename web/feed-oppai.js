@@ -2,6 +2,7 @@
 // ctx = { api(path, body) → Promise(json), openActor(ja) }
 import { imageUrl, isWebUrl } from './feed-tab.js';
 import { bustLabel } from './body-tags.js';
+import { isGuessedKo } from './feed-people.js';
 
 export const SIZES = [['', '전체'], ['huge', '폭유'], ['big', '거유'], ['middle', '보통'], ['not-small', '미유'], ['small', '빈유']];
 export const OPPAI_SORTS = [['score', '종합 평점'], ['favorites', '즐겨찾기'], ['natural', '천연 비율'], ['size', '크기'], ['debut', '데뷔 최근']];
@@ -73,6 +74,8 @@ const tags = (a) => make('span', { className: 'op-tags' }, ...[a.size, a.shape &
 const nameOf = (a) => a.ko || a.ja;
 // 이름 옆 마스터 배우정보의 가슴 크기('88cm E컵'). 값이 없으면 그리지 않는다.
 const bust = (a) => bustLabel(a.sizes) && make('small', { className: 'op-bust', textContent: ` ${bustLabel(a.sizes)}` });
+// 한국어명을 읽기 규칙이나 AI로 추정했으면 작은 회색 '추정'
+const guess = (a) => isGuessedKo(a) && make('small', { className: 'op-bust', textContent: ' 추정', title: '읽기나 AI로 추정한 한국어명' });
 
 const mounted = new WeakMap();   // section → 목록으로 돌아가기
 export function mountOppai(section, ctx) {
@@ -101,7 +104,7 @@ export function mountOppai(section, ctx) {
         return button('', () => open(a.ja), { className: 'op-card', title: `${nameOf(a)} 자세히 보기` },
             img(a.chest && imageUrl(a.chest), 'op-chest'),
             make('span', { className: 'op-who' }, img(a.face && imageUrl(a.face), 'op-face'),
-                make('span', {}, make('strong', { textContent: nameOf(a) }), bust(a), make('br'), make('small', { textContent: a.ko ? a.ja : a.kana }))),
+                make('span', {}, make('strong', { textContent: nameOf(a) }), guess(a), bust(a), make('br'), make('small', { textContent: a.ko ? a.ja : a.kana }))),
             make('span', { className: 'op-score', textContent: `종합 ${stars(a.score)}` }),
             tags(a),
             make('small', { textContent: `즐겨찾기 ${a.favorites} · 천연 ${a.naturalRatio === null ? '-' : `${Math.round(a.naturalRatio * 100)}%`}` }));
@@ -136,7 +139,7 @@ export function mountOppai(section, ctx) {
                 img(a.chest && imageUrl(a.chest)),
                 make('div', {},
                     make('div', { className: 'op-who' }, img(a.face && imageUrl(a.face), 'op-face big'),
-                        make('div', {}, make('h2', {}, nameOf(a), bust(a)), make('small', { textContent: [a.ko && a.ja, a.kana, a.debut && `${a.debut} 데뷔`].filter(Boolean).join(' · ') }))),
+                        make('div', {}, make('h2', {}, nameOf(a), guess(a), bust(a)), make('small', { textContent: [a.ko && a.ja, a.kana, a.debut && `${a.debut} 데뷔`].filter(Boolean).join(' · ') }))),
                     make('p', { className: 'op-score', textContent: `종합 평점 ${stars(a.score)}` }),
                     make('dl', { className: 'op-parts' }, ...parts.flatMap(([key, label, weight]) => [
                         make('dt', { textContent: `${label}(${Math.round(weight * 100)}%)` }),

@@ -183,3 +183,52 @@ export function decideKo({ ja, reading, known = [], alias = '', titles = [] }) {
 
 // 한 글자짜리 성이나 이름(蘭々 → 란 란)은 잘못 띄웠을 수 있다. 가나로 나눈 이름(堀北わん → 호리키타 완)은 믿는다.
 const oddParts = (ko) => (ko.split(' ').some((part) => part.length < 2) ? '한 글자 성·이름' : '');
+
+// --- AI 추정(가슴 표에 읽기가 없는 배우). scripts/fill-ko-names.mjs --ai에서 쓴다. ---
+export const SOURCE_AI = '(AI 발음)';   // web/people.js GUESSED와 같은 값
+// 사람 이름으로 볼 수 있는 일본어명(한자·가나·로마자). 괄호·숫자·메모가 섞였거나 로마자 한 글자(M)면 AI에 넘기지 않는다.
+export const isNameJa = (ja) => /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々A-Za-z ・]+$/u.test(ja) && !/^[A-Za-z]$/.test(ja);
+
+// 여러 배우를 한 번에 묻는 글. 답은 parseAiNames로 읽는다.
+export function aiNamesPrompt(names) {
+    return '다음 일본 AV 배우 이름마다 가장 널리 쓰는 읽기(히라가나)와 한국어 표기를 적어.\n'
+        + '읽기와 한국어 표기 모두 성과 이름 사이를 한 칸 띄어. 성·이름 구분이 없는 이름은 띄우지 마.\n'
+        + '한국어 표기 규칙: つ는 츠, 첫소리 청음은 거센소리(か→카, た→타), 탁음은 예사소리(が→가, だ→다), 장음(おう·ゆう·ー 등)은 적지 않음(くどう→쿠도, ゆうり→유리).\n'
+        + '로마자 이름도 일본어 읽기로 적어. 검색하거나 확인하지 말고 아는 대로 바로, 한 줄에 한 명씩 "번호|읽기|한국어" 형식으로만 답해. 모르는 이름은 그 줄을 빼.\n'
+        + names.map((ja, i) => `${i + 1}|${ja}`).join('\n');
+}
+
+// "번호|읽기|한국어" 줄을 { 번호(0부터): { reading, ko } }로 읽는다. 형식이 틀린 줄은 버린다.
+export function parseAiNames(answer) {
+    const result = new Map();
+    for (const line of answer.split('\n')) {
+        const [, no, reading, ko] = line.trim().match(/^(\d+)\s*[|｜]\s*([^|｜]+?)\s*[|｜]\s*(.+?)\s*$/) ?? [];
+        if (no) result.set(Number(no) - 1, { reading: reading.replace(/\s+/g, ' '), ko: ko.replace(/\s+/g, ' ') });
+    }
+    return result;
+}
+
+// 낱말 첫소리의 거센소리를 예사소리로(카와카미 → 가와카미). AI가 어두 청음을 예사소리로 적은 것만 다를 때 쓴다.
+const softHead = (ko) => ko.split(' ').map((w) => {
+    const code = w.charCodeAt(0) - 0xac00, head = (code / 588) | 0;
+    const plain = { 15: 0, 16: 3, 17: 7, 14: 12 }[head];
+    return plain === undefined ? w : String.fromCharCode(0xac00 + plain * 588 + (code % 588)) + w.slice(1);
+}).join(' ');
+
+// AI 답을 읽기 변환(kanaToKo)과 맞춰 본다. 반환: { ko, rule, check: 채우지 말고 확인할 이유('' 이면 채움) }
+// 장음이나 어두 거센소리만 다르면 커뮤니티 관용에 맞춘 읽기 변환 쪽을 쓴다.
+// 읽기를 띄우지 않았으면 일본어명의 가나 부분으로 나눠 본다(愛里るい → あいり るい).
+export function decideAiKo({ ja = '', reading = '', ko = '' } = {}) {
+    const fail = (check, rule = '') => ({ ko, rule, check });
+    if (!/^[가-힣]+( [가-힣]+)?$/.test(ko)) return fail('AI 한국어 표기가 이상함');
+    if (!/^[\p{Script=Hiragana}\p{Script=Katakana}ー]+( [\p{Script=Hiragana}\p{Script=Katakana}ー]+)?$/u.test(reading)) return fail('AI 읽기가 이상함');
+    const parts = reading.includes(' ') ? reading.split(' ') : (splitReading(ja, reading).how.startsWith('가나 ') && splitReading(ja, reading).kana) || [reading];
+    const rule = parts.map(kanaToKo).join(' ');
+    const same = compareKo(rule, ko);
+    const soft = same === '다름' && compareKo(softHead(rule), softHead(ko)) !== '다름';
+    if (same === '다름' && !soft) return fail('AI 한글과 읽기 변환이 다름', rule);
+    const pick = same === '장음' || soft || !ko.includes(' ') ? rule : ko;
+    // 한자가 든 이름을 띄우지 못했으면 성·이름 경계를 모른다(단일 활동명은 가나·로마자 이름이 대부분).
+    if (!pick.includes(' ') && /\p{Script=Han}/u.test(ja) && [...ja].length >= 3) return fail('띄어쓰기 미정', rule);
+    return { ko: pick, rule, check: '' };
+}

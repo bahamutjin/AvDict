@@ -38,7 +38,7 @@ export function quotaRest(message = '') {
 }
 
 // 로그인한 Google AI Pro 계정의 사용량을 쓴다. 긴 글은 seconds를 늘린다.
-async function ask(prompt, cli, { check = checked, seconds = 60 } = {}) {
+export async function ask(prompt, cli, { check = checked, seconds = 60 } = {}) {
     if (Date.now() < restUntil) throw new Error('Gemini AI Pro 사용량 한도에 걸려 쉬는 중입니다.');
     // 로그인하지 않은 채 실행하면 제목마다 로그인 창을 띄우고 멈추므로 먼저 확인한다.
     if ((await run(cli, ['login', '--status'], 15000)).failed) throw new Error('Gemini AI Pro 번역 실패: 터미널에서 agy login으로 로그인하세요.');

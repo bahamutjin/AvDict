@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import { feedSchema } from '../web/feed-schema.js';
-import { readActor, readActorPage, readConflicts, readFeed, readFeedPage, readPostDetail, readSearch, readTrending } from '../web/feed-view.js';
+import { readActor, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending } from '../web/feed-view.js';
 import { expiryOf, seenLabel } from '../web/feed-tab.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -9,12 +9,16 @@ const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 // 메모리 SQLite를 Turso 결과 모양({ rows: [[{ value }]] })으로 돌려준다.
 function memory() {
     const db = new DatabaseSync(':memory:');
-    db.exec(`CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
+    db.exec(`CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '');
         CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '', 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');`);
     for (const [sql] of feedSchema) db.exec(sql);
-    const run = async (statements) => statements.map(([sql, args = []]) => ({
-        rows: db.prepare(sql).all(...args).map(row => Object.values(row).map(value => (value === null ? {} : { value: String(value) }))),
-    }));
+    const run = async (statements) => statements.map(([sql, args = []]) => {
+        const statement = db.prepare(sql);
+        return {
+            cols: statement.columns().map(({ column, name }) => ({ name: name ?? column })),
+            rows: statement.all(...args).map(row => Object.values(row).map(value => (value === null ? {} : { value: String(value) }))),
+        };
+    });
     return { db, run };
 }
 
@@ -189,4 +193,19 @@ it('배우 목록을 몸매 태그로 거른다', async () => {
     expect((await readActorPage(run, counts, { body: '슬렌더', limit: 1 }, sizes)).next).toBe(1);   // 가, 나
     expect((await readActorPage(run, counts, { body: ['슬렌더', '폭유'], limit: 1 }, sizes)).next).toBe(null);   // 나만
     expect((await readActorPage(run, counts, { body: [], limit: 1 }, sizes)).next).toBe(1);
+});
+
+it('배우·가슴 화면에 마스터 한국어명의 출처(koSource)를 준다', async () => {
+    const { db, run } = memory();
+    db.exec(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "글 날짜") VALUES ('p1', 'a.kr', '글', '글', '읽음', '2026-12-01');
+        INSERT INTO 게시글_태그 VALUES ('p1', '배우', '三木夏海', ''), ('p1', '배우', '新人', '');
+        INSERT INTO 배우정보 (ja, ko, source) VALUES ('三木夏海', '미키 나츠미', '(AI 발음)'), ('新人', '신인', ''), ('旧名', '', '(AI 발음)');
+        UPDATE 배우정보 SET main = '三木夏海' WHERE ja = '旧名';
+        INSERT INTO 가슴 (ja, 주소) VALUES ('三木夏海', 'u1'), ('旧名', 'u2');`);
+    const page = await readActorPage(run, [['三木夏海', 1, 1], ['新人', 1, 1]]);
+    expect(page.actors.map(actor => [actor.ja, actor.koSource])).toEqual([['三木夏海', '(AI 발음)'], ['新人', '']]);
+    const oppai = await readOppaiList(run);
+    // 한국어명이 빈 줄의 출처는 주지 않는다.
+    expect(oppai.actors.map(actor => [actor.ja, actor.ko, actor.koSource]).sort()).toEqual([['三木夏海', '미키 나츠미', '(AI 발음)'], ['旧名', '', '']]);
+    expect((await readOppaiDetail(run, { ja: '三木夏海' })).actor.koSource).toBe('(AI 발음)');
 });

@@ -12,7 +12,7 @@ const fullQueries = () => [
             FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인 WHERE g.상태 = '읽음' ORDER BY g."글 날짜" DESC, g."찾은 날" DESC`],
         ['SELECT "게시글 주소", 종류, 값, 내용 FROM 게시글_태그'],
         ['SELECT 종류, 값, 출처, 기간, 순위, 코멘트, "출처 주소" FROM 순위_기록 ORDER BY 기간 DESC, 순위'],
-        ['SELECT ja, ko, sizes, 생년월일, main FROM 배우정보'],
+        ['SELECT ja, ko, sizes, 생년월일, main, source FROM 배우정보'],
         ["SELECT date('now', '+9 hours', '-30 days')"],
         ['SELECT ja, ko, 로마자, 데뷔일, 레이블, 소속사, 생년월일, 출신지, 키, 쓰리사이즈 FROM 배우정보_프로필'],
         ['SELECT ja, 종류, 계정, 주소, 구분 FROM 배우정보_SNS ORDER BY 구분 DESC'],
@@ -41,7 +41,7 @@ async function fetchFeed(run, scope) {
     const codes = JSON.stringify([...new Set(tags.filter(([, kind]) => kind === '품번').map(([, , value]) => value))]);
     // 대표 이름으로 묶은 배우는 대표 이름의 자료도 읽는다.
     const [master, names] = (await run([
-        ['SELECT ja, ko, sizes, 생년월일, main FROM 배우정보 WHERE ja IN (SELECT value FROM json_each(?)) OR main IN (SELECT value FROM json_each(?))', [JSON.stringify(raw), JSON.stringify(raw)]],
+        ['SELECT ja, ko, sizes, 생년월일, main, source FROM 배우정보 WHERE ja IN (SELECT value FROM json_each(?)) OR main IN (SELECT value FROM json_each(?))', [JSON.stringify(raw), JSON.stringify(raw)]],
         ['SELECT 대표, 이름, 한국어명, 구분, 상태, "근거 주소" FROM 배우_활동명 WHERE 대표 IN (SELECT value FROM json_each(?)) OR 이름 IN (SELECT value FROM json_each(?)) ORDER BY 대표, 순서', [JSON.stringify(raw), JSON.stringify(raw)]],
     ])).map(values);
     // 예전 이름(대표가 같은 이름)의 자료도 대표 이름으로 합치므로 함께 읽는다.
@@ -131,10 +131,10 @@ export async function readFeed(run, scope) {
         const actor = actors.get(mainOf(ja));
         for (const [key, value] of Object.entries({ ko, roman, debut, label, agency, birth, home, height, sizes })) if (actor && !actor[key]) actor[key] = value;
     }
-    // 마스터 배우정보의 값이 먼저다.
-    for (const [ja, ko, sizes, birth] of master) {
+    // 마스터 배우정보의 값이 먼저다. koSource: 마스터 한국어명의 출처('(읽기 변환)'·'(AI 발음)'이면 화면에 '추정')
+    for (const [ja, ko, sizes, birth, , source] of master) {
         const actor = actors.get(ja);
-        if (actor) Object.assign(actor, { ko: ko || actor.ko, sizes: sizes || actor.sizes, birth: birth || actor.birth });
+        if (actor) Object.assign(actor, { ko: ko || actor.ko, sizes: sizes || actor.sizes, birth: birth || actor.birth, koSource: ko ? source : actor.koSource });
     }
     for (const [ja, kind, account, url, role] of sns) {
         const links = actors.get(mainOf(ja))?.sns;
@@ -365,12 +365,13 @@ export async function readConflicts(run) {
 // 가슴(おっぱい名鑑) 화면. 종합 평점은 저장한 배우 중 즐겨찾기 최대값과 견주므로 읽을 때 계산한다.
 const objects = result => result.rows.map(row => Object.fromEntries(result.cols.map((col, i) => [col.name, row[i].value ?? ''])));
 // 쓰리사이즈는 마스터 배우정보 값. 가슴의 ja가 예전 이름이면 대표 이름(main) 줄의 값을 쓴다.
-const OPPAI = `SELECT g.*, m.ko, COALESCE(NULLIF(m.sizes, ''), r.sizes, '') AS sizes FROM 가슴 g LEFT JOIN 배우정보 m ON m.ja = g.ja
+// 한국어명 출처(koSource)는 한국어명(m.ko)과 같은 줄의 값이라 대표 이름 줄로 대신하지 않는다.
+const OPPAI = `SELECT g.*, m.ko, m.source AS koSource, COALESCE(NULLIF(m.sizes, ''), r.sizes, '') AS sizes FROM 가슴 g LEFT JOIN 배우정보 m ON m.ja = g.ja
     LEFT JOIN 배우정보 r ON r.ja = NULLIF(m.main, '')`;
 function oppaiActor(row, works, maxFavorites) {
     const num = (key) => (row[key] === '' || row[key] === null ? null : Number(row[key]));
     const actor = {
-        ja: row.ja, ko: row.ko ?? '', sizes: row.sizes ?? '', name: row['사이트 이름'], kana: row.읽기, url: row.주소, debut: row.데뷔일, favorites: num('즐겨찾기') ?? 0,
+        ja: row.ja, ko: row.ko ?? '', koSource: row.ko ? row.koSource ?? '' : '', sizes: row.sizes ?? '', name: row['사이트 이름'], kana: row.읽기, url: row.주소, debut: row.데뷔일, favorites: num('즐겨찾기') ?? 0,
         size: row.크기, sizeCode: row['크기 코드'], sizeRating: num('크기 평점'), shape: row.모양, shapeCode: row['모양 코드'],
         areolaSize: row['유륜 크기'], areolaSizeRating: num('유륜 크기 평점'), areolaColor: row['유륜 색'], areolaColorCode: row['유륜 색 코드'], areolaColorValue: row['유륜 색 값'],
         nippleSize: row['유두 크기'], nippleSizeRating: num('유두 크기 평점'), nippleType: row['유두 모양'], nippleTypeCode: row['유두 모양 코드'],
