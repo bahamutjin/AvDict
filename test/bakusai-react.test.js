@@ -66,44 +66,56 @@ it('레스 정리: 앵커·주소를 빼고 짧은 레스와 되풀이한 레스
     expect(chunkReplies(Array.from({ length: 5 }, () => ({ text: 'x'.repeat(40) })), 200).map(c => c.length)).toEqual([3, 2]);
 });
 
-it('AI 답 검증: 없는 번호·겹친 번호·형식이 틀린 줄을 뺀다', () => {
+it('AI 답 검증: 없는 번호·겹친 번호·형식이 틀린 줄·말 줄이 없는 묶음을 뺀다', () => {
     const answer = ['```',
-        '{"title": "몸매 칭찬", "summary": "몸매를 칭찬하는 반응이다.", "nos": [1, 2, 3, 99], "reps": [3, 98]}',
-        '{"title": "자작극 공방", "summary": "이용자끼리 자작극이라며 다툰다.", "nos": [3, 4], "reps": []},',
-        '{"title": "no korean", "summary": "english", "nos": [5]}',
-        '{"title": "빈 묶음", "summary": "번호가 없다.", "nos": [77]}',
+        '{"title": "몸매 칭찬", "rank": 1, "lines": [{"say": "\\"가슴 존나 이뻐\\"", "no": 3}, {"say": "핑보라서 좋음", "no": 98}, {"say": "nice"}], "note": "", "nos": [1, 2, 3, 99]}',
+        '{"title": "나이 얘기", "rank": 9, "lines": ["30대 후반이래"], "note": "프로필 정리한 글도 있음", "nos": [3, 4]},',
+        '{"title": "말 없음", "lines": [], "nos": [5]}',
+        '{"title": "빈 묶음", "lines": [{"say": "번호가 없다", "no": 77}], "nos": [77]}',
         'not json'].join('\n');
     expect(parseReplyGroups(answer, [1, 2, 3, 4, 5])).toEqual([
-        { title: '몸매 칭찬', summary: '몸매를 칭찬하는 반응이다.', nos: [1, 2, 3], reps: [3] },
-        { title: '자작극 공방', summary: '이용자끼리 자작극이라며 다툰다.', nos: [4], reps: [4] },
+        { title: '몸매 칭찬', rank: 1, lines: [{ say: '가슴 존나 이뻐', no: 3 }, { say: '핑보라서 좋음', no: null }], note: '', nos: [1, 2, 3] },
+        { title: '나이 얘기', rank: 6, lines: [{ say: '30대 후반이래', no: null }], note: '프로필 정리한 글도 있음', nos: [4] },
     ]);
     const groups = [
-        { id: 'a1', title: 'A', summary: '가', nos: [1, 2], reps: [1] },
-        { id: 'b1', title: 'B', summary: '나', nos: [3], reps: [3] },
-        { id: 'b2', title: 'C', summary: '다', nos: [4], reps: [4] },
+        { id: 'a1', title: 'A', rank: 1, lines: [{ say: '슬렌더라 좋다', no: 1 }], note: '', nos: [1, 2] },
+        { id: 'b1', title: 'B', rank: 2, lines: [{ say: '몸매 관리 잘하네', no: 3 }], note: '', nos: [3] },
+        { id: 'b2', title: 'C', rank: 3, lines: [{ say: '다', no: 4 }], note: '', nos: [4] },
+        { id: 'c1', title: '싸움', lines: [{ say: '자작극이라고 싸움', no: 5 }], note: '', nos: [5] },
     ];
-    expect(parseMergedGroups('{"title": "합침", "summary": "합친 반응이다.", "from": ["a1", "b1", "zz"], "reps": [3]}\n'
-        + '{"title": "또", "summary": "a1을 또 씀", "from": ["a1"]}', groups)).toEqual([
-        { title: '합침', summary: '합친 반응이다.', nos: [1, 2, 3], reps: [3] },
-        { title: 'C', summary: '다', nos: [4], reps: [4] },
+    expect(parseMergedGroups('{"title": "합침", "lines": [{"say": "슬렌더라 좋음", "no": 1}, {"say": "관리 잘함", "no": 4}], "note": "칭찬 일색", "from": ["a1", "b1", "zz"]}\n'
+        + '{"title": "또", "lines": [{"say": "a1을 또 씀"}], "from": ["a1"]}\n'
+        + '{"title": "말 빠짐", "from": ["b2"]}\n{"skip": ["c1"]}', groups)).toEqual([
+        { title: '합침', rank: 1, lines: [{ say: '슬렌더라 좋음', no: 1 }, { say: '관리 잘함', no: null }], note: '칭찬 일색', nos: [1, 2, 3] },
+        { title: '말 빠짐', rank: 3, lines: [{ say: '다', no: 4 }], note: '', nos: [4] },
     ]);
 });
 
-it('레스가 많으면 나눠 묶고 합치며(호출 = 나눈 수 + 1), 반응 많은 순으로 글을 만든다', async () => {
+it('레스가 많으면 나눠 묶고 합치며(호출 = 나눈 수 + 1), 순위 순(같으면 레스 많은 순)으로 글을 만든다', async () => {
     const replies = range(1, 6).map(no => ({ no, date: '', text: `本文${no}`.padEnd(20, 'あ') }));
     const prompts = [];
     const ask = async (prompt) => {
         prompts.push(prompt);
-        if (prompt.includes('#1:')) return '{"title": "칭찬", "summary": "칭찬한다.", "nos": [1, 2, 3], "reps": [2]}';
-        if (prompt.includes('#4:')) return '{"title": "칭찬2", "summary": "또 칭찬한다.", "nos": [4, 5], "reps": [5]}\n{"title": "다툼", "summary": "다툰다.", "nos": [6]}';
-        return '{"title": "칭찬", "summary": "많이 칭찬한다.", "from": ["a1", "b1"], "reps": [2, 5]}\n{"title": "다툼", "summary": "다툰다.", "from": ["b2"], "reps": [6]}';
+        if (prompt.includes('#1:')) return '{"title": "출연 수", "rank": 6, "lines": [{"say": "4000편 가깝게 찍음", "no": 2}], "nos": [1, 2, 3]}';
+        if (prompt.includes('#4:')) return '{"title": "가슴", "rank": 2, "lines": [{"say": "가슴 존나 이뻐", "no": 4}], "nos": [4]}\n{"title": "가슴2", "rank": 2, "lines": [{"say": "핑보라서 좋아", "no": 5}], "nos": [5]}\n{"title": "몸매", "rank": 1, "lines": [{"say": "슬렌더라 좋다", "no": 6}], "nos": [6]}';
+        return '{"title": "출연 수", "rank": 6, "lines": [{"say": "4000편 가깝게 찍음", "no": 2}], "from": ["a1"]}\n'
+            + '{"title": "가슴", "rank": 2, "lines": [{"say": "가슴 존나 이뻐", "no": 4}, {"say": "핑보라서 좋아", "no": 5}], "note": "가슴 얘기가 제일 많음", "from": ["b1", "b2"]}\n'
+            + '{"title": "몸매", "rank": 1, "lines": [{"say": "슬렌더라 좋다", "no": 6}], "from": ["b3"]}';
     };
     const { groups, calls } = await groupBakusaiReplies({ title: 'スレ', replies, ask, size: 90, target: 2 });
     expect(calls).toBe(3);
-    expect(prompts[2]).toContain('a1 (레스 3개) 칭찬');
-    expect(groups.map(g => [g.title, g.nos.length])).toEqual([['칭찬', 5], ['다툼', 1]]);
-    expect(bakusaiReactionText({ groups, first: 1, last: 8 })).toBe(
-        '반응 2가지 · 레스 #1~#8 중 6개\n1. 칭찬 (5개): 많이 칭찬한다. #2 #5\n2. 다툼 (1개): 다툰다. #6');
+    expect(prompts[2]).toContain('a1 (순위 6, 레스 3개) 출연 수\n- 4000편 가깝게 찍음 #2');
+    expect(prompts[0]).not.toContain('순화');
+    expect(prompts[0]).toContain('다리·각선미');
+    expect(groups.map(g => [g.title, g.nos.length])).toEqual([['몸매', 1], ['가슴', 2], ['출연 수', 3]]);
+    expect(bakusaiReactionText({ groups, first: 1, last: 8 })).toBe([
+        '반응 3가지 · 레스 #1~#8 중 6개',
+        '1. 몸매 (1개)', '- "슬렌더라 좋다" #6',
+        '2. 가슴 (2개)', '- "가슴 존나 이뻐" #4', '- "핑보라서 좋아" #5', '→ 가슴 얘기가 제일 많음',
+        '3. 출연 수 (3개)', '- "4000편 가깝게 찍음" #2'].join('\n'));
+    // 지난번 상태 파일의 옛 묶음(summary만 있음)도 합치기에 넘기고 글로 만든다.
+    expect(bakusaiReactionText({ groups: [{ title: '옛 묶음', summary: '옛 요약이다.', nos: [1] }], first: 1, last: 1 }))
+        .toBe('반응 1가지 · 레스 #1~#1 중 1개\n1. 옛 묶음 (1개)\n→ 옛 요약이다.');
 
     // 한 번에 넘길 만큼이면 1번만 부른다. 이전 묶음이 있으면 합친다.
     const one = await groupBakusaiReplies({ title: 'スレ', replies: replies.slice(0, 3), ask });

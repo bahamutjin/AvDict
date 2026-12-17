@@ -17,7 +17,7 @@ const posts = [{ account: 'a', text: '最高', own: false }];
 
 it.skipIf(process.platform === 'win32')('게시물을 표준 입력으로 주고 답을 소식, 반응, 대표 글로 나눈다', async () => {
     const cli = fake("console.log(JSON.stringify({ result: text.includes('@a: 最高') && process.argv.includes('--strict-mcp-config') ? '반응: 좋아한다.\\n1: 최고' : '' }))");
-    expect(await reactionsWithClaude('배우', posts, cli)).toEqual({ news: [], mood: ['좋아한다.'], quotes: [{ at: 0, text: '최고' }] });
+    expect(await reactionsWithClaude('배우', posts, cli)).toEqual({ news: [], mood: ['좋아한다.'], works: [], quotes: [{ at: 0, text: '최고' }] });
 });
 
 it.skipIf(process.platform === 'win32')('오류와 형식이 다른 답은 실패로 본다', async () => {

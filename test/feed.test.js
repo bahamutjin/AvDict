@@ -459,7 +459,7 @@ it('AV연구회: 구간마다 순위를 저장하고, 작품_배우 뷰는 배�
 
 it('eenuki: 최근 쪽만 읽고, 배우 정보에 있는 이름의 X 게시물만 요약한다', async () => {
     const site = 'https://eenuki.ldblog.jp';
-    const react = vi.fn(async () => ({ news: ['새 작품'], mood: ['기대'], quotes: [{ at: 0, text: '번역' }, { at: 9, text: '없는 번호' }] }));
+    const react = vi.fn(async () => ({ news: ['새 작품'], mood: ['기대'], works: [{ at: 0, text: '작품 번역' }], quotes: [{ at: 0, text: '번역' }, { at: 9, text: '없는 번호' }] }));
     const { collect, updateReactions } = setup(vi.fn(), undefined, undefined, undefined, react);
     const turso = fetch;
     const seen = [];
@@ -480,7 +480,7 @@ it('eenuki: 최근 쪽만 읽고, 배우 정보에 있는 이름의 X 게시물�
     db.exec("INSERT INTO 배우정보 (ja, ko, main) VALUES ('つばさ舞', '츠바사 마이', ''); INSERT INTO 배우정보_SNS (ja, 종류, 계정, 주소) VALUES ('つばさ舞', 'X', 'Eru_1', 'x')");
     expect(await updateReactions({})).toEqual({ done: 1, failed: [], left: 0 });
     expect(react).toHaveBeenCalledWith('つばさ舞', [{ account: 'eru_1', text: 'つばさ舞のSSIS-826を見た、最高', own: true }]);
-    expect(db.prepare('SELECT 소식, 반응, "글 수" AS n, 날짜 FROM 배우_반응').all()).toEqual([{ 소식: '새 작품', 반응: '기대', n: 1, 날짜: '2026-12-16' }]);
+    expect(db.prepare('SELECT 소식, 반응, "글 수" AS n, 날짜 FROM 배우_반응').all()).toEqual([{ 소식: '새 작품\n작품 소개: 작품 번역', 반응: '기대', n: 1, 날짜: '2026-12-16' }]);
     expect(db.prepare('SELECT 번역 FROM 배우_SNS글').all()).toEqual([{ 번역: '번역' }]);
     expect(await updateReactions({})).toEqual({ done: 0, failed: [], left: 0 });
     db.exec("INSERT INTO 배우정보 (ja, ko, main) VALUES ('新名子', '', ''); UPDATE 배우정보 SET main = '新名子' WHERE ja = 'つばさ舞'");

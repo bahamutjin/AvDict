@@ -42,7 +42,7 @@ async function ask(prompt, cli, seconds) {
 export async function reactionsWithClaude(actor, posts, cli, seconds = 180) {
     const answer = await ask(reactionsPrompt(actor, posts), cli, seconds);
     const result = parseReactions(answer);
-    if (answer.trim() && !result.news.length && !result.mood.length && !result.quotes.length) throw new Error('Claude 요약 실패: 형식이 다른 답입니다.');
+    if (answer.trim() && !result.news.length && !result.mood.length && !result.works.length && !result.quotes.length) throw new Error('Claude 요약 실패: 형식이 다른 답입니다.');
     return result;
 }
 

@@ -734,7 +734,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     }
 
     // 새 게시물이 생긴 배우의 소식과 팬 반응을 다시 요약한다. 다른 글이나 배우 정보에 있는 이름만, 많이 언급된 배우부터.
-    async function updateReactions({ limit = 10 }) {
+    // only: 이 배우 하나만 새 게시물이 없어도 다시 요약한다(요약 규칙을 바꾼 뒤 확인할 때).
+    async function updateReactions({ limit = 10, only = '' }) {
         const run = database();
         const waiting = `FROM (SELECT ja, COUNT(*) AS n FROM 배우_SNS글 GROUP BY ja) p LEFT JOIN 배우_반응 r ON r.ja = p.ja
             WHERE p.n > COALESCE(r."글 수", 0) AND (p.ja IN (SELECT ja FROM 배우정보) OR p.ja IN (SELECT ja FROM 배우정보_프로필)
@@ -744,7 +745,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         const results = await run([...feedSchema,
             [`UPDATE OR IGNORE 배우_SNS글 SET ja = (SELECT main FROM 배우정보 WHERE ja = 배우_SNS글.ja) WHERE ja IN (${linked})`],
             [`DELETE FROM 배우_SNS글 WHERE ja IN (${linked})`], [`DELETE FROM 배우_반응 WHERE ja IN (${linked})`],
-            [`SELECT p.ja, p.n ${waiting} ORDER BY r.ja IS NOT NULL, p.n DESC, p.ja LIMIT ?`, [limit]]]);
+            only ? ['SELECT ja, COUNT(*) FROM 배우_SNS글 WHERE ja = ? GROUP BY ja', [only]]
+                : [`SELECT p.ja, p.n ${waiting} ORDER BY r.ja IS NOT NULL, p.n DESC, p.ja LIMIT ?`, [limit]]]);
         const failed = [];
         let done = 0;
         await mapLimit(values(results.at(-1)), 2, async ([ja, total]) => {
@@ -757,12 +759,16 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                 const posts = rows.map(([account, text]) => ({ account, text, own: accounts.has(account.toLowerCase()) }));
                 const result = await react(ja, posts);
                 if (!result) return;
+                // 작품 소개 글은 소식 칸에 '작품 소개: …'로 남기고, 그 게시물의 번역으로도 쓴다.
+                const works = result.works.slice(0, 3);
+                const quotes = [...result.quotes.filter(({ at }) => posts[at]).slice(0, 5),
+                    ...works.filter(({ at }) => posts[at] && !result.quotes.some(quote => quote.at === at))];
                 await run([
                     ["UPDATE 배우_SNS글 SET 번역 = '' WHERE ja = ?", [ja]],
-                    ...result.quotes.filter(({ at }) => posts[at]).slice(0, 5).map(({ at, text }) => [
+                    ...quotes.map(({ at, text }) => [
                         'UPDATE 배우_SNS글 SET 번역 = ? WHERE ja = ? AND 계정 = ? AND 원문 = ?', [text, ja, posts[at].account, posts[at].text]]),
                     ['INSERT OR REPLACE INTO 배우_반응 (ja, 소식, 반응, "글 수", 날짜, 갱신일) VALUES (?, ?, ?, ?, ?, ?)',
-                        [ja, result.news.slice(0, 3).join('\n'), result.mood.slice(0, 3).join('\n'), Number(total), rows[0][2], koreaToday()]],
+                        [ja, [...result.news.slice(0, 3), ...works.map(({ text }) => `작품 소개: ${text}`)].join('\n'), result.mood.slice(0, 5).join('\n'), Number(total), rows[0][2], koreaToday()]],
                 ]);
                 done++;
             } catch (err) {
