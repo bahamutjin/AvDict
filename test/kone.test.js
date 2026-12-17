@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { parseKoneList, parseKonePost } from '../web/kone.js';
+import { extractCodes, parseKoneList, parseKonePost } from '../web/kone.js';
 import { LoginRequired } from '../web/login.js';
 
 const url = 'https://kone.gg/s/pornvideo?q=title%3Altx&p=3';
@@ -93,4 +93,13 @@ it('공유 글의 기간으로 만료일을 계산하고, 공유 글이 아니�
 it('지워진 코네 글은 로그인 필요가 아니라 없는 글 오류', () => {
     const html = '<html><body><main><h1></h1><p>게시글을 찾을 수 없습니다</p></main></body></html>';
     expect(() => parseKonePost(html)).toThrow('삭제되었거나 없는 글');
+});
+
+it('품번 바로 뒤의 v 한 글자(LTX 영상 표시)는 받고, 낱말·버전·용량은 품번으로 읽지 않는다', () => {
+    expect(extractCodes('LTX모파 START-630v 미나모 자막파일포함(9.9GB)')).toEqual(['START-630']);
+    expect(extractCodes('LTX모파 START-498v 아오조라 히카리')).toEqual(['START-498']);
+    expect(extractCodes('IPX-123vol 테스트')).toEqual([]);
+    expect(extractCodes('ABC-123v2 테스트')).toEqual([]);
+    expect(extractCodes('Ltx 모파 줄리아 모음 v45 344gb julia')).toEqual([]);
+    expect(extractCodes('LTX MEYD-607 [4.27GB]')).toEqual(['MEYD-607']);
 });

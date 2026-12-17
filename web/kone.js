@@ -14,9 +14,10 @@ function postDate(raw, today) {
     return year + '-' + md;
 }
 
+// 품번 바로 뒤의 v 한 글자(START-630v처럼 LTX 영상 표시)는 받는다. 뒤에 글자나 숫자가 더 오면 받지 않는다.
 export function extractCodes(title) {
     const codes = new Set();
-    const pattern = /(?<![a-z])(?:FC2[-_ ]*(?:PPV[-_ ]*)?(\d{5,})|([a-z]{2,})(?:[-\s]+(\d{2,})|(\d{3,})))(?![a-z\d]|\.\d)/gi;
+    const pattern = /(?<![a-z])(?:FC2[-_ ]*(?:PPV[-_ ]*)?(\d{5,})|([a-z]{2,})(?:[-\s]+(\d{2,})|(\d{3,})))v?(?![a-z\d]|\.\d)/gi;
     for (const [, fc2, prefix, separated, joined] of title.matchAll(pattern)) {
         if (fc2) codes.add('FC2-PPV-' + fc2);
         else if (!/^(LTX|GB|MB|TB)$/i.test(prefix)) codes.add(prefix.toUpperCase() + '-' + (separated || joined));
