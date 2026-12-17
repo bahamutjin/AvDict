@@ -142,7 +142,8 @@ const summaryLine = (summary, { ja, ko }) => (summary.split('\n').find(line => l
 // linkNames([{ ja, main, ko }]): 배우 정보에서 ja를 대표 main(한국어명 ko)에 묶는다.
 // react(배우, 게시물): 배우 이름으로 모은 X 게시물 요약(web/agy.js의 reactionsWithAgy). 없으면 게시물만 저장한다.
 // summarize(글): 블로그 본문 요약. 없거나 실패하면 요약 없이 저장한다.
-export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homedir(), 'Documents'), describeWork, summarize, react, linkNames }) {
+// notes(글): 글 × 배우·품번 정리(summarizeNotes). 뮤즈 시트와 같은 메모·요약·평가 태그를 만든다.
+export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homedir(), 'Documents'), describeWork, summarize, react, linkNames, notes }) {
     let cache;
     // 공개 사이트 글의 원문. 파서를 고친 뒤 사이트에 다시 접속하지 않고 다시 읽는다(코네는 남기지 않음).
     const raw = createRawStore(join(dataDir, 'feed-raw'));
@@ -276,6 +277,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             ja, actor.ko, actor.roman, actor.debut, actor.label || '', actor.agency || '', actor.birth, actor.home || '', actor.height, actor.sizes, url]],
         ['UPDATE 배우정보_프로필 SET 갱신일 = ? WHERE ja = ?', [koreaToday(), ja]],
         [fillEmpty('배우정보', 'ja', ['ko', 'sizes', '생년월일']), [actor.ja, actor.ko, actor.sizes, actor.birth]],
+        // 이 글에 적힌 값(글마다 남긴다)
+        ...(actor.sizes || actor.birth ? [[`INSERT INTO 게시글_정리 ("게시글 주소", 종류, 값, 쓰리사이즈, 생년월일) VALUES (?, '배우', ?, ?, ?)
+            ON CONFLICT DO UPDATE SET 쓰리사이즈 = excluded.쓰리사이즈, 생년월일 = excluded.생년월일`, [url, ja, actor.sizes || '', actor.birth || '']]] : []),
     ];
 
     // memory-lane 분류 목록의 모든 글. 「AV판매순위」는 순위·프로필·순위 사진·1~10위 갤러리, 그 밖은 소개 글
@@ -289,6 +293,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const run = database();
         await run(feedSchema);
         const posts = offline ? await storedPosts(run, url) : await memoryLaneList(path);
+        if (!offline) await run(seenRows(posts.map(post => post.url)));
         const [read] = await run([['SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL', ['memory-lane.co.kr']]]);
         const done = new Set(values(read).map(([address]) => address));
         for (const post of posts) post.source = url;
@@ -444,6 +449,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             }
             urls = [...found];
         }
+        await run(seenRows(urls));
         const [read] = await run([[`SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL`, [new URL(KSK).hostname]]]);
         const done = new Set(values(read).map(([address]) => address));
         const result = { found: urls.length, read: 0, skipped: 0, failed: [], empty: [], actors: 0, sns: 0 };
@@ -543,6 +549,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             for (const address of parseEenukiList(await fetchText(`${EENUKI}/${page > 1 ? `?p=${page}` : ''}`)).urls) urls.add(address);
         }
         const domain = new URL(EENUKI).hostname;
+        await run(seenRows([...urls]));
         const [read] = await run([['SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL', [domain]]]);
         const done = new Set(values(read).map(([address]) => address));
         const todo = [...urls].filter(address => again === true || !done.has(address));
@@ -733,6 +740,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const names = await actorNames(run);
         const statements = [...feedSchema];
         const inserts = rows.map(post => addPost(statements, post, url, matchActors(post.title, names)));
+        statements.push(...seenRows(rows.map(post => post.url)));
         const results = await run(statements);
         const newOnPage = rows.filter((_, i) => results[inserts[i]].rows.length);
         const added = newOnPage.length;
@@ -798,7 +806,94 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
         return describeWork ? { ...result, works } : result;
     }
-    return { show, image, collect, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
+    // 정리가 없는 글(배우·품번 태그가 있고, 요약할 내용이 있는 글)을 최근 글부터 AI로 정리한다. 코네는 제목뿐이라 뺀다.
+    async function fillNotes({ limit = 20 }) {
+        if (!notes) throw new Error('정리할 AI(agy, Claude)가 없습니다.');
+        const run = database();
+        const [posts] = (await run([...feedSchema, [`SELECT g.주소, g.제목, g.분류, g.요약 FROM 게시글 g
+            WHERE g.도메인 <> 'kone.gg' AND EXISTS (SELECT 1 FROM 게시글_태그 t WHERE t."게시글 주소" = g.주소
+                AND NOT EXISTS (SELECT 1 FROM 게시글_정리 n WHERE n."게시글 주소" = t."게시글 주소" AND n.종류 = t.종류 AND n.값 = t.값 AND n."정리한 날" <> ''))
+            ORDER BY COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날") DESC LIMIT ?`, [limit]]])).slice(-1);
+        const result = { posts: 0, items: 0, failed: [] };
+        for (const [url, title, category, summary] of values(posts)) {
+            try {
+                const [tags, tweets] = (await run([
+                    [`SELECT t.종류, t.값, t.내용, COALESCE(NULLIF(m.ko, ''), p.ko, '') FROM 게시글_태그 t
+                        LEFT JOIN 배우정보 m ON t.종류 = '배우' AND m.ja = t.값 LEFT JOIN 배우정보_프로필 p ON t.종류 = '배우' AND p.ja = t.값
+                        WHERE t."게시글 주소" = ? ORDER BY t.종류, t.값 LIMIT 40`, [url]],
+                    ['SELECT ja, 원문 FROM 배우_SNS글 WHERE "출처 주소" = ? LIMIT 20', [url]],
+                ])).map(values);
+                const said = tweets.map(([ja, text]) => ({ ja, text }));
+                const items = tags.map(([kind, value, context, name]) => ({
+                    kind, value, name,
+                    context: [context, ...said.filter(tweet => tweet.ja === value).map(tweet => tweet.text)].filter(Boolean).join('\n'),
+                }));
+                const text = [summary, ...items.map(item => item.context)].filter(Boolean).join('\n');
+                if (!text) continue;
+                const found = await notes({ title, category, text, items });
+                if (!found) throw new Error('AI 정리 실패(agy, Claude)');
+                const today = koreaToday();
+                await run(found.items.map(({ at, memo, summary: about, tags: words }) => [
+                    `INSERT INTO 게시글_정리 ("게시글 주소", 종류, 값, "세부 분류", 메모, 요약, "평가 태그", "정리한 곳", "정리한 날")
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET "세부 분류" = excluded."세부 분류", 메모 = excluded.메모,
+                        요약 = excluded.요약, "평가 태그" = excluded."평가 태그", "정리한 곳" = excluded."정리한 곳", "정리한 날" = excluded."정리한 날"`,
+                    [url, items[at].kind, items[at].value, found.category, memo, about, words.join(', '), found.by || '', today]]));
+                result.posts++;
+                result.items += found.items.length;
+            } catch (err) {
+                result.failed.push({ url, error: err.message });
+                if (/한도|사용량|quota/i.test(err.message)) break;
+            }
+        }
+        return result;
+    }
+
+    // 뮤즈 시트로 보낼 글 × 태그 줄. 게시판은 그 글을 찾은 목록의 이름(가장 길게 맞는 사이트_주소), 없으면 사이트 이름.
+    async function museRows() {
+        const [rows] = (await database()([...feedSchema, [`SELECT g.주소, g.도메인, g.제목, g.분류 AS 글분류,
+                COALESCE((SELECT a.이름 FROM 사이트_주소 a WHERE g."출처 주소" LIKE a.주소 || '%' ORDER BY length(a.주소) DESC LIMIT 1), s.이름, g.도메인) AS 게시판,
+                t.종류, t.값, t.내용, COALESCE(n."세부 분류", '') AS 세부분류, COALESCE(n.메모, '') AS 메모, COALESCE(n.요약, '') AS 요약,
+                COALESCE(n."평가 태그", '') AS 평가태그, COALESCE(n.쓰리사이즈, '') AS 쓰리사이즈, COALESCE(n.생년월일, '') AS 생년월일,
+                COALESCE(c."최초 확인", g."찾은 날") AS 최초, COALESCE(c."최종 확인", g."찾은 날") AS 최종, COALESCE(c."확인 횟수", 1) AS 횟수,
+                (SELECT MIN(r.순위) FROM 순위_기록 r WHERE r."출처 주소" = g.주소 AND r.종류 = t.종류 AND r.값 = t.값) AS 순위,
+                COALESCE(NULLIF(m.ko, ''), p.ko, '') AS ko, COALESCE(NULLIF(m.sizes, ''), p.쓰리사이즈, '') AS sizes,
+                COALESCE(NULLIF(m.생년월일, ''), p.생년월일, '') AS birth,
+                COALESCE(NULLIF(w."일본어 제목", ''), w."한국어 제목", '') AS 작품제목, COALESCE(w.배우, '') AS 작품배우,
+                COALESCE(k.지역, '') AS 지역, COALESCE(k.플랫폼, '') AS 플랫폼, COALESCE(k."공식/팬", '') AS 공식
+            FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소"
+            LEFT JOIN 사이트 s ON s.도메인 = g.도메인 LEFT JOIN 사이트_구분 k ON k.도메인 = g.도메인
+            LEFT JOIN 게시글_정리 n ON n."게시글 주소" = t."게시글 주소" AND n.종류 = t.종류 AND n.값 = t.값
+            LEFT JOIN 게시글_확인 c ON c.주소 = g.주소
+            LEFT JOIN 배우정보 m ON t.종류 = '배우' AND m.ja = t.값 LEFT JOIN 배우정보_프로필 p ON t.종류 = '배우' AND p.ja = t.값
+            LEFT JOIN 작품정보 w ON t.종류 = '품번' AND w.품번 = t.값`]])).slice(-1);
+        return rows.rows.map(row => Object.fromEntries(rows.cols.map((col, i) => [col.name ?? col, row[i]?.value ?? row[i] ?? ''])));
+    }
+
+    // 뮤즈 시트에서 사이트별 지역·플랫폼·공식/팬을 처음 한 번 가져온다(이미 있는 사이트는 그대로).
+    async function saveSiteKinds(rows) {
+        const [header = [], ...data] = rows;
+        const at = name => header.indexOf(name);
+        const kinds = new Map();
+        for (const row of data) {
+            const domain = URL.canParse(row[at('원문 URL')]) ? new URL(row[at('원문 URL')]).hostname : '';
+            if (!domain) continue;
+            const kind = kinds.get(domain) ?? { 지역: '', 플랫폼: '', 공식: '' };
+            kind.지역 ||= row[at('지역')] || ''; kind.플랫폼 ||= row[at('플랫폼')] || ''; kind.공식 ||= row[at('공식/팬')] || '';
+            kinds.set(domain, kind);
+        }
+        await database()([...feedSchema, ...[...kinds].map(([domain, kind]) => ['INSERT OR IGNORE INTO 사이트_구분 VALUES (?, ?, ?, ?)',
+            [domain, kind.지역, kind.플랫폼, kind.공식]])]);
+        return kinds.size;
+    }
+
+    return { show, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
+}
+
+// 목록에서 본 글의 확인 횟수를 하나 올린다(게시글_확인).
+function seenRows(urls) {
+    const now = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+    return [...new Set(urls)].map(url => [`INSERT INTO 게시글_확인 (주소, "최초 확인", "최종 확인", "확인 횟수") VALUES (?, ?, ?, 1)
+        ON CONFLICT(주소) DO UPDATE SET "최종 확인" = excluded."최종 확인", "확인 횟수" = "확인 횟수" + 1`, [url, now, now]]);
 }
 
 // 빈 칸만 채운다. 이미 값이 있으면 그대로 둔다(바뀐 값은 동기화가 맡음).

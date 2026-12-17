@@ -30,6 +30,21 @@ export const feedSchema = [
         PRIMARY KEY ("게시글 주소", 종류, 값)
     )`,
     'CREATE INDEX IF NOT EXISTS 게시글_태그_값 ON 게시글_태그 (종류, 값)',
+    // 글 × 배우·품번의 정리(뮤즈 시트와 같은 칸). 요약은 AI가 글 내용으로 만든다. 쓰리사이즈·생년월일은 글에 적힌 값.
+    `CREATE TABLE IF NOT EXISTS 게시글_정리 (
+        "게시글 주소" TEXT NOT NULL, 종류 TEXT NOT NULL, 값 TEXT NOT NULL, "세부 분류" TEXT NOT NULL DEFAULT '',
+        메모 TEXT NOT NULL DEFAULT '', 요약 TEXT NOT NULL DEFAULT '', "평가 태그" TEXT NOT NULL DEFAULT '',
+        쓰리사이즈 TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '', "정리한 곳" TEXT NOT NULL DEFAULT '', "정리한 날" TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY ("게시글 주소", 종류, 값)
+    )`,
+    // 목록에서 글을 본 기록. 수집할 때마다 목록에 있던 글의 횟수를 하나씩 올린다(날짜는 'YYYY-MM-DD HH:MM', 한국 시각).
+    `CREATE TABLE IF NOT EXISTS 게시글_확인 (
+        주소 TEXT PRIMARY KEY, "최초 확인" TEXT NOT NULL, "최종 확인" TEXT NOT NULL, "확인 횟수" INTEGER NOT NULL DEFAULT 0
+    )`,
+    // 사이트의 지역(KR, JP 등), 플랫폼(게시판, X, 인스타그램), 공식/팬. 처음 값은 뮤즈 시트에서 가져온다.
+    `CREATE TABLE IF NOT EXISTS 사이트_구분 (
+        도메인 TEXT PRIMARY KEY, 지역 TEXT NOT NULL DEFAULT '', 플랫폼 TEXT NOT NULL DEFAULT '', "공식/팬" TEXT NOT NULL DEFAULT ''
+    )`,
     `CREATE TABLE IF NOT EXISTS 품번_속성 (
         품번 TEXT NOT NULL, 속성 TEXT NOT NULL, "처음 본 글" TEXT NOT NULL DEFAULT '', "처음 본 날" TEXT NOT NULL DEFAULT '',
         PRIMARY KEY (품번, 속성)

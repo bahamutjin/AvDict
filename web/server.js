@@ -21,9 +21,10 @@ import { renameFolder } from './rename.js';
 import { checkWritable, replaceFile } from './save.js';
 import { createActresses } from './actresses.js';
 import { createPeople } from './people.js';
-import { claudeCli, reactionsWithClaude, summarizeReactions } from './claude.js';
+import { claudeCli, notesWithClaude, reactionsWithClaude, summarizeNotes, summarizeReactions } from './claude.js';
+import { BOARD_HEADER, WORK_HEADER, boardRows, sheetChanges, workRows } from './muse-sheet.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
-import { agyCli, koreanNameWithAgy, reactionsWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
+import { agyCli, koreanNameWithAgy, notesWithAgy, reactionsWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
 import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { isCensored, parseWords, toTranslate, translateInOrder } from './uncensor.js';
@@ -491,7 +492,41 @@ const feed = createFeed({
         agy: agyCli() && ((...args) => reactionsWithAgy(...args, agyCli())),
         claude: claudeCli() && ((...args) => reactionsWithClaude(...args, claudeCli())),
     }),
+    // 글 × 배우·품번 정리: Gemini AI Pro(agy), 사용량이 부족하거나 실패하면 Claude
+    notes: post => summarizeNotes(post, {
+        agy: agyCli() && (async item => ({ ...await notesWithAgy(item, agyCli()), by: 'agy' })),
+        claude: claudeCli() && (async item => ({ ...await notesWithClaude(item, claudeCli()), by: 'claude' })),
+    }),
 });
+
+// 피드 정리를 「뮤즈-게시판」「뮤즈-작품」에 합친다. 같은 키는 우리 값으로 덮어쓰고(빈 값은 두고) 없으면 새 줄.
+// dry: 시트를 바꾸지 않고 새 줄·바뀔 줄 수만 센다.
+async function syncMuse({ dry = true } = {}) {
+    const board = await readSheet('뮤즈-게시판');
+    await feed.saveSiteKinds(board);
+    const rows = await feed.museRows();
+    const result = {};
+    for (const [name, header, made, current] of [['뮤즈-게시판', BOARD_HEADER, boardRows(rows), board],
+        ['뮤즈-작품', WORK_HEADER, workRows(rows), await readSheet('뮤즈-작품')]]) {
+        const [top = [], ...data] = current;
+        const existing = new Map(data.map(row => [String(row[top.indexOf('키')] ?? '').trim().normalize('NFC'), row]));
+        const { changes } = sheetChanges(name, header, made);
+        const changed = changes.filter(({ id, values }) => {
+            const row = existing.get(id.split('\u0001')[0]);
+            return !row || Object.entries(values).some(([title, value]) => String(row[top.indexOf(title)] ?? '') !== value);
+        });
+        const added = changed.filter(({ id }) => !existing.has(id.split('\u0001')[0])).length;
+        result[name] = { rows: made.length, added, updated: changed.length - added, same: made.length - changed.length };
+        if (dry) continue;
+        const target = parseEnv(readFileSync(ENV_FILE, 'utf-8')).SHEETS_URL;
+        for (let i = 0; i < changed.length; i += 500) {
+            const response = await fetch(target, { method: 'POST', body: JSON.stringify({ name, header, key: '키', changes: changed.slice(i, i + 500) }), signal: AbortSignal.timeout(300000) });
+            const reply = await response.json().catch(() => ({ ok: false, error: `HTTP ${response.status}` }));
+            if (!reply.ok) throw new Error(`${name} 쓰기 실패(${i}줄째): ${reply.error}`);
+        }
+    }
+    return result;
+}
 
 // 구글 시트 한 장을 읽기만 한다(SHEETS_URL의 Apps Script doGet).
 async function readSheet(name) {
@@ -640,6 +675,8 @@ const API = {
     '/api/sheets-sync': async () => sheetsReport(...await Promise.all([sheets.sync(true), actorSheet.sync(true)])),
     '/api/history': async () => ({ file: HISTORY, rows: await readHistory(HISTORY) }),
     '/api/feed': () => feed.show(),
+    '/api/feed-notes': ({ limit }) => feed.fillNotes({ limit }),
+    '/api/muse-sync': ({ dry }) => syncMuse({ dry: dry !== false }),
     // 서버를 켠 뒤 곳별로 Turso에서 읽은 행 수(많은 순)
     '/api/db-reads': () => Object.fromEntries([...readCounts].sort((a, b) => b[1] - a[1])),
     '/api/feed-post': ({ url, again }) => feed.collectPost({ url, again }),
