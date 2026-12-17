@@ -199,7 +199,8 @@ export function createFeedTab({ api, say, job }) {
     function go(pane, mount = true) {
         for (const [id] of PANES) {
             $(id).hidden = id !== pane;
-            $('feedMenu').querySelector(`[data-pane=${id}]`).ariaCurrent = id === pane ? 'page' : null;
+            const item = $('feedMenu').querySelector(`[data-pane=${id}]`);   // 보기 전용 PC는 수집 관리 메뉴가 없다
+            if (item) item.ariaCurrent = id === pane ? 'page' : null;
         }
         if (pane === 'feedAdmin' && !admin) loadAdmin().catch(err => say(err.message, true));
         if (pane === 'feedExplore' && !explored) {
