@@ -30,13 +30,13 @@ const quiet = (file, args) => new Promise(resolve => execFile(file, args, { wind
 const CLOSE_TERMINAL = [
     'on run argv',
     'tell application "Terminal"',
-    'repeat with w in windows',
-    'repeat with t in tabs of w',
-    'if tty of t is (item 1 of argv) then',
-    'close w',
-    'return',
-    'end if',
-    'end repeat',
+    // 닫으면 번호가 당겨지므로 뒤에서부터 본다. 탭이 없는 창(설정 창 등)은 오류가 나므로 건너뛴다.
+    'repeat with i from (count windows) to 1 by -1',
+    'try',
+    // 서버가 끝난 창은 tty 끝에 탭이 붙어 나오기도 한다(Terminal 안에서 tab은 탭 객체이므로 글자 코드로 쓴다).
+    'set t to tty of selected tab of window i',
+    'if t is (item 1 of argv) or t is ((item 1 of argv) & (character id 9)) then close window i',
+    'end try',
     'end repeat',
     'end tell',
     'end run',
@@ -44,7 +44,8 @@ const CLOSE_TERMINAL = [
 
 // 쓰는 함수를 넘겨 시험할 수 있게 한다. platform은 process.platform 값('win32', 'darwin').
 export function createPlatform({ platform = process.platform, run = spawn, exists = existsSync, env = process.env,
-    list = readdirSync, real = realpathSync, output = quiet, self = { pid: process.pid, ppid: process.ppid } } = {}) {
+    list = readdirSync, real = realpathSync, output = quiet, self = { pid: process.pid, ppid: process.ppid },
+    pause = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
     const mac = platform === 'darwin';
 
     // port에서 듣고 있는 서버를 끄고, 그 서버를 띄운 창(맥 Terminal, 윈도우 명령 창)도 닫는다. 이 프로그램이 뜬 창은 닫지 않는다.
@@ -58,7 +59,11 @@ export function createPlatform({ platform = process.platform, run = spawn, exist
                 await output('kill', [pid]);
                 if (!/^ttys\d+$/.test(tty) || tty === own) continue;
                 // 서버가 꺼지면 start-web.command가 키 입력을 기다리므로 그 창의 셸까지 끝낸 뒤 창을 닫는다.
-                await output('pkill', ['-KILL', '-t', tty]);
+                // (맥 pkill -t는 이름 없이 쓰면 아무것도 잡지 않는다. root인 login은 끌 수 없지만 셸이 끝나면 함께 끝난다.)
+                const left = (await output('ps', ['-o', 'pid=', '-t', tty])).split(/\s+/).filter(Boolean);
+                if (left.length) await output('kill', ['-9', ...left]);
+                // 프로세스가 남은 채 창을 닫으면 Terminal이 종료할지 묻는다. 모두 끝날 때까지(최대 3초) 기다린다.
+                for (let i = 0; i < 30 && (await output('ps', ['-o', 'pid=', '-t', tty])).trim(); i++) await pause(100);
                 await output('osascript', [...CLOSE_TERMINAL.flatMap(line => ['-e', line]), `/dev/${tty}`]);
             }
             return pids.length;
