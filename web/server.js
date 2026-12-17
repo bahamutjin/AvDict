@@ -783,4 +783,7 @@ server.listen(PORT, '127.0.0.1', () => {
     for (const file of [HISTORY, join(DATA, 'translation_cache.json'), ACTRESS_CSV]) watchFile(file, { interval: 5000 }, refreshWorks);
     sheets.start();
     actorSheet.start();
+    // 뮤즈 시트 합치기: 켜고 10분 뒤, 그 뒤 6시간마다(정리가 채워지는 대로 시트에 반영). SHEETS_URL이 없으면 건너뛴다.
+    const museSync = () => syncMuse({ dry: false }).then(r => console.log('뮤즈 시트 합침', JSON.stringify(r))).catch(err => console.log('뮤즈 시트 합치기 실패:', err.message));
+    setTimeout(() => { museSync(); setInterval(museSync, 6 * 3600000); }, 600000);
 });
