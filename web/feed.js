@@ -973,7 +973,12 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
                 if (!items.length) { if (skip.length) await run(skip); result.posts++; continue; }
                 const text = [summary, ...items.map(item => item.context)].filter(Boolean).join('\n');
                 const found = await notes({ title, category, text, items });
-                if (!found) throw new Error('AI 정리 실패(agy, Claude)');
+                if (!found) {
+                    // 같은 글을 묶음마다 다시 고르지 않게 '실패'로 적어 둔다(정리한 곳 = '실패'인 줄을 지우면 다시 시도).
+                    await run(items.map(item => [`INSERT INTO 게시글_정리 ("게시글 주소", 종류, 값, "정리한 곳", "정리한 날") VALUES (?, ?, ?, '실패', ?)
+                        ON CONFLICT DO UPDATE SET "정리한 곳" = '실패', "정리한 날" = excluded."정리한 날"`, [url, item.kind, item.value, today]]));
+                    throw new Error('AI 정리 실패(agy, Claude)');
+                }
                 await run([...skip, ...found.items.map(({ at, memo, summary: about, tags: words }) => [
                     `INSERT INTO 게시글_정리 ("게시글 주소", 종류, 값, "세부 분류", 메모, 요약, "평가 태그", "정리한 곳", "정리한 날")
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET "세부 분류" = excluded."세부 분류", 메모 = excluded.메모,
@@ -983,7 +988,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
                 result.items += found.items.length;
             } catch (err) {
                 result.failed.push({ url, error: err.message });
-                if (/한도|사용량|quota/i.test(err.message)) break;
+                // AI가 둘 다 안 되면(한도 등) 남은 글까지 '실패'로 적지 않게 이 묶음은 멈춘다.
+                break;
             }
         }
         return result;
