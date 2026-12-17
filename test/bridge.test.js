@@ -69,6 +69,25 @@ describe('Chrome 확장 프로그램 연결', () => {
         }
     });
 
+    it('사람 확인을 제때 마치지 않으면 그 사이트만 쉬고, 마치면 다시 읽는다', async () => {
+        vi.setSystemTime(new Date(2026, 11, 17, 12));   // 평일 낮은 3분
+        const bridge = createBridge({ lostMs: 60 * 60 * 1000 });
+        const late = expect(bridge.read(URL_OK, 'a')).rejects.toThrow('사람 확인');
+        const { job } = await bridge.next(me);
+        await vi.advanceTimersByTimeAsync(3 * 60 * 1000 + 5000);
+        await late;
+        await expect(bridge.read(URL_OK, 'b')).rejects.toThrow('사람 확인');
+        bridge.read('https://kone.gg/s/a', 'other').catch(() => {});
+        const { job: other } = await bridge.next(me);
+        expect(other.selector).toBe('other');
+        bridge.finish({ id: other.id, client: 'a', html: '' });
+        bridge.finish({ id: job.id, client: 'a', html: '늦게 마침' });
+        const page = bridge.read(URL_OK, 'c');
+        const { job: next } = await bridge.next(me);
+        bridge.finish({ id: next.id, client: 'a', html: '내용' });
+        expect(await page).toBe('내용');
+    });
+
     it('정해 둔 사이트만 연다', async () => {
         const bridge = createBridge();
         for (const url of ['https://example.com/', 'http://javdb.com/', 'https://evil-javdb.com/', 'http://127.0.0.1:4310/'])

@@ -21,6 +21,7 @@ import { tursoRun, tursoTarget } from './turso.js';
 const KSK = 'https://blog.kskjapan-store.com';
 // 공개 사이트에서 동시에 읽는 글 수. 사이트가 빠른 연속 접속을 막지 않을 만큼만.
 const PUBLIC_LIMIT = 4;
+const IMAGE_LIMIT = 3;   // 코네 글 하나에서 동시에 받는 이미지 수
 
 // items를 limit개씩 동시에 처리한다. 결과 순서는 items와 같다.
 async function mapLimit(items, limit, fn) {
@@ -162,6 +163,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
     // 반환: { path, bytes }(bytes는 새로 저장했을 때만) 또는 null(받지 못함)
     // 같은 원본을 동시에 받는 경우(병렬 수집) 먼저 시작한 다운로드를 기다린다.
     const pendingImages = new Map();
+    let storing = Promise.resolve();
     function storeImage(run, src, referer, base) {
         if (!URL.canParse(src)) return Promise.resolve(null);
         const key = new URL(src).origin + new URL(src).pathname;
@@ -186,6 +188,13 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             }
         }
         if (!image) return null;
+        // 동시에 받은 같은 이미지를 두 번 저장하지 않게 확인과 저장은 한 장씩 한다.
+        const job = storing.then(() => keepImage(run, src, base, key, image));
+        storing = job.catch(() => {});
+        return job;
+    }
+
+    async function keepImage(run, src, base, key, image) {
         const hash = createHash('sha256').update(image.bytes).digest('hex');
         const [same] = await run([['SELECT 경로 FROM 이미지 WHERE 해시 = ? LIMIT 1', [hash]]]);
         let path = same.rows.length ? same.rows[0][0].value : `${base}.${image.ext}`;
@@ -659,18 +668,18 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         if (!inserted.at(-1).rows.length) return { url, images: 0, saved: 0, failed: 0, codes, actors };
 
         const { images } = post;
-        const paths = [];
-        for (const src of images) {
-            const stored = await storeImage(run, src, 'https://kone.gg/', posix.join('feed', 'kone.gg', id, String(paths.length + 1)));
-            if (!stored) continue;
+        // 한 장에 수 MB인 글이 많아 나누어 받는다.
+        const paths = (await mapLimit(images, IMAGE_LIMIT, async (src, i) => {
+            const stored = await storeImage(run, src, 'https://kone.gg/', posix.join('feed', 'kone.gg', id, String(i + 1)));
+            if (!stored) return null;
             // 새로 받은 파일만 품번 폴더에 백업한다(같은 이미지는 한 번만).
             if (stored.bytes) {
                 for (const code of codes.length ? codes : ['_품번없음']) {
                     await save(join(backupDir, code, `kone_${id}_${stored.path.split(/[\\/]/).pop()}`), stored.bytes);
                 }
             }
-            paths.push(stored.path);
-        }
+            return stored.path;
+        })).filter(Boolean);
         await run([[`UPDATE 게시글 SET "대표 이미지" = ?, "이미지 수" = ?, "읽은 날" = ?, 상태 = '읽음',
             "글 날짜" = COALESCE(NULLIF(?, ''), "글 날짜"), 만료일 = ? WHERE 주소 = ?`,
             [paths[0] ?? '', paths.length, koreaToday(), post.date, post.expires, url]]]);

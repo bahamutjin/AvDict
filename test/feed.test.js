@@ -146,7 +146,7 @@ it('본문 이미지를 모두 시도하고 각 품번에 백업한 뒤 읽은 �
     expect(await collectPost({ url: address + '?q=x' })).toEqual({
         url: address, images: 21, saved: 2, failed: 19, codes: ['ABC-123', 'DEF-456'], actors: [],
     });
-    for (const [name, n] of [['1.webp', 0], ['2.jpg', 2]]) {
+    for (const [name, n] of [['1.webp', 0], ['3.jpg', 2]]) {
         expect(readFileSync(join(dir, 'feed', 'kone.gg', id, name))).toEqual(Buffer.from([1, n]));
         for (const code of ['ABC-123', 'DEF-456']) {
             expect(readFileSync(join(dir, 'backup', code, `kone_${id}_${name}`))).toEqual(Buffer.from([1, n]));
@@ -163,7 +163,7 @@ it('본문 이미지를 모두 시도하고 각 품번에 백업한 뒤 읽은 �
     expect(image).toHaveBeenCalledTimes(40);
     expect(db.prepare('SELECT "원본 주소", "원본 파일명", 크기, 형식, 경로 FROM 이미지 ORDER BY 경로').all()).toEqual([
         { '원본 주소': 'https://gimel.mittere.io/0', '원본 파일명': '0', 크기: 2, 형식: 'webp', 경로: join('feed', 'kone.gg', id, '1.webp') },
-        { '원본 주소': 'https://gimel.mittere.io/2', '원본 파일명': '2', 크기: 2, 형식: 'jpg', 경로: join('feed', 'kone.gg', id, '2.jpg') },
+        { '원본 주소': 'https://gimel.mittere.io/2', '원본 파일명': '2', 크기: 2, 형식: 'jpg', 경로: join('feed', 'kone.gg', id, '3.jpg') },
     ]);
 });
 
@@ -212,7 +212,7 @@ it('목록에서 찾은 품번 없는 글도 읽고 크기 제한을 넘긴 이�
         } });
     });
     expect(await collectPost({ url: 'https://kone.gg/s/pornvideo/' + id })).toMatchObject({ saved: 1, failed: 1 });
-    expect(readFileSync(join(dir, 'backup', '_품번없음', `kone_${id}_1.png`), 'utf8')).toBe('png');
+    expect(readFileSync(join(dir, 'backup', '_품번없음', `kone_${id}_2.png`), 'utf8')).toBe('png');
     expect(db.prepare('SELECT 상태 FROM 게시글').all()).toEqual([{ 상태: '읽음' }]);
 });
 

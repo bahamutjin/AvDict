@@ -27,8 +27,19 @@ function run(cli, args, timeout) {
     });
 }
 
+// 한도에 걸리면 풀릴 때까지 부르지 않는다. 제목마다 실패를 기다리면 몇 초씩 늦어진다.
+let restUntil = 0;
+
+// 오류 문구의 'Resets in 1h28m15s'를 밀리초로 바꾼다. 한도 오류가 아니면 0, 시간을 모르면 10분
+export function quotaRest(message = '') {
+    if (!/quota reached/i.test(message)) return 0;
+    const [, h = 0, m = 0, s = 0] = message.match(/resets in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/i) ?? [];
+    return (h * 3600 + m * 60 + Number(s)) * 1000 || 10 * 60 * 1000;
+}
+
 // 로그인한 Google AI Pro 계정의 사용량을 쓴다. 긴 글은 seconds를 늘린다.
 async function ask(prompt, cli, { check = checked, seconds = 60 } = {}) {
+    if (Date.now() < restUntil) throw new Error('Gemini AI Pro 사용량 한도에 걸려 쉬는 중입니다.');
     // 로그인하지 않은 채 실행하면 제목마다 로그인 창을 띄우고 멈추므로 먼저 확인한다.
     if ((await run(cli, ['login', '--status'], 15000)).failed) throw new Error('Gemini AI Pro 번역 실패: 터미널에서 agy login으로 로그인하세요.');
     const args = CLI_ARGS.map(arg => (arg === '60s' ? `${seconds}s` : arg));
@@ -39,6 +50,8 @@ async function ask(prompt, cli, { check = checked, seconds = 60 } = {}) {
     } catch {
         throw new Error(`Gemini AI Pro 번역 실패: ${stderr.trim().split('\n').pop() || 'agy가 응답하지 않습니다.'}`);
     }
+    const rest = quotaRest(data.error);
+    if (rest) restUntil = Date.now() + rest;
     if (data.status !== 'SUCCESS') throw new Error(`Gemini AI Pro 번역 실패: ${data.error || data.response || data.status}`);
     return check(data.structured_output?.ko, 'Gemini AI Pro');
 }

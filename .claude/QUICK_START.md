@@ -5,6 +5,7 @@ npm run web        # 웹 UI: http://localhost:4310
 npm test           # 전체 테스트
 npm run test:features -- --offline   # docs/feature-spec.md대로 화면 시험(AvDict를 끄고 실행)
 node index.js SSIS-001 --json --lang kr --source javdb
+node scripts/collect-kone.mjs        # 코네 글 전체 수집(서버가 켜져 있어야 함). 멈춰도 다시 실행하면 이어서 함
 
 # 시험 서버: 실제 자료 대신 복사본을 사용
 PORT=4399 AVDICT_DATA=<복사본 폴더> AVDICT_ENV=<임시.env> node web/server.js

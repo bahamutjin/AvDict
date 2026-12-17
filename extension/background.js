@@ -4,6 +4,7 @@ const SERVER = 'http://127.0.0.1:4310/ext/';
 const { version } = chrome.runtime.getManifest();
 const client = crypto.randomUUID();
 
+const CHALLENGE_LIMIT = 30 * 60 * 1000;
 const LOGIN_LIMIT = 4 * 60 * 1000;
 const LOAD_TRIES = 30;   // 뒤쪽 탭에서는 광고가 많은 사이트가 다 열리는 데 15초쯤 걸린다.
 
@@ -40,12 +41,11 @@ async function show(tab) {
     await chrome.windows.update(tab.windowId, { focused: true, drawAttention: true });
 }
 
-// challengeMs: 사람 확인을 기다리는 시간. 서버가 요일과 시각을 보고 정한다(web/wait-limit.js).
-async function work({ kind, url, selector, challengeMs }) {
+async function work({ kind, url, selector }) {
     const isLogin = kind === 'login';
     const tab = await openTab(url, isLogin);
     if (isLogin) await show(tab);
-    const deadline = Date.now() + (isLogin ? LOGIN_LIMIT : challengeMs);
+    const deadline = Date.now() + (isLogin ? LOGIN_LIMIT : CHALLENGE_LIMIT);
     let shown = isLogin;
     let others = 0;
     let keep = false;
