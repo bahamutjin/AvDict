@@ -38,12 +38,16 @@ export function pastPeriod(posts, days, today) {
 // 한 묶음 안에서 조회 많은 순(모르는 것은 뒤로). 묶음끼리는 읽은 순서대로 붙인다.
 export const byViews = (posts) => [...posts].sort((a, b) => (b.views ?? -1) - (a.views ?? -1));
 
-// 타일 아래 띠: 첫 배우 이름(한국어명 먼저), 사이트 · 조회 N. actorBy: ja → 배우
-export function tileCaption(post, actorBy = new Map()) {
+// 타일 아래 띠: 첫 배우 이름(한국어명 먼저), 품번, LTX 여부, 사이트 · 조회 N. actorBy: ja → 배우, workBy: 품번 → 작품
+// 품번은 LTX 작품이 있으면 그것을, 없으면 첫 품번. 이름 자리에 이미 품번이 나오면 code는 ''.
+export function tileCaption(post, actorBy = new Map(), workBy) {
     const ja = post.actors[0];
     const name = ja ? actorBy.get(ja)?.ko || ja : post.codes[0] ?? '';
+    const shown = post.codes.find(code => workBy?.get(code)?.ltx) ?? post.codes[0] ?? '';
+    const code = shown === name ? '' : shown;
+    const ltx = isLtx(post, workBy);
     const meta = [post.site, post.views === null || post.views === undefined ? '' : `조회 ${count(post.views)}`].filter(Boolean).join(' · ');
-    return { name, meta, label: [name, post.title, meta].filter(Boolean).join(' · ') };
+    return { name, code, ltx, meta, label: [name, code, ltx && 'LTX', post.title, meta].filter(Boolean).join(' · ') };
 }
 
 // 태그별 정리: 배우 먼저, 그다음 품번. 종류마다 [{ kind, items }]
@@ -79,8 +83,11 @@ const STYLE = `
 #feed[data-columns="1"] #feedExplore :not(.related)>.grid{max-width:640px;margin:0 auto}
 #feedExplore .tile{position:relative;display:block;width:100%;min-height:0;aspect-ratio:1/1;padding:0;overflow:hidden;background:var(--field);border:0;border-radius:var(--radius);cursor:pointer}
 #feedExplore .tile img{display:block;width:100%;height:100%;object-fit:cover}
-#feedExplore .band{position:absolute;inset:auto 0 0 0;display:flex;flex-direction:column;padding:4px 8px;text-align:left;color:var(--ink);background:color-mix(in srgb,var(--bg) 72%,transparent);font-size:13px;line-height:1.3}
-#feedExplore .band strong,#feedExplore .band small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#feedExplore .band small{color:var(--soft);font-size:12px}
+#feedExplore .band{--shade:color-mix(in srgb,#000 82%,var(--main));position:absolute;inset:auto 0 0 0;display:flex;flex-direction:column;gap:2px;padding:calc(18px*var(--card-scale,1)) 8px 5px;text-align:left;color:#fff;background:linear-gradient(to top,color-mix(in srgb,var(--shade) 92%,transparent),color-mix(in srgb,var(--shade) 70%,transparent) 60%,transparent);text-shadow:0 1px 2px rgb(0 0 0/.6);font-size:calc(13px*var(--card-scale,1));line-height:1.3}
+#feedExplore .band strong,#feedExplore .band small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#feedExplore .band small{min-width:0;color:rgb(255 255 255/.82);font-size:calc(12px*var(--card-scale,1))}
+#feedExplore .band .line{display:flex;align-items:center;gap:5px;min-width:0}
+#feedExplore .band .code{flex:none;font-weight:600;letter-spacing:.02em}
+#feedExplore .band .tag-ltx{flex:none;padding:0 6px;color:var(--on);background:var(--main);border:1px solid color-mix(in srgb,#fff 70%,var(--main));border-radius:var(--pill);font-size:calc(11px*var(--card-scale,1));font-weight:700;line-height:1.45;text-shadow:none}
 #feedExplore .tile:focus-visible{outline:3px solid var(--main);outline-offset:-3px}
 #feedExplore .people{display:flex;flex-wrap:wrap;gap:12px;margin:0;padding:0;list-style:none}
 #feedExplore .person{display:flex;flex-direction:column;align-items:center;gap:4px;width:84px;min-height:0;padding:4px;color:var(--ink);background:none;border:0;font-size:13px;overflow-wrap:anywhere}
@@ -147,15 +154,17 @@ const probeAll = (posts) => Promise.race([
 ]);
 
 // 정사각 타일: 사진 위 아래쪽에 반투명 띠(첫 배우 이름, 사이트 · 조회). 사진을 못 읽으면 타일을 빼고 onbroken을 부른다.
-function tile(post, actorBy, onopen, onbroken) {
-    const { name, meta, label } = tileCaption(post, actorBy);
+function tile(post, actorBy, workBy, onopen, onbroken) {
+    const { name, code, ltx, meta, label } = tileCaption(post, actorBy, workBy);
     return button('', () => onopen(post.url), { className: 'tile', title: post.title || label, ariaLabel: `${label} 글 보기` },
         photo(post.image, ({ target }) => {
             broken.add(post.image);
             target.closest('.tile')?.remove();
             onbroken?.();
         }),
-        make('span', { className: 'band', ariaHidden: 'true' }, name && make('strong', { textContent: name }), meta && make('small', { textContent: meta })));
+        make('span', { className: 'band', ariaHidden: 'true' }, name && make('strong', { textContent: name }),
+            (code || ltx || meta) && make('span', { className: 'line' }, code && make('span', { className: 'code', textContent: code }),
+                ltx && make('span', { className: 'tag-ltx', textContent: 'LTX' }), meta && make('small', { textContent: meta }))));
 }
 
 // section: <section id="feedExplore">. ctx = { api(name, body), postCard(post, index), openActor(ja), showHome(filter) }
@@ -189,7 +198,7 @@ export function mountExplore(section, ctx) {
         siteSelect.value = choice.site;
         for (const node of periodButtons) node.ariaPressed = String(node.value === choice.days);
         const tiles = filterTiles(loaded, { ...choice, today: localDay(), workBy: pager.workBy, broken });
-        grid.replaceChildren(...tiles.map(post => tile(post, pager.actorBy, open, recount)));
+        grid.replaceChildren(...tiles.map(post => tile(post, pager.actorBy, pager.workBy, open, recount)));
         showStatus();
     }
 
@@ -263,6 +272,7 @@ export function mountExplore(section, ctx) {
 
     function drawResults({ actors = [], works = [], posts = [] }) {
         const actorBy = new Map(actors.map(actor => [actor.ja, actor]));
+        const workBy = new Map(works.map(work => [work.code, work]));
         const pictured = filterTiles(posts, { broken });
         const parts = [];
         if (actors.length) parts.push(make('h3', { textContent: `배우 ${count(actors.length)}` }), make('ul', { className: 'people' }, ...actors.map((actor) => {
@@ -274,7 +284,7 @@ export function mountExplore(section, ctx) {
             work.cover ? photo(work.cover, ({ target }) => target.replaceWith(blank())) : blank(),
             make('strong', { textContent: work.code }), (work.ko || work.ja) && make('small', { textContent: work.ko || work.ja }),
             work.ltx && make('span', { className: 'badge ltx', textContent: 'LTX' })))));
-        if (pictured.length) parts.push(make('h3', { textContent: `글 ${count(pictured.length)}` }), make('div', { className: 'grid' }, ...pictured.map(post => tile(post, actorBy, open))));
+        if (pictured.length) parts.push(make('h3', { textContent: `글 ${count(pictured.length)}` }), make('div', { className: 'grid' }, ...pictured.map(post => tile(post, actorBy, workBy, open))));
         results.replaceChildren(...(parts.length ? parts : [make('p', { className: 'status', textContent: '찾은 것이 없습니다.' })]));
     }
 

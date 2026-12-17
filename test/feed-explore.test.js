@@ -49,11 +49,23 @@ it('사이트 이름 목록과 조회 순', () => {
 
 it('타일 띠는 첫 배우의 한국어명, 사이트, 조회 수', () => {
     const actorBy = new Map([['新人', { ja: '新人', ko: '신인' }]]);
-    expect(tileCaption(post('a', { actors: ['新人', '別人'], views: 1234, title: '글' }), actorBy)).toEqual({ name: '신인', meta: '코네 · 조회 1,234', label: '신인 · 글 · 코네 · 조회 1,234' });
+    expect(tileCaption(post('a', { actors: ['新人', '別人'], views: 1234, title: '글' }), actorBy)).toEqual({ name: '신인', code: '', ltx: false, meta: '코네 · 조회 1,234', label: '신인 · 글 · 코네 · 조회 1,234' });
     expect(tileCaption(post('a', { actors: ['別人'] }), actorBy).name).toBe('別人');
     expect(tileCaption(post('a', { codes: ['ABC-001'], views: 0 })).meta).toBe('코네 · 조회 0');
     expect(tileCaption(post('a', { codes: ['ABC-001'] })).name).toBe('ABC-001');
     expect(tileCaption(post('a')).name).toBe('');
+});
+
+it('타일 띠: 품번과 LTX 태그(글 LTX 또는 LTX 작품)', () => {
+    const actorBy = new Map([['新人', { ja: '新人', ko: '신인' }]]);
+    const workBy = new Map([['LTX-002', { ltx: true }], ['ABC-001', { ltx: false }]]);
+    // 배우 이름이 나오면 품번은 따로, LTX 작품을 먼저 보인다
+    expect(tileCaption(post('a', { actors: ['新人'], codes: ['ABC-001', 'LTX-002'] }), actorBy, workBy)).toMatchObject({ name: '신인', code: 'LTX-002', ltx: true, label: '신인 · LTX-002 · LTX · 코네' });
+    expect(tileCaption(post('a', { actors: ['新人'], codes: ['ABC-001'] }), actorBy, workBy)).toMatchObject({ code: 'ABC-001', ltx: false });
+    // 이름 자리에 품번이 나오면 code는 비운다
+    expect(tileCaption(post('a', { codes: ['ABC-001'] }), actorBy, workBy)).toMatchObject({ name: 'ABC-001', code: '', ltx: false });
+    // 글 자체가 LTX(품번·작품 자료 없음)
+    expect(tileCaption(post('a', { ltx: true }))).toMatchObject({ code: '', ltx: true });
 });
 
 it('정리는 배우, 품번 순으로 묶는다', () => {
