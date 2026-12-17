@@ -84,6 +84,7 @@ export function parseKonePost(html) {
     const header = local.length ? local : $('main > header, body > header, .post-header, .article-header').first();
     const field = selector => header.find(selector).first().text().trim();
     const title = field('h1, h2, .title') || $('article > h1, main > h1, body > h1').first().text().trim();
+    if (!title && $('body').text().includes('게시글을 찾을 수 없습니다')) throw new Error('삭제되었거나 없는 글입니다.');
     if (!title) throw new LoginRequired('kone');
     const stamp = header.text().match(/(\d{1,2})\.\s*(\d{1,2})\.\s*(\d\d:\d\d)/);
     const date = stamp ? postDate(stamp[1].padStart(2, '0') + '.' + stamp[2].padStart(2, '0'), koreaToday()) + ' ' + stamp[3] : '';

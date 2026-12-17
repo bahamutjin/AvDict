@@ -89,3 +89,8 @@ it('공유 글의 기간으로 만료일을 계산하고, 공유 글이 아니�
         vi.useRealTimers();
     }
 });
+
+it('지워진 코네 글은 로그인 필요가 아니라 없는 글 오류', () => {
+    const html = '<html><body><main><h1></h1><p>게시글을 찾을 수 없습니다</p></main></body></html>';
+    expect(() => parseKonePost(html)).toThrow('삭제되었거나 없는 글');
+});

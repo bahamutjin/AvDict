@@ -45,7 +45,8 @@ export async function drain(state, { read, save, log = () => {}, stopped = () =>
             if (/사람 확인|로그인이 필요/.test(err.message)) return 'human';
             state.queue.shift();
             state.failed.push({ url: item.url, error: err.message });
-            bad++;
+            // 지워진 글은 연속 실패로 세지 않는다.
+            if (!/없는 글/.test(err.message)) bad++;
         }
         state.now = null;
         save();
