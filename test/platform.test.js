@@ -153,7 +153,7 @@ describe('이미 켜진 서버 끄기', () => {
         const { output, calls } = fakeOutput([[/^lsof/, '501\n'], [/^ps .* 77$/, 'ttys009\n'], [/^ps .* 501$/, 'ttys003\n'], [/^ps -o pid= -t/, ' 15002\n 15015\n']]);
         const { stopServer } = createPlatform({ platform: 'darwin', output, self: { pid: 77, ppid: 70 } });
         expect(await stopServer(4310)).toBe(1);
-        expect(calls.slice(0, 6)).toEqual(['lsof -ti tcp:4310 -sTCP:LISTEN', 'ps -o tty= -p 77', 'ps -o tty= -p 501', 'kill 501', 'ps -o pid= -t ttys003', 'kill -9 15002 15015']);
+        expect(calls.slice(0, 7)).toEqual(['lsof -ti tcp:4310 -sTCP:LISTEN', 'ps -o tty= -p 77', 'ps -o tty= -p 501', 'kill 501', 'ps -o command= -t ttys003', 'ps -o pid= -t ttys003', 'kill -9 15002 15015']);
         expect(calls.at(-1)).toMatch(/^osascript .*\/dev\/ttys003$/);
     });
 
@@ -178,6 +178,15 @@ describe('이미 켜진 서버 끄기', () => {
             const { output, calls } = fakeOutput([[/^lsof/, '501'], [/^ps .* 77$/, 'ttys009'], [/^ps .* 501$/, tty]]);
             await createPlatform({ platform: 'darwin', output, self: { pid: 77, ppid: 70 } }).stopServer(4310);
             expect(calls.at(-1)).toBe('kill 501');
+        }
+    });
+
+    it('맥: 같은 창에 Claude(텔레그램 연동)나 tmux가 있으면 창은 두고 서버만 끈다', async () => {
+        for (const command of ['claude --channels plugin:telegram', 'tmux attach -t claude']) {
+            const { output, calls } = fakeOutput([[/^lsof/, '501'], [/^ps .* 77$/, 'ttys009'], [/^ps .* 501$/, 'ttys006'], [/^ps -o command=/, `-zsh\n${command}\n`]]);
+            await createPlatform({ platform: 'darwin', output, self: { pid: 77, ppid: 70 } }).stopServer(4310);
+            expect(calls.at(-1)).toBe('ps -o command= -t ttys006');
+            expect(calls.some(call => /^(kill -9|osascript)/.test(call))).toBe(false);
         }
     });
 

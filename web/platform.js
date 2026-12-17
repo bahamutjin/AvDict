@@ -58,6 +58,8 @@ export function createPlatform({ platform = process.platform, run = spawn, exist
                 const tty = (await output('ps', ['-o', 'tty=', '-p', pid])).trim();
                 await output('kill', [pid]);
                 if (!/^ttys\d+$/.test(tty) || tty === own) continue;
+                // 같은 창에 Claude(텔레그램 연동 등)나 tmux가 있으면 서버만 끄고 창은 건드리지 않는다.
+                if (/claude|telegram|tmux/i.test(await output('ps', ['-o', 'command=', '-t', tty]))) continue;
                 // 서버가 꺼지면 start-web.command가 키 입력을 기다리므로 그 창의 셸까지 끝낸 뒤 창을 닫는다.
                 // (맥 pkill -t는 이름 없이 쓰면 아무것도 잡지 않는다. root인 login은 끌 수 없지만 셸이 끝나면 함께 끝난다.)
                 const left = (await output('ps', ['-o', 'pid=', '-t', tty])).split(/\s+/).filter(Boolean);
