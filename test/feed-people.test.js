@@ -1,0 +1,72 @@
+import { expect, it } from 'vitest';
+import { createListPager, nameLines, profileRows, recentLabel, savedFilter, snsLinks, sortOf, sortReactionPosts, sortWorks, subName } from '../web/feed-people.js';
+
+it('프로필 표는 빈 값을 빼고 정한 순서로, 숫자만인 키에 cm를 붙인다', () => {
+    const actor = { sizes: 'B88 W58 H86', birth: '1999-01-02', height: '160', debut: '', label: 'S1', agency: ' ', home: '도쿄', active: { from: '2019', to: '', back: '', text: '', retired: false } };
+    expect(profileRows(actor)).toEqual([
+        ['쓰리사이즈', 'B88 W58 H86'], ['생년월일', '1999-01-02'], ['키', '160cm'], ['레이블', 'S1'], ['출신', '도쿄'], ['활동 기간', '2019 –'],
+    ]);
+    expect(profileRows({ height: '160cm' })).toEqual([['키', '160cm']]);
+    expect(profileRows({ active: { from: '2013', to: '2022', back: '2026-02-03', retired: false } })).toEqual([['활동 기간', '2013 – 2022 · 복귀 2026-02-03']]);
+    expect(profileRows({})).toEqual([]);
+});
+
+it('예전 활동명은 한국어(일본어), 다른 표기는 일본어만', () => {
+    const actor = { names: [{ ja: '彩花', ko: '사이카', kind: '예전 활동명' }, { ja: '別名', ko: '', kind: '예전 활동명' }, { ja: 'さいか', ko: '사이카', kind: '표기 차이' }] };
+    expect(nameLines(actor)).toEqual(['예전 활동명: 사이카(彩花), 別名', '다른 표기: さいか']);
+    expect(nameLines({ names: [] })).toEqual([]);
+});
+
+it('SNS는 웹 주소만 남기고 종류·역할을 이름으로', () => {
+    const actor = { sns: [{ kind: 'X', account: 'abc', url: 'https://x.com/abc', role: '서브' }, { kind: 'IG', account: 'x', url: 'javascript:alert(1)', role: '' }] };
+    expect(snsLinks(actor)).toEqual([{ label: 'X 서브', url: 'https://x.com/abc', title: 'abc' }]);
+});
+
+it('이름 줄과 최근 글 수', () => {
+    expect(subName({ ja: '新人', ko: '신인', roman: 'Shinjin' })).toBe('新人 · Shinjin');
+    expect(subName({ ja: '新人', ko: '', roman: '' })).toBe('');
+    expect(recentLabel({ recent: 1234 })).toBe('최근 30일 글 1,234개');
+    expect(recentLabel({})).toBe('최근 30일 글 0개');
+});
+
+it('정렬·탭 값', () => {
+    expect(sortOf('followed')).toBe('followed');
+    expect(sortOf('이상한값')).toBe('recent');
+    expect(savedFilter('followed')).toEqual({ followed: true });
+    expect(savedFilter('saved')).toEqual({ saved: true });
+    expect(sortWorks([{ code: 'B-1', date: '2024-01-01' }, { code: 'A-1' }, { code: 'C-1', date: '2025-05-05' }, { code: 'A-2', date: '2024-01-01' }]).map(w => w.code))
+        .toEqual(['C-1', 'A-2', 'B-1', 'A-1']);
+    expect(sortReactionPosts([{ text: 'a' }, { text: 'b', own: true }]).map(p => p.text)).toEqual(['b', 'a']);
+});
+
+it('묶음을 이어 읽고, 겹친 것은 빼고, next가 null이면 끝', async () => {
+    const calls = [];
+    const pages = { null: { items: [{ ja: 'a' }, { ja: 'b' }], next: 'c1' }, c1: { items: [{ ja: 'b' }, { ja: 'c' }], next: null } };
+    const pager = createListPager(async (before) => { calls.push(before); return pages[before]; }, item => item.ja);
+    expect((await pager.more()).map(i => i.ja)).toEqual(['a', 'b']);
+    expect((await pager.more()).map(i => i.ja)).toEqual(['c']);
+    expect(pager.done()).toBe(true);
+    expect(await pager.more()).toBeNull();
+    expect(calls).toEqual([null, 'c1']);
+    expect(pager.items.map(i => i.ja)).toEqual(['a', 'b', 'c']);
+});
+
+it('읽는 중에는 다시 부르지 않고, reset 전에 온 옛 응답은 버린다', async () => {
+    let release;
+    const pager = createListPager(() => new Promise((resolve) => { release = resolve; }));
+    const first = pager.more();
+    expect(await pager.more()).toBeNull();
+    pager.reset();
+    release({ items: [1], next: 'x' });
+    expect(await first).toBeNull();
+    expect(pager.items).toEqual([]);
+    expect(pager.loading).toBe(false);
+});
+
+it('같은 커서가 다시 오면 끝으로 본다', async () => {
+    const pager = createListPager(async () => ({ items: [], next: 'same' }));
+    await pager.more();
+    expect(pager.done()).toBe(false);
+    await pager.more();
+    expect(pager.done()).toBe(true);
+});

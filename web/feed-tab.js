@@ -1,5 +1,8 @@
 // '피드' 탭: 소셜 피드처럼 왼쪽 메뉴, 가운데 홈 피드(무한 스크롤), 오른쪽 요즘 뜨는 배우. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
 
+import { mountExplore } from './feed-explore.js';
+import { mountPeople, mountSaved, openActor } from './feed-people.js';
+
 // 띄어쓰기, 대소문자, 품번의 -는 무시하고 찾는다.
 export const searchKey = (text) => text.normalize('NFC').toLowerCase().replace(/[\s-]+/g, '');
 const keyOf = (item) => item.url ?? item.code ?? item.ja;
@@ -165,13 +168,31 @@ export function createFeedTab({ api, say, job }) {
     // 목록 끝이 보이면 다음 묶음. 다시 지켜보게 하면 끝이 아직 보일 때 한 번 더 부른다.
     const ending = new IntersectionObserver((entries) => { if (entries.some(entry => entry.isIntersecting)) more(); }, { rootMargin: '600px' });
 
-    // 메뉴: 고른 칸만 보인다.
-    function go(pane) {
+    // 탐색·배우·저장 화면(feed-explore.js, feed-people.js). 받은 배우·작품은 홈 카드의 이름 표시에도 쓴다.
+    async function known(name, body) {
+        const result = await api(name, body);
+        for (const actor of [...(result.actors ?? []), result.actor].filter(Boolean)) pager.actorBy.set(actor.ja, { ...pager.actorBy.get(actor.ja), ...actor });
+        for (const work of result.works ?? []) if (!pager.workBy.has(work.code)) pager.workBy.set(work.code, work);
+        return result;
+    }
+    const showHome = (filter) => home(filter);
+    const people = { api: (path, body) => known(path.replace(/^\/api\//, ''), body), postCard: (post) => postCard(post), showHome };
+    const openProfile = (ja) => { go('feedActors', false); openActor($('feedActors'), people, ja).catch(err => say(err.message, true)); };
+    let explored = false;
+
+    // 메뉴: 고른 칸만 보인다. mount: 배우 칸을 목록으로 돌릴지(프로필로 갈 때는 false)
+    function go(pane, mount = true) {
         for (const [id] of PANES) {
             $(id).hidden = id !== pane;
             $('feedMenu').querySelector(`[data-pane=${id}]`).ariaCurrent = id === pane ? 'page' : null;
         }
         if (pane === 'feedAdmin' && !admin) loadAdmin().catch(err => say(err.message, true));
+        if (pane === 'feedExplore' && !explored) {
+            explored = true;
+            mountExplore($('feedExplore'), { api: known, openActor: openProfile, showHome });
+        }
+        if (pane === 'feedActors' && mount) mountPeople($('feedActors'), people);
+        if (pane === 'feedSaved') mountSaved($('feedSaved'), people);
     }
 
     // 홈 피드를 처음부터. filter: { actor } 또는 { code }
@@ -210,7 +231,7 @@ export function createFeedTab({ api, say, job }) {
         for (const actor of actors) pager.actorBy.set(actor.ja, actor);
         $('feedTrendingList').replaceChildren(...actors.slice(0, TRENDING).map((actor) => {
             const path = mainPhoto(actor.images ?? []);
-            const pick = button('', () => home({ actor: actor.ja }), { className: 'who', title: actor.ja });
+            const pick = button('', () => openProfile(actor.ja), { className: 'who', title: actor.ja });
             pick.append(path ? photo(path, '', ({ target }) => target.remove()) : make('span', { className: 'blank', textContent: '?' }),
                 make('span', {}, make('strong', { textContent: actor.ko || actor.ja }), make('small', { textContent: `최근 30일 글 ${count(actor.recent ?? 0)}개` })));
             return make('li', {}, pick);
