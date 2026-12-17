@@ -271,6 +271,7 @@ function actorCard(state, actor) {
     return make('article', { className: 'fp-user' },
         button('', () => openActor(state.list.parentElement, state.ctx, actor.ja), { className: 'fp-open', title: `${name} 프로필 보기` },
             face(actor.images), make('strong', { textContent: name }), actor.ko && make('small', { textContent: actor.ja }),
+            actor.sizes && make('small', { className: 'fp-sizes', textContent: actor.sizes }),
             make('small', { textContent: `${recentLabel(actor)}${actor.hot ? ' 🔥' : ''}` })),
         followButton(state.ctx, actor, (err) => { state.note.textContent = `팔로우를 바꾸지 못했습니다. (${err.message})`; }));
 }
