@@ -23,6 +23,7 @@
 ## 진행 중인 작업
 
 - 구글 시트 동기화를 Turso로 옮기는 중: 맥은 끝났고(2026-12-17) 윈도우가 남았습니다. 동기화를 고치거나 윈도우를 전환할 때 `docs/turso-migration-plan.md` 6장(진행 상황과 다음 할 일)을 읽습니다.
+- **윈도우 PC는 보기 전용**(2026-12-17 결정): 수집하지 않고 폴더 정리와 피드 보기만 합니다. 윈도우에서 세션을 시작하면 `docs/windows-viewer.md`를 읽고, 아직 안 했으면 그대로 설정합니다(`.env`의 `AVDICT_ROLE=viewer`).
 - 피드 탭: 사이트를 추가하거나 수집을 고칠 때 `docs/feed-portal-spec.md`와 `docs/feed-collect-playbook.md`를 읽습니다. AVDBS는 자동으로 읽지 않습니다(2026-12-17 결정).
 
 ## Rules

@@ -512,6 +512,12 @@ export function createFeedTab({ api, say, job }) {
         show() {
             if (started) return;
             started = true;
+            // 보기 전용 PC: 수집 관리 메뉴와 저장·팔로우 버튼을 숨긴다(서버도 막음).
+            api('role', {}).then(({ viewer }) => {
+                if (!viewer) return;
+                $('feed').classList.add('viewer');
+                $('feedMenu').querySelector('[data-pane=feedAdmin]')?.remove();
+            }).catch(() => {});
             home();
             loadTrending().catch(err => say(err.message, true));
         },

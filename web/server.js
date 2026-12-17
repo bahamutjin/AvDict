@@ -47,6 +47,10 @@ mkdirSync(DATA, { recursive: true });
 const HISTORY = join(DATA, 'history.csv');
 const WORKS = join(DATA, 'works.csv');
 const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', import.meta.url));
+// 보기 전용 PC(.env의 AVDICT_ROLE=viewer, docs/windows-viewer.md): 피드는 읽기만 하고 수집·AI 정리·뮤즈 시트 합치기·저장·팔로우는 하지 않는다.
+const VIEWER = (() => { try { return parseEnv(readFileSync(ENV_FILE, 'utf-8')).AVDICT_ROLE === 'viewer'; } catch { return false; } })();
+// 보기 전용 PC에서 막는 주소(DB나 시트에 쓰거나 사이트를 읽는 일)
+const WRITES = new Set(['/api/feed-collect', '/api/feed-notes', '/api/muse-sync', '/api/feed-name', '/api/feed-save', '/api/feed-follow', '/api/feed-stop']);
 const UNCENSORED = join(DATA, 'uncensored.json');
 const ACTRESS_CSV = actressCsv(ENV_FILE, DATA);
 const store = createPeople(DATA, { csv: ACTRESS_CSV });
@@ -478,7 +482,7 @@ async function chooseSize({ ja, site }) {
 const fetchPage = (url, readySelector) => bridge.read(url, readySelector);
 // 블로그 글 요약은 Gemini AI Pro(agy)에 맡긴다. 없으면 요약 없이 저장한다.
 const feed = createFeed({
-    envFile: ENV_FILE, fetchPage, dataDir: DATA, describeWork,
+    envFile: ENV_FILE, fetchPage, dataDir: DATA, describeWork, viewer: VIEWER,
     summarize: text => (agyCli() ? summarizeWithAgy(text, agyCli()) : Promise.resolve('')),
     // 배우 정보에서 묶은 뒤 Turso와 맞춰야 피드에도 보인다.
     async linkNames(names) {
@@ -678,6 +682,7 @@ const API = {
     '/api/feed-posts': body => feed.posts(body),
     '/api/feed-trending': body => feed.trending(body),
     '/api/feed-admin': () => feed.admin(),
+    '/api/role': () => ({ viewer: VIEWER }),
     '/api/feed-save': body => feed.savePost(body),
     '/api/feed-follow': body => feed.follow(body),
     '/api/feed-search': body => feed.search(body),
@@ -727,6 +732,7 @@ const FROM_CLI = {
 function handlerOf({ method, url, headers }) {
     if (method !== 'POST') return null;
     const routes = url.startsWith('/ext/') ? (headers.origin?.startsWith('chrome-extension://') ? FROM_EXTENSION : headers.origin ? {} : FROM_CLI) : API;
+    if (VIEWER && routes === API && WRITES.has(url)) return () => { throw new Error('보기 전용 PC라서 할 수 없습니다(.env AVDICT_ROLE=viewer).'); };
     return Object.hasOwn(routes, url) ? routes[url] : null;
 }
 
@@ -794,5 +800,6 @@ server.listen(PORT, '127.0.0.1', () => {
     actorSheet.start();
     // 뮤즈 시트 합치기: 켜고 10분 뒤, 그 뒤 6시간마다(정리가 채워지는 대로 시트에 반영). SHEETS_URL이 없으면 건너뛴다.
     const museSync = () => syncMuse({ dry: false }).then(r => console.log('뮤즈 시트 합침', JSON.stringify(r))).catch(err => console.log('뮤즈 시트 합치기 실패:', err.message));
-    setTimeout(() => { museSync(); setInterval(museSync, 6 * 3600000); }, 600000);
+    if (VIEWER) console.log('보기 전용 PC: 수집·AI 정리·뮤즈 시트 합치기를 하지 않습니다.');
+    else setTimeout(() => { museSync(); setInterval(museSync, 6 * 3600000); }, 600000);
 });
