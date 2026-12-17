@@ -73,12 +73,13 @@ it('글 날짜를 N분·N시간·N일 전으로', () => {
     expect(timeAgo('', now)).toBe('');
 });
 
-it('테마와 열은 기억한 값, 없거나 모르는 값이면 첫 값', () => {
+it('테마와 열은 기억한 값, 없거나 모르는 값이면 기본값(테마는 첫 값, 열은 3열)', () => {
     const storage = (saved) => ({ getItem: (key) => saved[key] ?? null });
     expect(THEMES.map(([value]) => value)).toEqual(['default', 'dark', 'sexy', 'modern', 'cute']);
     expect(readChoice(storage({ feedTheme: 'cute' }), 'feedTheme', THEMES)).toBe('cute');
     expect(readChoice(storage({ feedTheme: 'neon' }), 'feedTheme', THEMES)).toBe('default');
-    expect(readChoice(storage({}), 'feedColumns', COLUMNS)).toBe('1');
+    expect(readChoice(storage({}), 'feedColumns', COLUMNS, '3')).toBe('3');
+    expect(readChoice(storage({ feedColumns: '5' }), 'feedColumns', COLUMNS, '3')).toBe('3');
     expect(COLUMNS.map(([value]) => value)).toEqual(['1', '2', '3']);
     expect(readChoice(storage({ feedColumns: '2' }), 'feedColumns', COLUMNS)).toBe('2');
     expect(readChoice(storage({ feedColumns: '3' }), 'feedColumns', COLUMNS)).toBe('3');

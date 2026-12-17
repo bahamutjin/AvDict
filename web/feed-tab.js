@@ -120,10 +120,10 @@ export const THEMES = [['default', '기본'], ['dark', '다크'], ['sexy', '섹�
 export const COLUMNS = [['1', '1열'], ['2', '2열'], ['3', '3열']];
 export const THEME_KEY = 'feedTheme';
 export const COLUMNS_KEY = 'feedColumns';
-// 기억한 값이 목록에 없으면 첫 값(기본, 1열)
-export function readChoice(storage, key, choices) {
+// 기억한 값이 목록에 없으면 fallback(없으면 첫 값). 열 보기는 3열이 기본
+export function readChoice(storage, key, choices, fallback = choices[0][0]) {
     const saved = storage.getItem(key);
-    return choices.some(([value]) => value === saved) ? saved : choices[0][0];
+    return choices.some(([value]) => value === saved) ? saved : fallback;
 }
 
 // 보기 전용 PC(.env AVDICT_ROLE=viewer)와 수집용 PC의 표시 문구. 보기 전용에는 수집 관리 안내를 넣지 않는다.
@@ -556,7 +556,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
     }));
     $('feedColumns').replaceChildren(...COLUMNS.map(([value, label]) => button('', () => choose(COLUMNS_KEY, value, 'data-columns', 'feedColumns'), { className: 'swatch', value, title: `목록 ${label} 보기` }, chips(Number(value)), label)));
     choose(THEME_KEY, readChoice(localStorage, THEME_KEY, THEMES), 'data-feed-theme', 'feedThemes');
-    choose(COLUMNS_KEY, readChoice(localStorage, COLUMNS_KEY, COLUMNS), 'data-columns', 'feedColumns');
+    choose(COLUMNS_KEY, readChoice(localStorage, COLUMNS_KEY, COLUMNS, '3'), 'data-columns', 'feedColumns');
 
     $('feedMenu').replaceChildren(...PANES.map(([id, label]) => {
         const node = button(label, () => (id === 'feedHome' ? home() : go(id)));
