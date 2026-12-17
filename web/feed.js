@@ -821,7 +821,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
                 const [tags, tweets] = (await run([
                     [`SELECT t.종류, t.값, t.내용, COALESCE(NULLIF(m.ko, ''), p.ko, '') FROM 게시글_태그 t
                         LEFT JOIN 배우정보 m ON t.종류 = '배우' AND m.ja = t.값 LEFT JOIN 배우정보_프로필 p ON t.종류 = '배우' AND p.ja = t.값
-                        WHERE t."게시글 주소" = ? ORDER BY t.종류, t.값 LIMIT 40`, [url]],
+                        WHERE t."게시글 주소" = ? AND NOT EXISTS (SELECT 1 FROM 게시글_정리 n WHERE n."게시글 주소" = t."게시글 주소"
+                            AND n.종류 = t.종류 AND n.값 = t.값 AND n."정리한 날" <> '') ORDER BY t.종류, t.값 LIMIT 40`, [url]],
                     ['SELECT ja, 원문 FROM 배우_SNS글 WHERE "출처 주소" = ? LIMIT 20', [url]],
                 ])).map(values);
                 const said = tweets.map(([ja, text]) => ({ ja, text }));
@@ -873,7 +874,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             LEFT JOIN 게시글_확인 c ON c.주소 = g.주소
             LEFT JOIN 배우정보 m ON t.종류 = '배우' AND m.ja = t.값 LEFT JOIN 배우정보_프로필 p ON t.종류 = '배우' AND p.ja = t.값
             LEFT JOIN 작품정보 w ON t.종류 = '품번' AND w.품번 = t.값`]])).slice(-1);
-        return rows.rows.map(row => Object.fromEntries(rows.cols.map((col, i) => [col.name ?? col, row[i]?.value ?? row[i] ?? ''])));
+        // SQL NULL({ type: 'null' })은 ''로(values와 같은 규칙)
+        return rows.rows.map(row => Object.fromEntries(rows.cols.map((col, i) => [col.name ?? col, row[i]?.value ?? ''])));
     }
 
     // 뮤즈 시트에서 사이트별 지역·플랫폼·공식/팬을 처음 한 번 가져온다(이미 있는 사이트는 그대로).
