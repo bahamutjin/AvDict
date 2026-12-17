@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { homedir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { extractCodes, koreaToday, parseKoneList, parseKonePost } from './kone.js';
 import { parseKskList, parseKskPost } from './ksk.js';
@@ -149,7 +148,7 @@ const summaryLine = (summary, { ja, ko }) => (summary.split('\n').find(line => l
 // react(배우, 게시물): 배우 이름으로 모은 X 게시물 요약(web/agy.js의 reactionsWithAgy). 없으면 게시물만 저장한다.
 // summarize(글): 블로그 본문 요약. 없거나 실패하면 요약 없이 저장한다.
 // notes(글): 글 × 배우·품번 정리(summarizeNotes). 뮤즈 시트와 같은 메모·요약·평가 태그를 만든다.
-export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homedir(), 'Documents'), describeWork, summarize, react, linkNames, notes, viewer = false }) {
+export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, viewer = false }) {
     let cache;
     // 공개 사이트 글의 원문. 파서를 고친 뒤 사이트에 다시 접속하지 않고 다시 읽는다(코네는 남기지 않음).
     const raw = createRawStore(join(dataDir, 'feed-raw'));
