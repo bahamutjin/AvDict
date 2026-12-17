@@ -627,7 +627,13 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
                 if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
                 const main = ja => names.find(name => name.ja === ja)?.main || ja;
                 const actors = post.actors.map(actor => ({ ...actor, ja: actor.ja || byKo.get(actor.ko) || '' })).filter(actor => actor.ja);
-                if (site.onlyTagged && !actors.length && !post.codes.length) { result.empty.push(address); return; }
+                if (site.onlyTagged && !actors.length && !post.codes.length) {
+                    // 배우·품번이 없는 글은 피드에 넣지 않지만, 다음 수집 때 다시 읽지 않게 '건너뜀'으로 적어 둔다(피드·정리·시트는 '읽음'만 씀).
+                    await run([[`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "찾은 날", "읽은 날") VALUES (?, ?, ?, '', '건너뜀', ?, ?)
+                        ON CONFLICT (주소) DO UPDATE SET 상태 = '건너뜀', "읽은 날" = excluded."읽은 날"`, [address, new URL(address).hostname, post.title, koreaToday(), koreaToday()]]]);
+                    result.empty.push(address);
+                    return;
+                }
                 const host = new URL(address).hostname;
                 const summary = summarize ? await summarize(post.text).catch(() => '') : '';
                 const image = post.image && URL.canParse(post.image) ? await coverImage(run, post.image, host, address).catch(() => null) : null;
