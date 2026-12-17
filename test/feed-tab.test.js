@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, sumPosts } from '../web/feed-tab.js';
+import { activeLabel, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, sumPosts } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
 const index = indexFeed({
@@ -43,4 +43,17 @@ it('이미지 주소, 대표 사진, 조회 합, 링크 검사', () => {
     expect(mainPhoto([])).toBe('');
     expect(sumPosts(index.posts)).toEqual({ count: 2, views: 10, likes: null });
     expect(['https://a.kr', 'javascript:alert(1)', ''].map(isWebUrl)).toEqual([true, false, false]);
+});
+
+it('활동 기간 글자', () => {
+    expect(activeLabel({ from: '2013', to: '2022', back: '', text: '', retired: true })).toBe('활동 2013 – 2022 · 은퇴');
+    expect(activeLabel({ from: '2015', to: '2020', back: '2026-02-03', text: '', retired: false })).toBe('활동 2015 – 2020 · 복귀 2026-02-03');
+    expect(activeLabel({ from: '2013', to: '', back: '', text: '', retired: false })).toBe('활동 2013 –');
+    expect(activeLabel({ from: '', to: '', back: '', text: '2010년대', retired: false })).toBe('활동 2010년대');
+});
+
+it('conflicts가 없으면 빈 목록으로 둔다', () => {
+    expect(index.conflicts).toEqual({ births: [], dates: [] });
+    const conflicts = { births: [{ ja: 'a' }], dates: [] };
+    expect(indexFeed({ posts: [], actors: [], works: [], conflicts }).conflicts).toBe(conflicts);
 });

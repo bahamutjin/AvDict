@@ -134,7 +134,8 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #feed .sns{border-color:currentColor}#feed .sns[data-kind=Instagram]{color:light-dark(#b02a7c,#ff8fcb)}#feed .sns[data-kind=TikTok]{color:light-dark(#00707a,#5fdbe4)}#feed .sns[data-kind=YouTube]{color:light-dark(#b3201a,#ff9088)}#feed .sns[data-kind=TwitCasting]{color:light-dark(#1b62b5,#8abfff)}#feed .sns[data-kind=블로그]{color:light-dark(#17703a,#6fd394)}
 #feed .clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 #feed .reaction{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:8px;background:var(--field)}#feed h3{margin:0;font-size:14px;color:var(--soft)}
-#feed .names{font-size:14px;color:var(--soft)}#feedNames ul{margin:8px 0;padding:0;list-style:none}
+#feed .names{font-size:14px;color:var(--soft)}#feedNames ul,#feedEmpty ul{margin:8px 0;padding:0;list-style:none}
+#feedConflicts table{min-width:0;margin:8px 0;font-size:14px}#feedEmpty li{overflow-wrap:anywhere}
 #feed details{margin:0}#feed summary{cursor:pointer}#feed .card ul{max-height:360px;overflow:auto;margin:8px 0 0;padding:0;list-style:none;color:var(--ink)}#feed li{padding:8px 0;border-top:1px solid var(--line)}
 #feedViewer{width:min(1100px,94vw);padding:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px}
 #feedViewer::backdrop{background:rgb(0 0 0/.7)}
@@ -253,6 +254,8 @@ li{overflow-wrap:anywhere}
     <button type="button" id="feedReload" title="저장된 자료를 다시 읽습니다">새로고침</button>
   </div>
   <details id="feedNames" hidden><summary></summary><ul></ul></details>
+  <details id="feedConflicts" hidden><summary></summary><table><thead><tr><th>이름/품번</th><th>저장된 값</th><th>글의 값</th><th>출처</th></tr></thead><tbody></tbody></table></details>
+  <details id="feedEmpty" hidden><summary></summary><ul></ul></details>
   <p id="feedCount" role="status"></p>
   <div id="feedCards"></div>
   <button type="button" id="feedMore" hidden>더 보기</button>

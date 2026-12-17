@@ -23,8 +23,11 @@ export async function readFeed(run) {
         ['SELECT 대표, 이름, 한국어명, 구분, 상태, "근거 주소" FROM 배우_활동명 ORDER BY 대표, 순서'],
         ['SELECT ja, 소식, 반응, "글 수", 날짜 FROM 배우_반응 ORDER BY 날짜 DESC'],
         [`SELECT ja, 작성자, 계정, 날짜, 원문, 번역, "출처 주소" FROM 배우_SNS글 WHERE 번역 <> '' ORDER BY 날짜 DESC`],
+        // 배우마다 가장 최근 줄을 쓴다. 찾은 날이 같으면 활동 끝이 있는 줄
+        [`SELECT ja, "활동 시작", "활동 끝", 복귀일, "활동 원문", "출처 주소" FROM 배우_글정보 ORDER BY "찾은 날" DESC, "활동 끝" = ''`],
+        ['SELECT 품번, 출시일, 제작사 FROM 작품_글정보 ORDER BY "찾은 날" DESC, "출처 주소"'],
     ]);
-    const [posts, tags, ranks, master, [[monthAgo]], profiles, sns, photos, titles, casts, shots, ltx, names, reactions, tweets] = results.map(values);
+    const [posts, tags, ranks, master, [[monthAgo]], profiles, sns, photos, titles, casts, shots, ltx, names, reactions, tweets, periods, workPosts] = results.map(values);
 
     // 저장한 뒤에 같은 배우로 묶은 이름도 대표 이름으로 합친다.
     const mains = new Map(master.filter(row => row[4]).map(row => [row[0], row[4]]));
@@ -38,8 +41,8 @@ export async function readFeed(run) {
         const value = kind === '배우' ? mainOf(name) : name;
         const map = kind === '배우' ? actors : works;
         if (!map.has(value)) map.set(value, kind === '배우'
-            ? { ja: value, ko: '', names: [], roman: '', sizes: '', birth: '', debut: '', label: '', agency: '', home: '', height: '', images: [], sns: [], codes: [], ranks: [], notes: [], reaction: null, mentions: 0, recent: 0, hot: false }
-            : { code: value, ko: '', ja: '', date: '', actors: [], cover: '', shots: [], ltx: false, ranks: [], notes: [], mentions: 0, recent: 0, hot: false });
+            ? { ja: value, ko: '', names: [], roman: '', sizes: '', birth: '', debut: '', label: '', agency: '', home: '', height: '', images: [], sns: [], codes: [], ranks: [], notes: [], reaction: null, active: null, mentions: 0, recent: 0, hot: false }
+            : { code: value, ko: '', ja: '', date: '', makers: [], actors: [], cover: '', shots: [], ltx: false, ranks: [], notes: [], mentions: 0, recent: 0, hot: false });
         return map.get(value);
     };
 
@@ -93,11 +96,23 @@ export async function readFeed(run) {
         const own = actor?.sns.some(link => link.kind === 'X' && link.account.toLowerCase() === account.toLowerCase());
         actor?.reaction?.posts.push({ name, account, date, original, text, url, own: Boolean(own) });
     }
+    // 복귀일이 활동 끝보다 뒤면 다시 활동 중이다.
+    for (const [ja, from, to, back, text, url] of periods) {
+        const actor = actors.get(mainOf(ja));
+        if (actor) actor.active ??= { from, to, back, text, url, retired: Boolean(to) && (!back || back < to) };
+    }
     for (const [ja, kind, path] of photos) {
         const images = actors.get(mainOf(ja))?.images;
         if (images && !images.some(image => image.path === path)) images.push({ kind, path });
     }
     for (const [code, ko, ja, date] of titles) if (works.has(code)) Object.assign(works.get(code), { ko, ja, date });
+    // 제작사는 적힌 그대로, 발매일은 비었을 때만 글의 출시일로
+    for (const [code, date, maker] of workPosts) {
+        const work = works.get(code);
+        if (!work) continue;
+        if (maker && !work.makers.includes(maker)) work.makers.push(maker);
+        if (!work.date && date) work.date = date.slice(0, 10);
+    }
     for (const [code, ja] of casts) {
         works.get(code)?.actors.push(ja);
         actors.get(ja)?.codes.push(code);
@@ -110,4 +125,18 @@ export async function readFeed(run) {
     for (const [code] of ltx) if (works.has(code)) works.get(code).ltx = true;
     const byMentions = (a, b) => b.recent - a.recent || b.mentions - a.mentions || b.ranks.length - a.ranks.length;
     return { posts: [...feed.values()], actors: [...actors.values()].sort(byMentions), works: [...works.values()].sort(byMentions) };
+}
+
+// 마스터와 글에 적힌 값이 다른 것. 고치지 않고 화면에 보여 주기만 한다.
+export async function readConflicts(run) {
+    const [births, dates] = (await run([
+        [`SELECT m.ja, COALESCE(NULLIF(m.ko, ''), p.ko), m.생년월일 AS 저장, p.생년월일 AS 글, p."출처 주소" FROM 배우정보 m JOIN 배우정보_프로필 p ON p.ja = m.ja
+            WHERE length(m.생년월일) = 10 AND length(p.생년월일) = 10 AND m.생년월일 <> p.생년월일 ORDER BY m.ja`],
+        [`SELECT w.품번, w.발매일, g.출시일, g."출처 주소" FROM 작품정보 w JOIN 작품_글정보 g ON g.품번 = w.품번
+            WHERE length(w.발매일) = 10 AND length(g.출시일) = 10 AND w.발매일 <> g.출시일 ORDER BY w.품번, g."출처 주소"`],
+    ])).map(values);
+    return {
+        births: births.map(([ja, ko, master, post, url]) => ({ ja, ko, master, post, url })),
+        dates: dates.map(([code, saved, post, url]) => ({ code, saved, post, url })),
+    };
 }

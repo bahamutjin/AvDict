@@ -12,3 +12,13 @@ it('이름이 바뀐 듯하거나 겹치는 배우를 짝으로 고르고, 이�
     ]);
     expect(nameCandidates({ ...sources, seen: new Set(['青空光', '凪ひかる', '新']) }).map(({ ja }) => ja)).toEqual(['青空光']);   // 짝 중 하나만 정했으면 남긴다.
 });
+
+it('글에 적힌 이전 예명을 후보로 더하고, 배우 정보에 없으면 글의 한국어명을 쓴다', () => {
+    const people = [{ ja: '旧', ko: '구', main: '新' }, { ja: '新', ko: '신', main: '' }, { ja: '凪ひかる', ko: '나기 히카루', main: '' }];
+    const aliases = [['旧', '昔の名', '옛이름', 'https://a.example/1'], ['凪ひかる', '新', '', 'https://b.example/2']];
+    expect(nameCandidates({ people, titles: [], comments: [], tweets: [], aliases })).toEqual([
+        { ja: '新', ko: '신', other: '昔の名', otherKo: '옛이름', why: '글에 적힌 이전 예명: https://a.example/1' },
+        { ja: '凪ひかる', ko: '나기 히카루', other: '新', otherKo: '신', why: '글에 적힌 이전 예명: https://b.example/2' },
+    ]);
+    expect(nameCandidates({ people, titles: [], comments: [], tweets: [], aliases, seen: new Set(['新', '昔の名']) }).map(({ other }) => other)).toEqual(['新']);
+});

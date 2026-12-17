@@ -285,7 +285,7 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
         return turso(src, init);
     });
     await expect(collect({ url: 'https://example.org/ko/category/x/' })).rejects.toThrow(/목록 주소/);
-    expect(await collect({ url: `${ksk}/ko/category/rankings-ko` })).toEqual({ found: 2, read: 2, skipped: 0, failed: [], actors: 3, sns: 2 });
+    expect(await collect({ url: `${ksk}/ko/category/rankings-ko` })).toEqual({ found: 2, read: 2, skipped: 0, failed: [], empty: [], actors: 3, sns: 2 });
     expect(db.prepare('SELECT ja, ko, 데뷔일, 소속사, 생년월일, 키, 쓰리사이즈 FROM 배우정보_프로필 ORDER BY ja').all()).toEqual([
         { ja: '新人', ko: '신인', 데뷔일: '2026-10-01', 소속사: 'LINX', 생년월일: '2004-01-02', 키: '160cm', 쓰리사이즈: 'B88(F컵)-W58-H86' },
         { ja: '既存', ko: '기존', 데뷔일: '', 소속사: 'ACT', 생년월일: '', 키: '158cm', 쓰리사이즈: 'B80(C컵)-W55-H80' },
@@ -298,7 +298,8 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
         { ja: '新人', 종류: 'Instagram', 계정: 'shin.ig' }, { ja: '新人', 종류: 'X', 계정: 'shin' },
     ]);
     expect(db.prepare('SELECT 요약, "대표 이미지" FROM 게시글 WHERE "글 ID" = ?').get('a-ko')).toEqual({
-        요약: expect.stringMatching(/^- 요약/), '대표 이미지': join('feed', 'blog.kskjapan-store.com', 'a-ko', '1.png'),
+        // 두 글의 대표 이미지가 같은 파일이라 먼저 받은 글의 경로를 함께 쓴다.
+        요약: expect.stringMatching(/^- 요약/), '대표 이미지': expect.stringMatching(/^feed\/blog\.kskjapan-store\.com\/[ab]-ko\/1\.png$/),
     });
     expect(db.prepare('SELECT 종류, 값, "전체 글 수", "사이트 수" FROM 언급_순위 ORDER BY 종류, 값').all()).toEqual([
         { 종류: '배우', 값: '新人', '전체 글 수': 1, '사이트 수': 1 }, { 종류: '배우', 값: '既存', '전체 글 수': 2, '사이트 수': 1 },
@@ -308,7 +309,7 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
         { ja: '新人', 종류: 'SNS', 경로: join('feed', 'actors', '新人', 'blog.kskjapan-store.com_ko_rankings-ko_a-ko_.jpg'), 출처: `${ksk}/ko/rankings-ko/a-ko/` },
         { ja: '新人', 종류: '프로필', 경로: join('feed', 'actors', '新人', 'profile.jpg'), 출처: '' },
         // 두 글의 대표 이미지가 같은 주소라 먼저 받은 파일을 쓴다.
-        { ja: '既存', 종류: '글', 경로: join('feed', 'blog.kskjapan-store.com', 'a-ko', '1.png'), 출처: expect.stringContaining('/b-ko/') },
+        { ja: '既存', 종류: '글', 경로: expect.stringMatching(/^feed\/blog\.kskjapan-store\.com\/[ab]-ko\/1\.png$/), 출처: expect.stringContaining('/b-ko/') },
     ]);
     expect(readFileSync(join(dir, 'feed', 'actors', '新人', 'profile.jpg'))).toEqual(Buffer.from([8]));
     expect(await collect({ url: `${ksk}/ko/category/rankings-ko/` })).toMatchObject({ read: 0, skipped: 2 });
@@ -356,13 +357,70 @@ it('메모리레인 일반 글: 품번·배우 태그와 프로필 빈 칸, 머�
         INSERT INTO 배우정보 (ja, ko, main) VALUES ('柊りつ', '직접 고친 이름', '대표');`);
     const turso = fetch;
     vi.stubGlobal('fetch', async (src, init) => (src.startsWith(site) ? new Response(pages[src] ?? '', { status: pages[src] ? 200 : 404 }) : turso(src, init)));
-    expect(await collect({ url: `${site}/category/new/` })).toEqual({ found: 1, read: 1, skipped: 0, failed: [], ranks: 0, gallery: 0, actors: 1 });
+    expect(await collect({ url: `${site}/category/new/` })).toEqual({ found: 1, read: 1, skipped: 0, failed: [], empty: [], ranks: 0, gallery: 0, actors: 1 });
     expect(db.prepare('SELECT 종류, 값 FROM 게시글_태그 ORDER BY 종류').all()).toEqual([{ 종류: '배우', 값: '대표' }, { 종류: '품번', 값: 'MIDA-886' }]);
     expect(db.prepare('SELECT 분류, 요약, 상태, "글 날짜" FROM 게시글').all()).toEqual([{ 분류: '신인소개', 요약: '머리말', 상태: '읽음', '글 날짜': '2026-12-07' }]);
     expect(db.prepare('SELECT ja, ko, 데뷔일 FROM 배우정보_프로필').all()).toEqual([{ ja: '대표', ko: '히이라기 리츠', 데뷔일: '2027-01-05' }]);
     expect(db.prepare('SELECT ko FROM 배우정보').all()).toEqual([{ ko: '직접 고친 이름' }]);
     expect(db.prepare('SELECT 배우, 발매일 FROM 작품정보').all()).toEqual([{ 배우: '히이라기 리츠(柊りつ)', 발매일: '2027-01-05' }]);
     expect(db.prepare('SELECT 품번, ja FROM 작품_배우').all()).toEqual([{ 품번: 'MIDA-886', ja: '대표' }]);
+});
+
+it('메모리레인 글의 출시일·제작사·활동 기간·이전 예명을 남기고, 보관한 원문으로 다시 읽는다', async () => {
+    const site = 'https://memory-lane.co.kr';
+    const list = `${site}/category/new/`;
+    const card = (path, title) => `<article class="ml-archive-card"><h2 class="ml-archive-post-title"><a href="${site}/${path}/">${title}</a></h2></article>`;
+    const post = body => `<meta property="article:published_time" content="2026-12-07T10:00:00+09:00"><meta property="article:section" content="신인소개"><h1>글</h1><div class="entry-content"><p>머리말</p>${body}</div>`;
+    const pages = {
+        [list]: `<header class="ml-archive-header"><h1>신인소개</h1></header>${card('rookie', '1월 신인')}${card('talk', '잡담')}`,
+        [`${site}/rookie/`]: post(`<h2>가나(Gana, 仮名)</h2><table><tr><td>품번</td><td>MIDA-886</td></tr><tr><td>출시일</td><td>2027.01.05</td></tr>
+            <tr><td>제작</td><td>무디즈</td></tr></table>
+            <h4>다라(Dara, 多良)</h4><ul><li>생년월일 : 1990-01-01</li><li>활동시기 : 2013 – 2022</li><li>이전 예명 : 마바(Maba, 馬場)</li></ul>`),
+        [`${site}/talk/`]: post('<p>배우 이야기가 없는 글</p>'),
+    };
+    const { collect } = setup(vi.fn());
+    db.exec(`CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');
+        DROP TABLE 배우정보; CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');`);
+    const turso = fetch;
+    const seen = [];
+    vi.stubGlobal('fetch', async (src, init) => {
+        if (!src.startsWith(site)) return turso(src, init);
+        seen.push(src);
+        return new Response(pages[src] ?? '', { status: pages[src] ? 200 : 404 });
+    });
+    expect(await collect({ url: list })).toMatchObject({ read: 2, failed: [], empty: [`${site}/talk/`] });
+    expect(db.prepare('SELECT 품번, 출시일, 제작사 FROM 작품_글정보').all()).toEqual([{ 품번: 'MIDA-886', 출시일: '2027-01-05', 제작사: '무디즈' }]);
+    expect(db.prepare('SELECT 발매일 FROM 작품정보').all()).toEqual([{ 발매일: '2027-01-05' }]);
+    expect(db.prepare('SELECT ja, "활동 시작" AS a, "활동 끝" AS b, "활동 원문" AS t FROM 배우_글정보').all()).toEqual([{ ja: '多良', a: '2013', b: '2022', t: '2013 – 2022' }]);
+    expect(db.prepare('SELECT ja, 이름, 한국어명 FROM 배우_예명후보').all()).toEqual([{ ja: '多良', 이름: '馬場', 한국어명: '마바' }]);
+
+    // 원문을 보관해 두었으므로 사이트에 다시 접속하지 않는다.
+    seen.length = 0;
+    db.exec('DELETE FROM 작품_글정보');
+    expect(await collect({ url: list, offline: true })).toMatchObject({ found: 2, read: 2, skipped: 0 });
+    expect(seen).toEqual([]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM 작품_글정보').get().n).toBe(1);
+    expect(db.prepare('SELECT "이미지 수" AS n FROM 게시글 WHERE 주소 = ?').get(`${site}/rookie/`).n).toBe(0);
+});
+
+it('글에 나온 품번 중 일본어 제목이 없는 것을 언급 순으로 주고, 하나씩 채운다', async () => {
+    const describeWork = vi.fn(async code => (code === 'AAA-001' ? { titleJa: '題', titleKo: '제목', date: '2026-01-02', cast: [{ ja: '仮名', ko: '가나', sizes: '' }] } : null));
+    const { workTodo, fillWork } = setup(vi.fn(), undefined, describeWork);
+    db.exec(`CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '',
+            배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '', 쓰리사이즈 TEXT NOT NULL DEFAULT '');
+        DROP TABLE 배우정보; CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '');
+        INSERT INTO 작품정보 (품번, "일본어 제목") VALUES ('CCC-003', '있음');`);
+    await workTodo({});
+    db.exec(`INSERT INTO 게시글_태그 ("게시글 주소", 종류, 값) VALUES ('a', '품번', 'BBB-002'), ('a', '품번', 'AAA-001'), ('b', '품번', 'AAA-001'),
+        ('a', '품번', 'CCC-003'), ('a', '배우', 'X')`);
+    expect(await workTodo({ limit: 5 })).toEqual({ codes: [{ code: 'AAA-001', mentions: 2 }, { code: 'BBB-002', mentions: 1 }] });
+    expect(await fillWork({ code: 'AAA-001' })).toEqual({ code: 'AAA-001', found: true, title: '제목' });
+    expect(await fillWork({ code: 'BBB-002' })).toEqual({ code: 'BBB-002', found: false, title: '' });
+    await expect(fillWork({ code: 'x' })).rejects.toThrow('품번');
+    expect(db.prepare('SELECT 품번, "일본어 제목" AS t, 배우 FROM 작품정보 ORDER BY 품번').all()).toEqual([
+        { 품번: 'AAA-001', t: '題', 배우: '가나(仮名)' }, { 품번: 'CCC-003', t: '있음', 배우: '' }]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM 게시글_태그 WHERE 종류 = ? AND 값 = ?').get('배우', '仮名').n).toBe(0);
+    expect(await workTodo({})).toEqual({ codes: [{ code: 'BBB-002', mentions: 1 }] });
 });
 
 it('AV연구회: 구간마다 순위를 저장하고, 작품_배우 뷰는 배우 문자열을 대표 이름으로 나눈다', async () => {
@@ -430,7 +488,7 @@ it('피드 탭 자료를 배우·품번·글로 묶고, 없는 이미지 파일�
         CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '', 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');
         INSERT INTO 배우정보 (ja, ko, sizes) VALUES ('新人', '신인', 'B88');
         INSERT INTO 작품정보 (품번, "한국어 제목", 배우) VALUES ('ABC-001', '제목', '신인(新人)');`);
-    expect(await show()).toEqual({ posts: [], actors: [], works: [], sources: [], pending: [] });
+    expect(await show()).toEqual({ posts: [], actors: [], works: [], sources: [], pending: [], conflicts: { births: [], dates: [] } });
     db.exec(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", "글 날짜", 조회, 상태) VALUES ('p1', 'a.kr', '글', '글', '2026-01-01', 3778, '읽음'), ('p2', 'a.kr', '안 읽은 글', '안', '', NULL, '새 글');
         INSERT INTO 게시글_태그 VALUES ('p1', '배우', '新人', '소개'), ('p1', '품번', 'ABC-001', ''), ('p2', '배우', '無視', '');
         INSERT INTO 순위_기록 VALUES ('r', 'FANZA DVD', '2026-10', '배우', '新人', 5, ''), ('r', 'FANZA DVD', '2026-11', '배우', '新人', 3, '평가');

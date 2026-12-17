@@ -23,10 +23,16 @@ export function sumPosts(posts) {
     return { count: posts.length, views: total('views'), likes: total('likes') };
 }
 
+// 예: 활동 2013 – 2022 · 은퇴 · 복귀 2026-02-03. 기간을 모르면 글에 적힌 원문
+export function activeLabel({ from, to, back, text, retired }) {
+    const range = from || to ? [from, to].join(' – ').trim() : text;
+    return [range && `활동 ${range}`, retired && '은퇴', back && `복귀 ${back}`].filter(Boolean).join(' · ');
+}
+
 // 카드가 서로를 찾는 표와 검색할 글자를 미리 만든다.
-export function indexFeed({ posts, actors, works, sources = [], pending = [] }) {
+export function indexFeed({ posts, actors, works, sources = [], pending = [], conflicts = { births: [], dates: [] } }) {
     const index = {
-        posts, actors, works, sources, pending,
+        posts, actors, works, sources, pending, conflicts,
         actorBy: new Map(actors.map(actor => [actor.ja, actor])),
         workBy: new Map(works.map(work => [work.code, work])),
         postBy: new Map(posts.map(post => [post.url, post])),
@@ -116,6 +122,7 @@ export function createFeedTab({ api, say, job }) {
         $('feedCount').textContent = list.length ? `${count(list.length)}${VIEWS[view][2]}${list.length < total ? ` / 전체 ${count(total)}${VIEWS[view][2]}` : ''}`
             : total ? '조건에 맞는 것이 없습니다. 검색어나 거르기를 바꿔 보세요.' : '모은 자료가 없습니다. 새 글 가져오기를 누르세요.';
         drawPending();
+        drawConflicts();
         summaries.disconnect();
         $('feedCards').replaceChildren();
         shown = 0;
@@ -232,6 +239,7 @@ export function createFeedTab({ api, say, job }) {
                     className: 'names', textContent: `${kind === '예전 활동명' ? kind : '다른 표기'}: ${names.map(({ ja, ko }) => (kind === '예전 활동명' && ko ? `${ko}(${ja})` : ja)).join(', ')}`,
                 })),
                 actor.sizes && make('p', { textContent: actor.sizes }),
+                actor.active && make('p', {}, activeLabel(actor.active), ' · ', link('출처', actor.active.url)),
                 facts.length > 0 && make('dl', {}, ...facts.flatMap(([label, value]) => [make('dt', { textContent: label }), make('dd', { textContent: value })])))),
             rankBadges(actor.ranks),
             actor.sns.length > 0 && make('div', { className: 'tags' }, ...actor.sns.map(({ kind, account, url, role }) => {
@@ -254,7 +262,7 @@ export function createFeedTab({ api, say, job }) {
             work.ko && make('p', { textContent: work.ko }),
             work.ja && make(work.ko ? 'small' : 'p', { textContent: work.ja }),
             tags(work.actors, actorTag, '배우'),
-            work.date && make('small', { textContent: `발매일 ${work.date}` }),
+            (work.makers.length > 0 || work.date) && make('small', { textContent: [work.makers.length > 0 && `제작사 ${work.makers.join(' / ')}`, work.date && `발매일 ${work.date}`].filter(Boolean).join(' · ') }),
             rankBadges(work.ranks),
             posts.length > 0 && make('small', { textContent: [`언급 글 ${count(posts.length)}개`, stats(sumPosts(posts))].filter(Boolean).join(' · ') }),
             fold(`소개 ${work.notes.length}건`, work.notes, noteItem),
@@ -304,10 +312,28 @@ export function createFeedTab({ api, say, job }) {
         }));
     }
 
+    // 마스터와 글의 값이 다른 생년월일·발매일. 고치지 않고 보여 주기만 한다.
+    function drawConflicts() {
+        const { births, dates } = index.conflicts;
+        const rows = [...births.map(({ ja, ko, master, post, url }) => [ko ? `${ko}(${ja})` : ja, master, post, url]), ...dates.map(({ code, saved, post, url }) => [code, saved, post, url])];
+        $('feedConflicts').hidden = !rows.length;
+        $('feedConflicts').firstElementChild.textContent = `값이 서로 다른 항목 ${rows.length}개`;
+        $('feedConflicts').querySelector('tbody').replaceChildren(...rows.map(([name, saved, post, url]) => make('tr', {},
+            make('td', { textContent: name }), make('td', { textContent: saved }), make('td', { textContent: post }), make('td', {}, link('출처', url)))));
+    }
+
+    // 배우·품번을 하나도 찾지 못한 글 주소
+    function drawEmpty(urls) {
+        $('feedEmpty').hidden = !urls.length;
+        $('feedEmpty').firstElementChild.textContent = `배우·품번을 찾지 못한 글 ${urls.length}개`;
+        $('feedEmpty').lastElementChild.replaceChildren(...urls.map(url => make('li', {}, link(url, url))));
+    }
+
     const collect = () => job(async (each) => {
         if (!loaded) await load();
         const sources = index.sources.filter(({ collector }) => collector !== 'kone');
         const errors = [];
+        const empty = [];
         let read = 0;
         let failed = 0;
         await each(sources, async ({ url, name }, label) => {
@@ -316,12 +342,14 @@ export function createFeedTab({ api, say, job }) {
                 const result = await api('feed-collect', { url, pages: 1 });
                 read += result.read ?? 0;
                 failed += result.failed.length;
+                empty.push(...(result.empty ?? []));
             } catch (err) {
                 errors.push(`${name}: ${err.message}`);
             }
         });
         await load();
-        say(sources.length ? `새 글 ${read}개를 가져왔습니다. 실패 ${failed + errors.length}건${errors.length ? ` (읽지 못한 목록 ${errors.join(' / ')})` : ''}.` : '가져올 목록이 없습니다.', failed + errors.length > 0);
+        drawEmpty(empty);
+        say(sources.length ? `새 글 ${read}개를 가져왔습니다. 실패 ${failed + errors.length}건${errors.length ? ` (읽지 못한 목록 ${errors.join(' / ')})` : ''}.${empty.length ? ` 배우·품번을 찾지 못한 글 ${empty.length}개.` : ''}` : '가져올 목록이 없습니다.', failed + errors.length > 0);
     });
 
     // 작업 중에도 카드를 보고 찾을 수 있게, 새로 읽는 버튼만 막는다.

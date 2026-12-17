@@ -13,7 +13,8 @@ import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema } from './feed-schema.js';
 import { nameCandidates } from './stage-names.js';
-import { readFeed, SNS_POSTS } from './feed-view.js';
+import { readConflicts, readFeed, SNS_POSTS } from './feed-view.js';
+import { createRawStore } from './feed-raw.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
 import { parseEenukiList, parseEenukiPost } from './eenuki.js';
 import { tursoRun, tursoTarget } from './turso.js';
@@ -94,8 +95,8 @@ function articleRows({ url, domain, source, category, title, author, date, summa
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [url, domain, url.split('/').filter(Boolean).pop(), source, category, title, title.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(), author, date, ltx ? 'LTX' : '', today]],
         [`UPDATE 게시글 SET 상태 = '읽음', "읽은 날" = ?, 요약 = COALESCE(NULLIF(?, ''), 요약),
-            "대표 이미지" = COALESCE(NULLIF(?, ''), "대표 이미지"), "이미지 수" = ? WHERE 주소 = ?`,
-            [today, summary, image?.path || '', image ? 1 : 0, url]],
+            "대표 이미지" = COALESCE(NULLIF(?, ''), "대표 이미지"), "이미지 수" = COALESCE(NULLIF(?, ''), "이미지 수") WHERE 주소 = ?`,
+            [today, summary, image?.path || '', image ? 1 : '', url]],
     ];
 }
 
@@ -105,6 +106,26 @@ const tagRow = (url, kind, value, text = '') => [`INSERT INTO 게시글_태그 (
 // 글에 적힌 출연 배우를 작품정보의 빈 칸에 채운다. 작품 제목은 사이트가 바꿔 적은 것이라 쓰지 않는다.
 const workRow = (code, cast, date = '') => [fillEmpty('작품정보', '품번', ['배우', '발매일']),
     [code, cast.map(({ ko, ja }) => `${ko}(${ja})`).join(', '), date.length === 10 ? date : '']];
+
+// 글에 적힌 출시일·제작사는 글마다 남기고, 작품정보의 빈 발매일만 채운다(다른 값은 화면에서 비교).
+const releaseRows = (releases, url) => releases.flatMap(({ code, date, maker }) => [
+    [`INSERT OR REPLACE INTO 작품_글정보 (품번, "출처 주소", 출시일, 제작사, "찾은 날") VALUES (?, ?, ?, ?, ?)`, [code, url, date, maker, koreaToday()]],
+    ...(date.length === 10 ? [[fillEmpty('작품정보', '품번', ['발매일']), [code, date]]] : []),
+]);
+
+// 글에 적힌 배우의 활동 기간과 이전 예명(같은 배우인지는 사용자가 정한다)
+function actorNoteRows(ja, { active, aliases = [] }, url) {
+    const rows = [];
+    if (active && (active.from || active.to || active.back || active.text)) {
+        rows.push([`INSERT OR REPLACE INTO 배우_글정보 (ja, "출처 주소", "활동 시작", "활동 끝", 복귀일, "활동 원문", "찾은 날")
+            VALUES (?, ?, ?, ?, ?, ?, ?)`, [ja, url, active.from, active.to, active.back, active.text, koreaToday()]]);
+    }
+    for (const alias of aliases) {
+        if (alias.ja !== ja) rows.push([`INSERT OR IGNORE INTO 배우_예명후보 (ja, 이름, 한국어명, "출처 주소", "찾은 날") VALUES (?, ?, ?, ?, ?)`,
+            [ja, alias.ja, alias.ko || '', url, koreaToday()]]);
+    }
+    return rows;
+}
 
 const coverRow = (code, path, url) => [`INSERT OR IGNORE INTO 작품_이미지 (품번, 종류, 순서, 경로, "출처 주소") VALUES (?, '표지', 0, ?, ?)`, [code, path, url]];
 
@@ -123,6 +144,16 @@ const summaryLine = (summary, { ja, ko }) => (summary.split('\n').find(line => l
 // summarize(글): 블로그 본문 요약. 없거나 실패하면 요약 없이 저장한다.
 export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homedir(), 'Documents'), describeWork, summarize, react, linkNames }) {
     let cache;
+    // 공개 사이트 글의 원문. 파서를 고친 뒤 사이트에 다시 접속하지 않고 다시 읽는다(코네는 남기지 않음).
+    const raw = createRawStore(join(dataDir, 'feed-raw'));
+    async function fetchPost(url, offline = false) {
+        const kept = offline ? await raw.read(url) : null;
+        if (kept) return kept;
+        const html = await fetchText(url);
+        await raw.save(url, html);
+        return html;
+    }
+
     function database() {
         const env = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf-8')) : {};
         const target = tursoTarget(env.TURSO_URL);
@@ -242,7 +273,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
     ];
 
     // memory-lane 분류 목록의 모든 글. 「AV판매순위」는 순위·프로필·순위 사진·1~10위 갤러리, 그 밖은 소개 글
-    async function collectMemoryLane({ url, again = false }) {
+    // offline: 사이트 목록을 읽지 않고, 이 목록에서 찾은 글을 보관한 원문으로 다시 읽는다(원문이 없으면 사이트에서).
+    async function collectMemoryLane({ url, again = false, offline = false }) {
         const source = URL.canParse(url) ? new URL(url) : null;
         const path = source?.pathname.replace(/\/?$/, '/');
         if (source?.origin !== MEMORY_LANE || source.username || source.password || !/^\/category\/([^/]+\/)+$/.test(path)) {
@@ -250,22 +282,20 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
         const run = database();
         await run(feedSchema);
-        const first = parseMemoryLaneList(await fetchText(MEMORY_LANE + path), MEMORY_LANE + path);
-        const posts = [...first.posts];
-        for (let page = 2; page <= first.lastPage; page++) {
-            posts.push(...parseMemoryLaneList(await fetchText(`${MEMORY_LANE}${path}page/${page}/`), MEMORY_LANE + path).posts);
-        }
+        const posts = offline ? await storedPosts(run, url) : await memoryLaneList(path);
         const [read] = await run([['SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL', ['memory-lane.co.kr']]]);
         const done = new Set(values(read).map(([address]) => address));
         for (const post of posts) post.source = url;
-        const result = { found: posts.length, read: 0, skipped: 0, failed: [], ranks: 0, gallery: 0, actors: 0 };
+        const result = { found: posts.length, read: 0, skipped: 0, failed: [], empty: [], ranks: 0, gallery: 0, actors: 0 };
         const galleries = new Set();
-        const todo = posts.filter(post => again === true || !done.has(post.url));
+        const todo = posts.filter(post => offline || again === true || !done.has(post.url));
         result.skipped = posts.length - todo.length;
         await mapLimit(todo, PUBLIC_LIMIT, async post => {
             try {
-                const counts = compact(post.category) === 'AV판매순위' ? await saveRankingPost(run, post, galleries) : await saveMemoryLanePost(run, post);
+                const { empty, ...counts } = compact(post.category) === 'AV판매순위'
+                    ? await saveRankingPost(run, post, galleries, offline) : await saveMemoryLanePost(run, post, offline);
                 result.read++;
+                if (empty) result.empty.push(post.url);
                 for (const [key, count] of Object.entries(counts)) result[key] += count;
             } catch (err) {
                 result.failed.push({ url: post.url, error: err.message });
@@ -274,8 +304,23 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         return result;
     }
 
-    async function saveRankingPost(run, { url, title: listTitle, thumbnail, source }, galleries) {
-        const ranking = parseMemoryLaneRanking(await fetchText(url));
+    async function memoryLaneList(path) {
+        const first = parseMemoryLaneList(await fetchText(MEMORY_LANE + path), MEMORY_LANE + path);
+        const posts = [...first.posts];
+        for (let page = 2; page <= first.lastPage; page++) {
+            posts.push(...parseMemoryLaneList(await fetchText(`${MEMORY_LANE}${path}page/${page}/`), MEMORY_LANE + path).posts);
+        }
+        return posts;
+    }
+
+    // 이 목록에서 찾아 저장한 글. 목록에만 있는 값(썸네일, 제목의 품번)은 없다.
+    async function storedPosts(run, source) {
+        const [rows] = await run([['SELECT 주소, 제목, 분류 FROM 게시글 WHERE "출처 주소" = ?', [source]]]);
+        return values(rows).map(([url, title, category]) => ({ url, title, category, thumbnail: '', codes: [], ltx: false }));
+    }
+
+    async function saveRankingPost(run, { url, title: listTitle, thumbnail, source }, galleries, offline = false) {
+        const ranking = parseMemoryLaneRanking(await fetchPost(url, offline));
         const names = await actorNames(run);
         const known = new Map(names.map(name => [name.ja, name.main || name.ja]));
         // 한국어명만 적힌 순위(분기 51~100위 등)는 그 이름의 배우가 한 명일 때만 쓴다.
@@ -316,12 +361,12 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         await run(statements);
         // 이 글에서 새로 알게 된 배우를 다음 글이 쓴다.
         cache = null;
-        return { ranks, gallery };
+        return { ranks, gallery, empty: !ranking.entries.length };
     }
 
     // 신인소개·배우추천·품번추천 글
-    async function saveMemoryLanePost(run, { url, title, category, thumbnail, codes, ltx, source }) {
-        const post = parseMemoryLanePost(await fetchText(url));
+    async function saveMemoryLanePost(run, { url, title, category, thumbnail, codes, ltx, source }, offline = false) {
+        const post = parseMemoryLanePost(await fetchPost(url, offline));
         const known = new Map((await actorNames(run)).map(name => [name.ja, name.main || name.ja]));
         const saved = await savedImages(run);
         // 한국어 글이라 요약하지 않고 머리말을 쓴다. 배우·품번마다의 소개는 태그의 내용에 있다.
@@ -342,12 +387,14 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             const ja = known.get(actor.ja) || actor.ja;
             statements.push(tagRow(url, '배우', ja, actor.comment), ...actorRows(ja, actor, url));
             if (actor.debutWork) statements.push(workRow(actor.debutWork, [actor], actor.debut));
+            statements.push(...actorNoteRows(ja, actor, url));
             const shot = await actorImage(run, saved, { ja, kind: '글', source: url, src: actor.image, referer: MEMORY_LANE + '/', date: post.date });
             if (shot) statements.push(shot);
         }
+        statements.push(...releaseRows(post.releases ?? [], url));
         await run(statements);
         cache = null;
-        return { actors: post.actors.length };
+        return { actors: post.actors.length, empty: !post.actors.length && !post.codes.length };
     }
 
     // 배우 페이지의 갤러리 사진(최대 12장). 사이트가 다른 배우 페이지를 거는 때가 있어 일본어명이 같을 때만 쓴다.
@@ -388,13 +435,14 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
         const [read] = await run([[`SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL`, [new URL(KSK).hostname]]]);
         const done = new Set(values(read).map(([address]) => address));
-        const result = { found: urls.length, read: 0, skipped: 0, failed: [], actors: 0, sns: 0 };
+        const result = { found: urls.length, read: 0, skipped: 0, failed: [], empty: [], actors: 0, sns: 0 };
         const todo = urls.filter(address => again === true || !done.has(address));
         result.skipped = urls.length - todo.length;
         await mapLimit(todo, PUBLIC_LIMIT, async address => {
             try {
                 const counts = await saveKskPost(run, address, url);
                 result.read++;
+                if (counts.empty) result.empty.push(address);
                 result.actors += counts.actors;
                 result.sns += counts.sns;
             } catch (err) {
@@ -406,7 +454,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
     }
 
     async function saveKskPost(run, url, source) {
-        const post = parseKskPost(await fetchText(url));
+        const post = parseKskPost(await fetchPost(url));
         if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
         const domain = new URL(KSK).hostname;
         const today = koreaToday();
@@ -443,7 +491,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             }
         }
         await run(statements);
-        return { actors: post.actors.length, sns };
+        return { actors: post.actors.length, sns, empty: !post.actors.length && !post.codes.length };
     }
 
     // AV연구회 인기 작품: 구간(24시간·주간·월간·누적)마다 그날의 순위와 표지. 목록의 배우는 일부만 적혀 있어 저장하지 않는다.
@@ -491,7 +539,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         await mapLimit(todo, PUBLIC_LIMIT, async address => {
             try {
                 const names = await actorNames(run);
-                const post = parseEenukiPost(await fetchText(address), new Set(names.map(({ ja }) => ja)));
+                const post = parseEenukiPost(await fetchPost(address), new Set(names.map(({ ja }) => ja)));
                 if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
                 const ja = names.find(name => name.ja === post.actor)?.main || post.actor;
                 await run([
@@ -557,9 +605,10 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             ['SELECT 제목 FROM 게시글'],
             ["SELECT 값, 코멘트 FROM 순위_기록 WHERE 종류 = '배우' AND 코멘트 <> ''"],
             ["SELECT ja, 원문 FROM 배우_SNS글 WHERE 원문 LIKE '%改名%' OR 원문 LIKE '%旧名%' OR 원문 LIKE '%旧芸名%'"],
-            ['SELECT 대표, 이름 FROM 배우_활동명']]);
-        const [people, titles, comments, tweets, done] = results.slice(-5).map(values);
-        return nameCandidates({ people: people.map(([ja, ko, main]) => ({ ja, ko, main })), titles: titles.flat(), comments, tweets, seen: new Set(done.flat()) });
+            ['SELECT 대표, 이름 FROM 배우_활동명'],
+            ['SELECT ja, 이름, 한국어명, "출처 주소" FROM 배우_예명후보']]);
+        const [people, titles, comments, tweets, done, aliases] = results.slice(-6).map(values);
+        return nameCandidates({ people: people.map(([ja, ko, main]) => ({ ja, ko, main })), titles: titles.flat(), comments, tweets, aliases, seen: new Set(done.flat()) });
     }
 
     // 사용자가 정한 결과를 저장하고, 같은 배우면 대표 이름으로 묶는다.
@@ -594,8 +643,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const run = database();
         const results = await run([...feedSchema, [`SELECT 주소, 이름, 수집기 FROM 사이트_주소 WHERE 수집기 <> '' AND 구분 = '수동 모니터링'`]]);
         const sources = values(results.at(-1)).map(([url, name, collector]) => ({ url, name, collector }));
-        const [feed, pending] = await Promise.all([readFeed(run), nameTodo()]);
-        return { ...feed, sources, pending };
+        const [feed, pending, conflicts] = await Promise.all([readFeed(run), nameTodo(), readConflicts(run)]);
+        return { ...feed, sources, pending, conflicts };
     }
 
     // 피드 이미지 파일. 다른 PC가 받아 이 PC에 파일이 없으면 원본 주소에서 다시 받는다.
@@ -614,10 +663,27 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
     }
 
     // 공개 사이트의 목록 주소 하나를 읽는다. 어느 수집기인지는 주소로 정한다(feed-sites.js).
-    async function collect({ url, pages, again }) {
+    async function collect({ url, pages, again, offline }) {
         const collector = { ksk: collectKsk, memorylane: collectMemoryLane, kenkyukai: collectKenkyukai, eenuki: collectEenuki }[collectorOf(url)];
         if (!collector) throw new Error('수집할 수 있는 목록 주소가 아닙니다.');
-        return collector({ url, pages, again });
+        return collector({ url, pages, again, offline });
+    }
+
+    // 글에 나왔는데 일본어 제목이 없는 품번. 많은 글에 나온 것부터.
+    async function workTodo({ limit = 100 }) {
+        const [rows] = (await database()([...feedSchema, [`SELECT t.값, COUNT(DISTINCT t."게시글 주소") AS n FROM 게시글_태그 t
+            LEFT JOIN 작품정보 w ON w.품번 = t.값 WHERE t.종류 = '품번' AND COALESCE(w."일본어 제목", '') = ''
+            GROUP BY t.값 ORDER BY n DESC, t.값 LIMIT ?`, [limit]]])).slice(-1);
+        return { codes: values(rows).map(([code, mentions]) => ({ code, mentions: Number(mentions) })) };
+    }
+
+    // 품번 하나를 조회해 작품정보·배우정보의 빈 칸을 채운다(코네 글과 같은 describeWork).
+    async function fillWork({ code }) {
+        if (!/^[A-Z0-9]+-\d+$/.test(code ?? '')) throw new Error('품번을 확인하세요.');
+        if (!describeWork) throw new Error('품번 조회를 쓸 수 없습니다.');
+        const [work] = await saveWorks(database(), '', [code], describeWork);
+        if (work?.cast.some(actor => actor.ja)) cache = null;
+        return { code, found: Boolean(work), title: work ? work.titleKo || work.titleJa || '' : '' };
     }
 
     async function collectPage({ url, page = 1 }) {
@@ -699,7 +765,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
         return describeWork ? { ...result, works } : result;
     }
-    return { show, image, collect, collectPage, collectPost, saveSites, updateReactions, decideName };
+    return { show, image, collect, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
 }
 
 // 빈 칸만 채운다. 이미 값이 있으면 그대로 둔다(바뀐 값은 동기화가 맡음).
@@ -723,7 +789,7 @@ async function saveWorks(run, url, codes, describeWork) {
         ]]);
         for (const { ja, ko, sizes } of named) {
             statements.push([fillEmpty('배우정보', 'ja', ['ko', 'sizes']), [ja, ko || '', sizes || '']]);
-            statements.push(tagRow(url, '배우', ja));
+            if (url) statements.push(tagRow(url, '배우', ja));
         }
     }
     if (statements.length) await run(statements);

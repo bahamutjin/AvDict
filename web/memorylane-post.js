@@ -17,6 +17,58 @@ const codeOf = text => text.match(CODE)?.[0] || '';
 
 // '2027.01.05', '2027년 1월 8일' → '2027-01-05'. 연도만 있으면 빈 값.
 const dateOf = text => text.match(/(\d{4})\.(\d{2})\.(\d{2})/)?.slice(1).join('-') || isoDate(text);
+// 출시일은 일까지 있어야 쓴다.
+const dayOf = text => dateOf(text).length === 10 ? dateOf(text) : '';
+
+// 출시 정보: 품번 칸 다음에 출시일·제작사 칸이 온다. 'JUR-083(2026.05.12)', 'IDPC-001(IDEAPOCKET)'처럼 괄호에 적기도 한다.
+const RELEASE_CODE = /품번(?:\(출시일\))?$|^데뷔작$/;
+const RELEASE_DATE = ['출시일', '출시', '복귀일'];
+const RELEASE_MAKER = ['제작', '제작사', '제작 / 레이블'];
+
+function releasesOf(records) {
+    const releases = new Map();
+    for (const rows of records) {
+        // 품번보다 먼저 나온 칸('복귀일' 다음 '복귀 품번')은 다음 품번 것이다.
+        let last = null;
+        const before = { date: '', maker: '' };
+        for (const [key, value] of rows) {
+            if (RELEASE_CODE.test(key)) {
+                // '추천 품번 : IPX-811(2022.02) / IPX-580(2020.12)'처럼 여럿일 수 있다.
+                const first = !last;
+                last = [...value.matchAll(new RegExp(CODE, 'g'))].map(m => {
+                    const paren = value.slice(m.index + m[0].length).match(/^\s*\(([^()]*)\)/)?.[1] || '';
+                    // 숫자로 시작하면 날짜다. '25.7.16'은 2025년, '3.24'처럼 연도가 없으면 빈 값.
+                    const short = paren.trim().match(/^(\d{2})\.(\d{1,2})\.(\d{1,2})$/);
+                    if (short) return { code: m[0], date: ['20' + short[1], short[2].padStart(2, '0'), short[3].padStart(2, '0')].join('-'), maker: '' };
+                    return /^\s*\d|\d{4}/.test(paren) ? { code: m[0], date: dayOf(paren), maker: '' } : { code: m[0], date: '', maker: clean(paren) };
+                });
+                if (first && last.length === 1) Object.assign(last[0], { date: last[0].date || before.date, maker: last[0].maker || before.maker });
+                for (const r of last) if (!releases.has(r.code)) releases.set(r.code, r);
+            } else {
+                const r = !last ? before : last.length === 1 && releases.get(last[0].code) === last[0] ? last[0] : {};
+                if (RELEASE_DATE.includes(key)) r.date ||= dayOf(value);
+                if (RELEASE_MAKER.includes(key)) r.maker ||= value;
+            }
+        }
+    }
+    return [...releases.values()].filter(r => r.date || r.maker);
+}
+
+// 활동 기간: '2013 – 2022', '2016년 4월 ~ 2026년 3월', '2009년 1월 ~ 2017년 9월 2024년 10월 ~'(끝이 열려 있으면 to는 빈 값)
+const ACTIVE = ['활동시기', '활동 시기', '활동기간', '활동기', '활동'];
+function activeOf(rows) {
+    const text = rows[ACTIVE.find(key => rows[key]?.match(/\d{4}/))] || '';
+    const dates = [...text.matchAll(/(?<!\d)(\d{4})(?!\d)(?:\s*년)?(?:\s*(\d{1,2})\s*월)?/g)]
+        .map(m => [m[1], m[2]].filter(Boolean).map(n => n.padStart(2, '0')).join('-'));
+    const open = /~\s*$/.test(text) || dates.length < 2;
+    return { from: dates[0] || '', to: open ? '' : dates.at(-1), back: dayOf(rows.복귀일 || ''), text };
+}
+
+// 이전 예명: '하나자와 히나리(Hinari Hanazawa, 花沢ひまり) 니카이도 유메(…)', '마키 이즈나 (槙まきい, Izuna Maki)'
+const aliasesOf = rows => [...(rows['이전 예명'] || rows['이전 활동명'] || '').matchAll(/([^()]+?)\s*\(([^()]+)\)/g)].map(m => {
+    const parts = m[2].split(',').map(part => part.trim());
+    return { ko: m[1].replace(/^[\s,/、·]+/, '').trim(), roman: parts.find(part => /^[A-Za-z]/.test(part)) || '', ja: parts.find(part => !/^[A-Za-z]/.test(part)) || '' };
+}).filter(alias => alias.ja);
 
 function tableRows($, table) {
     const rows = {};
@@ -43,7 +95,10 @@ function profileOf(rows) {
     const profile = rows.프로필 || '';
     // 'W56cm'처럼 사이즈에 cm가 붙은 글이 있다.
     const body = bodyOf((rows.신체사이즈 || profile).replace(/([BWH]\d{2,3})cm/g, '$1'));
-    return { birth: dateOf(rows.생년월일 || profile.match(/생년월일\s*:\s*(\d{4}년 \d{1,2}월 \d{1,2}일)/)?.[1] || ''), ...body };
+    return {
+        birth: dateOf(rows.생년월일 || profile.match(/생년월일\s*:\s*(\d{4}년 \d{1,2}월 \d{1,2}일)/)?.[1] || ''), ...body,
+        active: activeOf(rows), aliases: aliasesOf(rows),
+    };
 }
 
 export function parseMemoryLanePost(html) {
@@ -122,6 +177,16 @@ export function parseMemoryLanePost(html) {
     });
 
     content.find('aside').remove();
+    // 출시 정보는 표(td 두 칸)와 목록('키 : 값')마다 따로 읽는다.
+    const records = [
+        ...content.find('table').map((_, table) => [$(table).find('tr').filter((__, tr) => $(tr).closest('table').is(table))
+            .map((__, tr) => [$(tr).children('td').map((___, td) => clean($(td).text())).get()]).get()
+            .filter(cells => cells.length === 2)]).get(),
+        ...content.find('ul').map((_, ul) => [$(ul).children('li').map((__, li) => [clean($(li).text()).match(/^([^:：]{2,14}?)\s*[:：]\s*(.*)$/)?.slice(1)])
+            .get().filter(Boolean)]).get(),
+    ];
+    const releases = releasesOf(records);
+    const release = new Map(releases.map(r => [r.code, r]));
     const text = content.find('h2, h3, h4, p, li, td').filter((_, el) => !$(el).find('p, li').length)
         .map((_, el) => clean($(el).text())).get().filter(Boolean).join('\n');
     return {
@@ -130,6 +195,8 @@ export function parseMemoryLanePost(html) {
         image: meta('og:image'),
         category: meta('article:section'),
         codes: [...new Set(text.match(new RegExp(CODE, 'g')) || [])],
-        actors: [...actors.values()], works, text,
+        actors: [...actors.values()],
+        works: works.map(work => ({ ...work, date: release.get(work.code)?.date || '', maker: release.get(work.code)?.maker || '' })),
+        releases, text,
     };
 }
