@@ -835,7 +835,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
                 // 다룬 부분이 없는 항목은 정리한 날만 적어 다시 고르지 않는다.
                 const skip = all.filter(item => !item.context).map(item => [`INSERT INTO 게시글_정리 ("게시글 주소", 종류, 값, "정리한 날") VALUES (?, ?, ?, ?)
                     ON CONFLICT DO UPDATE SET "정리한 날" = excluded."정리한 날"`, [url, item.kind, item.value, today]]);
-                if (!items.length) { if (skip.length) await run(skip); continue; }
+                if (!items.length) { if (skip.length) await run(skip); result.posts++; continue; }
                 const text = [summary, ...items.map(item => item.context)].filter(Boolean).join('\n');
                 const found = await notes({ title, category, text, items });
                 if (!found) throw new Error('AI 정리 실패(agy, Claude)');
