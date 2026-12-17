@@ -20,7 +20,6 @@ import { movePath, rootOf, upperDrive } from './paths.js';
 import { renameFolder } from './rename.js';
 import { checkWritable, replaceFile } from './save.js';
 import { createActresses } from './actresses.js';
-import { findActorNames } from './avdbs.js';
 import { createPeople } from './people.js';
 import { claudeCli, reactionsWithClaude, summarizeReactions } from './claude.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
@@ -49,7 +48,8 @@ const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', impo
 const UNCENSORED = join(DATA, 'uncensored.json');
 const ACTRESS_CSV = actressCsv(ENV_FILE, DATA);
 const store = createPeople(DATA, { csv: ACTRESS_CSV });
-const actresses = createActresses(join(DATA, 'actress_names.json'), store);
+const toKorean = async ja => (agyCli() ? koreanNameWithAgy(ja, agyCli()).catch(() => '') : '');
+const actresses = createActresses(join(DATA, 'actress_names.json'), store, toKorean);
 const subtitleStore = createSubtitleStore(join(DATA, 'subtitles.json'));
 const library = createLibrary(join(DATA, 'library.json'), {
     getPeople: store.people, knownActress: actresses.knownActress,
@@ -437,38 +437,24 @@ async function undoRename({ id, name }) {
 async function findActresses({ code, again }) {
     const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
-    await actresses.find(code, result.data, fetchPage, again);
+    await actresses.find(code, result.data, lookup, again);
     const updated = withCast(code, result);
     await record(itemsOf(code).map(item =>
-        ({ ...describe(item, result.data), 작업: '배우명 찾기', 결과: updated.needsName ? '일부 또는 전부 못 찾음' : '완료' })));
+        ({ ...describe(item, result.data), 작업: '배우명 찾기', 결과: updated.needsName ? '일부 또는 전부 못 찾음' : '완료',
+            메모: updated.cast.some(actress => actress.guessed) && '한국어명은 AI가 발음으로 적음' })));
     return updated;
 }
 
 async function findOnWiki(code) {
     const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
-    const onWiki = await actresses.findOnWiki(code, result.data, fetchPage);
+    const onWiki = await actresses.findOnWiki(code, result.data);
     const updated = withCast(code, result);
     await record(itemsOf(code).map(item => ({
         ...describe(item, result.data), 작업: '배우명 찾기 (av-wiki)',
         결과: !onWiki ? 'av-wiki에 없음' : updated.needsName ? '한국어명 못 찾음' : '완료',
     })));
     return { cast: updated.cast, needsName: updated.needsName, onWiki };
-}
-
-async function findMore(code) {
-    const result = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
-    if (result.status !== 'found') throw new Error('먼저 품번을 조회하세요.');
-    const agy = agyCli();
-    const guessed = await actresses.findMore(code, result.data, {
-        lookup, fetchPage, toKorean: async (ja) => (agy ? koreanNameWithAgy(ja, agy) : ''),
-    });
-    const updated = withCast(code, result);
-    await record(itemsOf(code).map(item => ({
-        ...describe(item, result.data), 작업: '배우명 찾기 (추가)', 결과: updated.needsName ? '일부 또는 전부 못 찾음' : '완료',
-        메모: guessed && '한국어명은 AI가 발음으로 적음',
-    })));
-    return { cast: updated.cast, needsName: updated.needsName, guessed };
 }
 
 async function findSizes(ja) {
@@ -492,11 +478,10 @@ const fetchPage = (url, readySelector) => bridge.read(url, readySelector);
 const feed = createFeed({
     envFile: ENV_FILE, fetchPage, dataDir: DATA, describeWork,
     summarize: text => (agyCli() ? summarizeWithAgy(text, agyCli()) : Promise.resolve('')),
-    findNames: (ja, birth) => findActorNames(ja, birth, fetchPage),
     // 배우 정보에서 묶은 뒤 Turso와 맞춰야 피드에도 보인다.
     async linkNames(names) {
         for (const { ja, main, ko } of names) {
-            store.add(main, ko);
+            if (!store.people()[main]) store.add(main, ko || await toKorean(main), !ko);
             await actresses.link(ja, main, ko);
         }
         if (actorSheet.report().ready) await actorSheet.sync(true);
@@ -521,7 +506,7 @@ async function readSheet(name) {
 async function describeWork(code) {
     const result = await lookup(code);
     if (result.status !== 'found') return null;
-    // 배우를 모르더라도 avdbs에서 찾지 않는다. 글을 수백 개씩 읽는 수집이라 자동 수집 금지에 걸려 계정이 차단될 수 있다.
+    // 배우를 몰라도 다른 사이트에서 찾지 않는다. 글을 수백 개씩 읽는 수집이라 조회가 너무 많아진다.
     if (titleOf(result.data).needsTitle) await translateAndSave(titleBody(result.data)).catch(() => {});
     const body = titleBody(result.data);
     return {
@@ -646,7 +631,6 @@ const API = {
     '/api/undo': (body) => undoRename(body),
     '/api/subtitles': (body) => subtitles(body),
     '/api/wiki': (body) => findOnWiki(body.code),
-    '/api/more': (body) => findMore(body.code),
     '/api/sizes': (body) => findSizes(body.ja),
     '/api/size': (body) => chooseSize(body),
     '/api/people': () => actresses.list(),
@@ -659,9 +643,7 @@ const API = {
     '/api/feed-page': ({ url, page }) => feed.collectPage({ url, page }),
     '/api/feed-collect': ({ url, pages, again }) => feed.collect({ url, pages, again }),
     '/api/feed-reactions': ({ limit }) => feed.updateReactions({ limit }),
-    '/api/feed-name-todo': () => feed.nameTodo(),
-    '/api/feed-names': ({ ja }) => feed.updateNames({ ja }),
-    '/api/feed-name-confirm': ({ main, name, same }) => feed.confirmName({ main, name, same: same === true }),
+    '/api/feed-name': (body) => feed.decideName(body),
     '/api/feed-sites': async () => feed.saveSites(await readSheet('뮤즈-사이트')),
     '/api/login': (body) => waitForLogin(body.site, bridge.login),
 };

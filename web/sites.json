@@ -4,11 +4,6 @@
     "loginUrl": "https://javdb.com/login",
     "loggedInSelector": "a[href*=logout], a[href*=\"/users/profile\"]"
   },
-  "avdbs": {
-    "name": "AVDBS",
-    "loginUrl": "https://www.avdbs.com/menu/member/login.php",
-    "loggedInSelector": "a[href*=logout]"
-  },
   "kone": {
     "name": "코네",
     "loginUrl": "https://kone.gg/account/signin",

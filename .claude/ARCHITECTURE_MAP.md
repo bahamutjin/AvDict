@@ -9,7 +9,7 @@ web/check.js         정리한 폴더 점검 탭
 web/gather.js        배우별 모아보기 탭
 web/feed-tab.js      피드 탭 화면
 web/feed.js          사이트 글·순위·이미지 수집과 저장(Turso). web/feed-schema.js 표 정의, web/feed-view.js 탭에 줄 자료, web/feed-sites.js 주소별 수집기
-web/stage-names.js   예전 활동명을 대표 이름에 잇는 규칙(찾기는 avdbs.js, 저장은 feed.js)
+web/stage-names.js   같은 사람인지 확인할 배우를 고르는 규칙(저장은 feed.js)
 web/kone.js, ksk.js, memorylane*.js, avkenkyukai.js, eenuki.js, tweets.js   사이트별 파서
 web/undo.js          이름 변경 되돌리기 창(두 탭 공통)
 web/subtitles.js      자막 검사 화면(두 탭 공통), web/subtitlecat.js가 사이트를 읽음
@@ -47,5 +47,5 @@ test/                Vitest
 
 ## Flows
 
-- 배우 찾기: 저장된 배우 자료 → avdbs → av-wiki → (점검 탭만) JAVDB·JavLibrary → agy 한국어 표기
+- 배우 찾기: 저장된 배우 자료 → av-wiki → JAVDB·JavLibrary → agy 한국어 표기(추정). AVDBS는 읽지 않고 링크만 준다
 - 번역: agy → Gemini API → Grok

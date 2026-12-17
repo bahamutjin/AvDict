@@ -460,30 +460,30 @@ it('피드 탭 자료를 배우·품번·글로 묶고, 없는 이미지 파일�
     expect(original).toHaveBeenCalledTimes(1);
 });
 
-it('예전 활동명을 찾아 글에 나온 이름만 대표로 묶고, 불확실한 이름은 확인을 받는다', async () => {
-    const actor = { ja: '凪ひかる', ko: '나기 히카루', birth: '1998-02-17', x: '_nagihikaru', url: 'https://avdbs/1',
-        aliases: [{ ja: '有栖花あか', ko: '아스카 아카', kind: '예전 활동명' }, { ja: '汐世', ko: '시오세', kind: '예전 활동명' }, { ja: '同名子', ko: '도메이코', kind: '예전 활동명' }] };
-    const findNames = vi.fn(async ja => (ja === '凪ひかる' ? actor : null));
-    const linkNames = vi.fn();
-    const { show, nameTodo, updateNames, confirmName } = setup(vi.fn(), undefined, undefined, undefined, undefined, { findNames, linkNames });
+it('확인할 배우를 사용자가 정한 대로 묶거나 남기고, 다시 묻지 않는다', async () => {
+    const linkNames = vi.fn(async names => { for (const { ja, main } of names) db.prepare('UPDATE 배우정보 SET main = ? WHERE ja = ?').run(main, ja); });
+    const { show, decideName } = setup(vi.fn(), undefined, undefined, undefined, undefined, { linkNames });
     db.exec(`DROP TABLE 배우정보;
         CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
         CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '', 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');
         INSERT INTO 배우정보 (ja, ko, 생년월일) VALUES ('凪ひかる', '나기 히카루', '1998-02-17'), ('同名子', '도메이코', '1980-01-01');`);
-    expect(await nameTodo()).toEqual({ names: [] });
-    db.exec(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", "글 날짜", 상태) VALUES ('p1', 'a.kr', '아스카 아카(나기 히카루) 작품', 'a', '2026-01-01', '읽음');
-        INSERT INTO 게시글_태그 VALUES ('p1', '배우', '有栖花あか', '')`);
-    expect(await nameTodo()).toEqual({ names: ['凪ひかる'] });
-    expect(await updateNames({ ja: '凪ひかる' })).toEqual({ found: true, main: '凪ひかる', linked: ['有栖花あか'], pending: 1 });
-    expect(linkNames).toHaveBeenCalledWith([{ ja: '有栖花あか', main: '凪ひかる', ko: '나기 히카루' }]);
-    expect(await nameTodo()).toEqual({ names: [] });
-
-    const { actors, pending } = await show();
-    expect(actors).toMatchObject([{ ja: '凪ひかる', mentions: 1, names: [{ ja: '有栖花あか' }, { ja: '汐世' }] }]);
-    expect(pending).toMatchObject([{ main: '凪ひかる', name: '同名子' }]);
-    await confirmName({ main: '凪ひかる', name: '同名子', same: false });
-    await updateNames({ ja: '凪ひかる' });
     expect((await show()).pending).toEqual([]);
-    expect(linkNames).toHaveBeenCalledTimes(2);
-    expect(await updateNames({ ja: '모름' })).toEqual({ found: false, linked: [], pending: 0 });
+    db.exec(`INSERT INTO 배우정보 (ja, ko) VALUES ('にあ', '니아'), ('Nia', '니아');
+        INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", "글 날짜", 상태) VALUES ('p1', 'a.kr', '아스카 아카(나기 히카루) 작품', 'a', '2026-01-01', '읽음');
+        INSERT INTO 게시글_태그 VALUES ('p1', '배우', '凪ひかる', '')`);
+    expect((await show()).pending).toMatchObject([{ ja: 'にあ', other: 'Nia' }, { ja: '凪ひかる', other: '' }]);
+
+    await expect(decideName({ ja: '凪ひかる', main: '凪ひかる' })).rejects.toThrow('두 개');
+    await decideName({ ja: 'にあ', other: 'Nia', main: '' });
+    expect(linkNames).not.toHaveBeenCalled();
+    await decideName({ ja: '凪ひかる', other: ' 有栖花あか ', main: '凪ひかる' });
+    expect(linkNames).toHaveBeenLastCalledWith([{ ja: '有栖花あか', main: '凪ひかる', ko: '나기 히카루' }]);
+    const { actors, pending } = await show();
+    expect(pending).toEqual([]);
+    expect(actors).toMatchObject([{ ja: '凪ひかる', names: [{ ja: '有栖花あか', kind: '예전 활동명' }] }]);
+
+    // 대표를 새 이름으로 바꾸면 전에 묶은 이름도 따라간다.
+    await decideName({ ja: '凪ひかる', other: '新名', main: '新名' });
+    expect(db.prepare("SELECT 대표, 이름, 상태 FROM 배우_활동명 WHERE 대표 = '新名' ORDER BY 이름").all()).toEqual([
+        { 대표: '新名', 이름: '凪ひかる', 상태: '확인' }, { 대표: '新名', 이름: '新名', 상태: '확인' }, { 대표: '新名', 이름: '有栖花あか', 상태: '확인' }]);
 });

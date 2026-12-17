@@ -81,10 +81,9 @@ export async function readFeed(run) {
     }
     for (const [main, name, ko, kind, state] of names) {
         const actor = actors.get(mainOf(main));
-        // 대표를 나중에 바꿨으면 avdbs의 현재 이름도 예전 이름이 된다.
+        // 대표를 나중에 바꿨으면 그때의 현재 이름도 예전 이름이 된다.
         if (actor && state === '확인' && name !== actor.ja) actor.names.push({ ja: name, ko, kind: kind === '현재' ? '예전 활동명' : kind });
     }
-    const pending = names.filter(([, , , , state]) => state === '후보').map(([main, name, ko, kind, , url]) => ({ main, name, ko, kind, url }));
     for (const [ja, news, mood, total, date] of reactions) {
         const actor = actors.get(mainOf(ja));
         if (actor) actor.reaction ??= { news, mood, total: Number(total), date, posts: [] };
@@ -110,5 +109,5 @@ export async function readFeed(run) {
     }
     for (const [code] of ltx) if (works.has(code)) works.get(code).ltx = true;
     const byMentions = (a, b) => b.recent - a.recent || b.mentions - a.mentions || b.ranks.length - a.ranks.length;
-    return { posts: [...feed.values()], actors: [...actors.values()].sort(byMentions), works: [...works.values()].sort(byMentions), pending };
+    return { posts: [...feed.values()], actors: [...actors.values()].sort(byMentions), works: [...works.values()].sort(byMentions) };
 }

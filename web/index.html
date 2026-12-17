@@ -250,7 +250,6 @@ li{overflow-wrap:anywhere}
     <label><input type="checkbox" id="feedRanked">순위 있는 배우만</label>
     <button type="button" id="feedCollect" class="main" title="등록한 사이트의 목록에서 새 글을 가져옵니다. 코네(kone.gg)는 이번에는 제외합니다">새 글 가져오기</button>
     <button type="button" id="feedStop" disabled>중지</button>
-    <button type="button" id="feedFindNames" title="활동명을 바꾼 듯한 배우를 avdbs에서 찾아 지금 이름으로 묶습니다">활동명 찾기</button>
     <button type="button" id="feedReload" title="저장된 자료를 다시 읽습니다">새로고침</button>
   </div>
   <details id="feedNames" hidden><summary></summary><ul></ul></details>
@@ -697,10 +696,10 @@ function draw(item) {
     title.textContent = item.titleKo || data?.title || '';
     if (item.titleKo && !data.title.includes(item.titleKo)) title.append(Object.assign(document.createElement('small'), { textContent: data.title }));
     if (item.message) title.append(Object.assign(document.createElement('small'), { textContent: item.message }));
-    cast.replaceChildren(...(item.cast || []).map(({ ja, ko, sizes, choices }) => {
+    cast.replaceChildren(...(item.cast || []).map(({ ja, ko, sizes, choices, guessed }) => {
         const line = document.createElement('div');
         line.textContent = ko || ja;
-        if (ko) line.append(Object.assign(document.createElement('small'), { textContent: ja }));
+        if (ko) line.append(Object.assign(document.createElement('small'), { textContent: guessed ? `${ja} · 한국어명 추정` : ja }));
         const alias = Object.assign(document.createElement('button'), { type: 'button', textContent: '같은 배우 묶기', disabled: running });
         alias.onclick = () => openAlias({ ja, ko });
         line.append(alias);
@@ -888,7 +887,7 @@ async function translateTitles(targets, prefix = '', again = false) {
     return result;
 }
 
-// 배우명이 없거나 한국어명을 모르는 품번만 avdbs에서 찾고, 이어서 사이즈가 없는 배우를 조회한다.
+// 배우명이 없거나 한국어명을 모르는 품번만 찾고, 이어서 사이즈가 없는 배우를 조회한다.
 async function findNames(targets, prefix = '', again = false) {
     const codes = [...new Set(targets.filter(again ? canFindActress : i => i.needsName).map(i => i.code))];
     running = true;
@@ -965,7 +964,7 @@ async function findOnWiki() {
     const result = `av-wiki에서 ${codes.length}건 중 ${count.done}건 찾음, 일본어명만 찾음 ${count.noKorean}, 없음 ${count.none}`
         + (errors.length ? `, 오류 ${errors.length}건 (${errors[0]})` : '');
     say((stopping ? '중지했습니다. ' : '') + result, errors.length > 0);
-    // 이름을 아는 품번만 넘겨 avdbs를 다시 검색하지 않게 한다.
+    // 이름을 아는 품번만 넘겨 다시 검색하지 않게 한다.
     const named = targets.filter(i => !i.needsName && needsActress(i));
     if (!stopping && named.length) await findNames(named, `${result}. `);
 }
@@ -1045,7 +1044,7 @@ const subtitles = createSubtitles({
     },
 });
 const gather = createGather({ api, say, job, watchProgress, pickFolder: async (start) => (await api('choose', { path: start })).path });
-const feedTab = createFeedTab({ api, apiWithLogin, say, job });
+const feedTab = createFeedTab({ api, say, job });
 const check = createCheck({ api, apiWithLogin, say, job, watchProgress, subtitles });
 // 두 탭이 함께 쓴다. 되돌린 뒤 양쪽 목록의 폴더명을 맞춘다.
 createUndo({

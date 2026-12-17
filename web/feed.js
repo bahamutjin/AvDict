@@ -12,7 +12,7 @@ import { parseMemoryLaneList } from './memorylane.js';
 import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema } from './feed-schema.js';
-import { decideNames, nameCandidates } from './stage-names.js';
+import { nameCandidates } from './stage-names.js';
 import { readFeed, SNS_POSTS } from './feed-view.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
 import { parseEenukiList, parseEenukiPost } from './eenuki.js';
@@ -117,10 +117,10 @@ const summaryLine = (summary, { ja, ko }) => (summary.split('\n').find(line => l
 
 // describeWork(품번): 품번 조회로 얻은 작품 정보 { titleJa, titleKo, date, cast: [{ ja, ko, sizes }] } 또는 null.
 // 주면 작품정보·배우정보 마스터의 빈 칸을 채우고 없는 배우를 더한다.
-// findNames(배우, 생년월일): avdbs에서 찾은 이름들(web/avdbs.js의 findActorNames). linkNames([{ ja, main, ko }]): 배우 정보에서 ja를 대표 main(한국어명 ko)에 묶는다.
+// linkNames([{ ja, main, ko }]): 배우 정보에서 ja를 대표 main(한국어명 ko)에 묶는다.
 // react(배우, 게시물): 배우 이름으로 모은 X 게시물 요약(web/agy.js의 reactionsWithAgy). 없으면 게시물만 저장한다.
 // summarize(글): 블로그 본문 요약. 없거나 실패하면 요약 없이 저장한다.
-export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homedir(), 'Documents'), describeWork, summarize, react, findNames, linkNames }) {
+export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homedir(), 'Documents'), describeWork, summarize, react, linkNames }) {
     let cache;
     function database() {
         const env = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf-8')) : {};
@@ -541,7 +541,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         return { done, failed, left: Number(left) };
     }
 
-    // 활동명을 찾아볼 배우. 이미 찾아본 배우는 뺀다.
+    // 같은 사람인지 사용자가 확인할 배우. 이미 정한 배우는 뺀다.
     async function nameTodo() {
         const results = await database()([...feedSchema,
             ['SELECT ja, ko, main FROM 배우정보'],
@@ -550,55 +550,32 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             ["SELECT ja, 원문 FROM 배우_SNS글 WHERE 원문 LIKE '%改名%' OR 원문 LIKE '%旧名%' OR 원문 LIKE '%旧芸名%'"],
             ['SELECT 대표, 이름 FROM 배우_활동명']]);
         const [people, titles, comments, tweets, done] = results.slice(-5).map(values);
-        const seen = new Set(done.flat());
-        return { names: nameCandidates({ people: people.map(([ja, ko, main]) => ({ ja, ko, main })), titles: titles.flat(), comments, tweets }).filter(ja => !seen.has(ja)) };
+        return nameCandidates({ people: people.map(([ja, ko, main]) => ({ ja, ko, main })), titles: titles.flat(), comments, tweets, seen: new Set(done.flat()) });
     }
 
-    // 배우 한 명의 예전 활동명을 찾아 저장하고, 배우 정보나 글에 나온 이름은 대표로 묶는다.
-    async function updateNames({ ja }) {
-        if (typeof ja !== 'string' || !ja.trim()) throw new Error('일본어 배우명이 필요합니다.');
+    // 사용자가 정한 결과를 저장하고, 같은 배우면 대표 이름으로 묶는다.
+    // main: 같은 배우면 지금 쓰는 이름(ja나 other), 다른 배우이거나 묶을 이름이 없으면 ''
+    async function decideName(body) {
+        const [ja, other, main] = [body.ja, body.other, body.main].map(name => String(name ?? '').trim());
+        if (!ja || ja === other || (main && (!other || ![ja, other].includes(main)))) throw new Error('묶을 배우의 일본어명 두 개를 확인하세요.');
         const run = database();
-        const results = await run([...feedSchema, ['SELECT ja, 생년월일, ko, main FROM 배우정보']]);
-        const people = values(results.at(-1)).map(([name, birth, ko, main]) => ({ ja: name, birth, ko, main }));
-        const births = Object.fromEntries(people.map(({ ja: name, birth }) => [name, birth]));
-        const actor = await findNames(ja, births[ja] ?? '');
-        const insert = (main, name, ko, kind, order, state, url) => [`INSERT INTO 배우_활동명 (대표, 이름, 한국어명, 구분, 순서, 상태, "근거 주소", "찾은 날") VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT DO UPDATE SET 한국어명 = excluded.한국어명, 구분 = excluded.구분, 순서 = excluded.순서, "근거 주소" = excluded."근거 주소",
-            상태 = CASE WHEN 상태 IN ('아님', '확인') THEN 상태 ELSE excluded.상태 END`, [main, name, ko, kind, order, state, url, koreaToday()]];
-        if (!actor) {
-            await run([insert(ja, ja, '', '현재', 0, '없음', '')]);
-            return { found: false, linked: [], pending: 0 };
+        const results = await run([...feedSchema, ['SELECT ja, ko FROM 배우정보 WHERE ja IN (?, ?)', [ja, other]]]);
+        const ko = Object.fromEntries(values(results.at(-1)));
+        const insert = (top, name, kind, order, state, onConflict = 'REPLACE') => [`INSERT OR ${onConflict} INTO 배우_활동명 (대표, 이름, 한국어명, 구분, 순서, 상태, "찾은 날")
+            VALUES (?, ?, ?, ?, ?, ?, ?)`, [top, name, ko[name] ?? '', kind, order, state, koreaToday()]];
+        if (!main) {
+            await run([insert(ja, ja, '현재', 0, '없음', 'IGNORE'), ...(other ? [insert(ja, other, '예전 활동명', 1, '아님')] : [])]);
+            return { ok: true };
         }
-        const [screen] = await run([[`SELECT DISTINCT 작성자 FROM 배우_SNS글 WHERE lower(계정) = lower(?)
-            OR lower(계정) IN (SELECT lower(계정) FROM 배우정보_SNS WHERE ja = ? AND 종류 = 'X')`, [actor.x, ja]]]);
-        const all = JSON.stringify([actor, ...actor.aliases].map(name => name.ja));
-        const [counts] = await run([['SELECT value, (SELECT COUNT(*) FROM 배우_SNS글 WHERE instr(원문, value)) FROM json_each(?)', [all]]]);
-        const { main, rows } = decideNames(actor, values(screen).flat(), people, Object.fromEntries(values(counts).map(([name, n]) => [name, Number(n)])));
+        const name = main === ja ? other : ja;
+        await linkNames([{ ja: name, main, ko: ko[main] ?? '' }]);
+        const same = ko[name] && ko[main] && compact(ko[name]) === compact(ko[main]);
         await run([
-            // 대표가 바뀌었으면 전에 저장한 줄을 새 대표로 옮긴다.
-            ['DELETE FROM 배우_활동명 WHERE 이름 = 대표 AND 이름 IN (SELECT value FROM json_each(?))', [all]],
-            ['UPDATE OR REPLACE 배우_활동명 SET 대표 = ? WHERE 대표 IN (SELECT value FROM json_each(?))', [main.ja, all]],
-            ['DELETE FROM 배우_활동명 WHERE 이름 = 대표 AND 대표 = ?', [main.ja]],
-            insert(main.ja, main.ja, main.ko, '현재', 0, '확인', actor.url),
-            ...rows.map((row, i) => insert(main.ja, row.ja, row.ko, row.kind, i + 1, row.state, actor.url)),
+            // 묶인 이름에 달려 있던 예전 이름도 새 대표로 옮긴다.
+            ['UPDATE OR REPLACE 배우_활동명 SET 대표 = ? WHERE 대표 = ?', [main, name]],
+            insert(main, main, '현재', 0, '확인'),
+            insert(main, name, same ? '표기 차이' : '예전 활동명', 1, '확인'),
         ]);
-        const [saved, tags] = (await run([
-            ["SELECT 이름 FROM 배우_활동명 WHERE 대표 = ? AND 상태 = '확인' AND 구분 <> '현재'", [main.ja]],
-            ["SELECT DISTINCT 값 FROM 게시글_태그 WHERE 종류 = '배우'"]])).map(values);
-        const known = new Set([...Object.keys(births), ...tags.flat()]);
-        const linked = saved.flat().filter(name => known.has(name));
-        if (linked.length) await linkNames(linked.map(name => ({ ja: name, main: main.ja, ko: main.ko })));
-        cache = null;
-        return { found: true, main: main.ja, linked, pending: rows.filter(row => row.state === '후보').length };
-    }
-
-    // 후보를 같은 배우로 확인하거나(same) 다른 배우로 남긴다.
-    async function confirmName({ main, name, same }) {
-        const run = database();
-        const [row] = await run([['SELECT (SELECT 한국어명 FROM 배우_활동명 WHERE 대표 = ? AND 이름 = 대표) FROM 배우_활동명 WHERE 대표 = ? AND 이름 = ?', [main, main, name]]]);
-        if (!row.rows.length) throw new Error('활동명 후보를 찾지 못했습니다.');
-        if (same) await linkNames([{ ja: name, main, ko: values(row)[0][0] }]);
-        await run([['UPDATE 배우_활동명 SET 상태 = ? WHERE 대표 = ? AND 이름 = ?', [same ? '확인' : '아님', main, name]]]);
         cache = null;
         return { ok: true };
     }
@@ -608,7 +585,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const run = database();
         const results = await run([...feedSchema, [`SELECT 주소, 이름, 수집기 FROM 사이트_주소 WHERE 수집기 <> '' AND 구분 = '수동 모니터링'`]]);
         const sources = values(results.at(-1)).map(([url, name, collector]) => ({ url, name, collector }));
-        return { ...await readFeed(run), sources };
+        const [feed, pending] = await Promise.all([readFeed(run), nameTodo()]);
+        return { ...feed, sources, pending };
     }
 
     // 피드 이미지 파일. 다른 PC가 받아 이 PC에 파일이 없으면 원본 주소에서 다시 받는다.
@@ -712,7 +690,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         }
         return describeWork ? { ...result, works } : result;
     }
-    return { show, image, collect, collectPage, collectPost, saveSites, updateReactions, nameTodo, updateNames, confirmName };
+    return { show, image, collect, collectPage, collectPost, saveSites, updateReactions, decideName };
 }
 
 // 빈 칸만 채운다. 이미 값이 있으면 그대로 둔다(바뀐 값은 동기화가 맡음).

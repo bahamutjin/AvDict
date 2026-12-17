@@ -1,5 +1,4 @@
 import { readFileSync, writeFileSync } from 'fs';
-import { findActressByCode, findKoreanName } from './avdbs.js';
 import { findActressesOnWiki } from './avwiki.js';
 import { leadActresses } from '../lib/actress.js';
 import { titleBody } from './titles.js';
@@ -19,7 +18,8 @@ const sameWork = (a, b) => Boolean((a.releaseDate && a.releaseDate === b.release
 
 // shared: 배우 자료(web/people.js). 새로 찾은 배우를 추가한다.
 // ownFile: 품번으로 찾은 배우 { codes: { 품번: [일본어명] }, wiki: [av-wiki에서 찾은 품번], names: 예전에 배우 자료 없이 저장한 { 일본어명: 한국어명 } }
-export function createActresses(ownFile, shared) {
+// toKorean(일본어명): 발음으로 적은 한국어명(모르면 ''). 이렇게 적은 배우는 guessed로 표시한다.
+export function createActresses(ownFile, shared, toKorean = async () => '') {
     const load = () => ({ names: {}, codes: {}, wiki: [], ...readJson(ownFile) });
 
     // 주연 여배우만 돌려준다. choices는 등록한 사이즈와 다른 사이트 값이다.
@@ -38,7 +38,8 @@ export function createActresses(ownFile, shared) {
             const sizes = known[ja]?.sizes || '';
             // 컵 표기만 빠진 값은 같은 값으로 본다.
             const choices = sizeResults(ja).filter(c => ![sizes, sizes.replace(/\(.*?\)/, '')].includes(c.sizes));
-            return { ja, ko, sizes, choices, needsSize: Boolean(shared.canFindSizes && ko && !sizes) };
+            const guessed = known[ja]?.guessed && { guessed: true };
+            return { ja, ko, sizes, choices, ...guessed, needsSize: Boolean(shared.canFindSizes && ko && !sizes) };
         });
     }
 
@@ -46,7 +47,7 @@ export function createActresses(ownFile, shared) {
     const unreliable = (code, data) => data?.source === 'NJAV' && !load().codes[code] && !shared.codes()[code];
 
     function needsSearch(code, data) {
-        if (data?.source === 'AVJB') return false;   // avdbs에는 FC2 작품이 없다.
+        if (data?.source === 'AVJB') return false;   // FC2 작품은 배우를 찾을 사이트가 없다.
         const cast = castOf(code, data);
         return !cast.length || unreliable(code, data) || cast.some(actress => !actress.ko);
     }
@@ -59,61 +60,50 @@ export function createActresses(ownFile, shared) {
 
     // 배우 정보는 actress_sizes.csv 하나로 관리한다. 거기에 없을 때만 ownFile에 이름을 남긴다.
     async function register(ja, ko) {
-        await shared.add(ja, ko);
+        await shared.add(ja, ko, true);
         if (!shared.people()[ja]) save((own) => { own.names[ja] = ko; });
     }
 
-    // again: 품번으로 찾아 저장한 배우가 있어도 다시 찾는다. 못 찾으면 저장한 값을 유지한다.
-    // av-wiki에서 찾은 배우는 avdbs 결과로 바꾸지 않는다.
-    async function find(code, data, fetchPage, again = false) {
-        const searchAgain = again && !load().wiki.includes(code) && (load().codes[code] || shared.codes()[code]);
-        if (!castOf(code, data).length || unreliable(code, data) || searchAgain) {
-            const found = await findActressByCode(code, fetchPage);
-            if (!found && !load().codes[code] && !shared.codes()[code]) return;
-            if (found) {
-                await register(found.ja, found.ko);
-                save((own) => { own.codes[code] = [found.ja]; });
-            }
-        }
-        await fillKorean(code, data, fetchPage);
-    }
-
-    // av-wiki에 나온 이름으로 바꾸고 한국어명을 찾는다. av-wiki에 없으면 그대로 두고 false를 돌려준다.
-    async function findOnWiki(code, data, fetchPage) {
-        const names = leadActresses({ title: data.title, actresses: await findActressesOnWiki(code) });
-        if (!names.length) return false;
-        save((own) => {
-            own.codes[code] = names;
-            own.wiki = [...new Set([...own.wiki, code])];
-        });
-        await fillKorean(code, data, fetchPage);
-        return true;
-    }
-
-    // avdbs와 av-wiki에서 못 찾은 배우를 다른 작품 사이트에서 찾는다. 그래도 한국어명이 없으면 toKorean으로 발음을 적는다.
-    // lookup(code, source)은 { data }를, 반환값은 발음으로 적은 한국어명(없으면 '')을 돌려준다.
-    async function findMore(code, data, { lookup, fetchPage, toKorean }) {
+    // av-wiki, JAVDB, JavLibrary 순서로 일본어명을 찾고, 한국어명은 발음으로 적는다. avdbs는 자동 수집을 금지하므로 읽지 않는다.
+    // again: 품번으로 찾아 저장한 배우가 있어도 av-wiki에서 다시 찾는다. 못 찾으면 저장한 값을 유지한다.
+    // lookup(code, source)은 { data }를 돌려준다.
+    async function find(code, data, lookup, again = false) {
+        const unknown = () => unreliable(code, data) || !castOf(code, data).some(({ ko }) => ko);
+        // av-wiki에 접속하지 못해도 다음 사이트에서 찾는다.
+        if (again || unknown()) await searchWiki(code, data).catch(() => false);
         if (!castOf(code, data).length || unreliable(code, data)) {
             for (const source of ['javdb', 'javlibrary']) {
                 const { data: other } = await lookup(code, source);
                 const names = other && sameWork(data, other) ? leadActresses(other) : [];
                 if (!names.length) continue;
                 save((own) => { own.codes[code] = names; });
-                await fillKorean(code, data, fetchPage);
                 break;
             }
         }
-        const cast = castOf(code, data);
-        if (!cast.length || unreliable(code, data) || cast.some(({ ko }) => ko)) return '';
-        const ko = await toKorean(cast[0].ja);
-        if (ko) await register(cast[0].ja, ko);
-        return ko;
+        await fillKorean(code, data);
     }
 
-    async function fillKorean(code, data, fetchPage) {
+    async function searchWiki(code, data) {
+        const names = leadActresses({ title: data.title, actresses: await findActressesOnWiki(code) });
+        if (!names.length) return false;
+        save((own) => {
+            own.codes[code] = names;
+            own.wiki = [...new Set([...own.wiki, code])];
+        });
+        return true;
+    }
+
+    // av-wiki에 나온 이름으로 바꾸고 한국어명을 적는다. av-wiki에 없으면 그대로 두고 false를 돌려준다.
+    async function findOnWiki(code, data) {
+        if (!await searchWiki(code, data)) return false;
+        await fillKorean(code, data);
+        return true;
+    }
+
+    async function fillKorean(code, data) {
+        if (unreliable(code, data)) return;
         for (const { ja, ko } of castOf(code, data)) {
-            if (ko) continue;
-            const name = await findKoreanName(ja, fetchPage);
+            const name = !ko && await toKorean(ja);
             if (name) await register(ja, name);
         }
     }
@@ -129,7 +119,7 @@ export function createActresses(ownFile, shared) {
     // 폴더명에서 읽은 배우는 한국어명을 모를 수 있으므로 먼저 찾는다.
     async function findSizes(name, fetchPage) {
         const ja = mainOf(name);
-        await fillKorean('', { actresses: [ja] }, fetchPage);
+        await fillKorean('', { actresses: [ja] });
         return shared.findSizes(ja, koOf(ja), fetchPage);
     }
     const chooseSize = async (ja, site) => shared.chooseSize(ja, koOf(ja), site);
@@ -172,5 +162,5 @@ export function createActresses(ownFile, shared) {
 
     const knownSizes = () => Object.fromEntries(Object.entries(shared.people()).map(([ja, { sizes }]) => [ja, sizes]).filter(([, sizes]) => sizes));
 
-    return { list, link, aliases, knownActress, knownSizes, castOf, needsSearch, find, findOnWiki, findMore, findSizes, chooseSize, sizeOf };
+    return { list, link, aliases, knownActress, knownSizes, castOf, needsSearch, find, findOnWiki, findSizes, chooseSize, sizeOf };
 }

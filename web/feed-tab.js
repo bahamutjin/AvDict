@@ -74,7 +74,7 @@ const count = (number) => number.toLocaleString('ko');
 const stats = ({ views, likes, comments = null }) => [[views, '조회'], [likes, '추천'], [comments, '댓글']].filter(([value]) => value !== null).map(([value, label]) => `${label} ${count(value)}`).join(' · ');
 const photo = (path, alt, onerror) => make('img', { loading: 'lazy', alt, onerror, src: imageUrl(path) });
 
-export function createFeedTab({ api, apiWithLogin, say, job }) {
+export function createFeedTab({ api, say, job }) {
     let index = indexFeed({ posts: [], actors: [], works: [] });
     let loaded = false;
     let view = 'actors';
@@ -282,38 +282,27 @@ export function createFeedTab({ api, apiWithLogin, say, job }) {
     }
 
     // 같은 배우인지 확실하지 않은 이름을 사용자가 정한다.
+    const avdbs = (ja) => link(`${ja} AVDBS에서 보기`, `https://www.avdbs.com/menu/search.php?kwd=${encodeURIComponent(ja)}&seq=1&tab=1`);
     function drawPending() {
         $('feedNames').hidden = !index.pending.length;
         $('feedNames').firstElementChild.textContent = `같은 배우인지 확인할 이름 ${index.pending.length}개`;
-        $('feedNames').lastElementChild.replaceChildren(...index.pending.map(({ main, name, ko, kind, url }) => {
-            const answer = (same) => () => job(async () => {
-                await api('feed-name-confirm', { main, name, same });
+        $('feedNames').lastElementChild.replaceChildren(...index.pending.map(({ ja, ko, other, otherKo, why }) => {
+            const label = (name, korean) => (korean ? `${korean}(${name})` : name);
+            const typed = make('input', { type: 'text', placeholder: '같은 배우의 다른 일본어명', hidden: Boolean(other), value: other });
+            const answer = (mainOf) => () => job(async () => {
+                const main = mainOf();
+                await api('feed-name', { ja, other: typed.value, main });
                 await load();
-                say(same ? `${name}을(를) ${main}의 ${kind}으로 묶었습니다.` : `${name}은(는) ${main}과 다른 배우로 남겼습니다.`);
+                say(main ? `${ja}와(과) ${typed.value}을(를) ${main} 한 명으로 묶었습니다.` : `${ja}은(는) 묶지 않았습니다. 다시 묻지 않습니다.`);
             });
-            return make('li', {}, make('span', { textContent: `${nameOf(main)}(${main})의 ${kind}: ${ko ? `${ko}(${name})` : name} ` }), link('근거', url), ' ', button('같은 배우', answer(true), { className: 'tag' }), ' ', button('다른 배우', answer(false), { className: 'tag' }));
+            return make('li', {},
+                make('p', { textContent: [label(ja, ko), other && label(other, otherKo)].filter(Boolean).join(' / ') }), make('small', { textContent: why }),
+                make('p', {}, avdbs(ja), other && ' · ', other && avdbs(other)), typed, ' ',
+                button(`같은 배우, 지금 이름은 ${ja}`, answer(() => ja), { className: 'tag' }), ' ',
+                button(`같은 배우, 지금 이름은 ${other || '입력한 이름'}`, answer(() => typed.value.trim() || ja), { className: 'tag' }), ' ',
+                button(other ? '다른 배우' : '묶을 이름 없음', answer(() => ''), { className: 'tag' }));
         }));
     }
-
-    // 이름이 바뀐 듯한 배우를 avdbs에서 찾는다.
-    const findNames = () => job(async (each) => {
-        const { names } = await api('feed-name-todo');
-        let linked = 0;
-        let pending = 0;
-        let failed = 0;
-        await each(names, async (ja, label) => {
-            say(`${nameOf(ja)}의 예전 활동명을 avdbs에서 찾는 중 (${label})`);
-            try {
-                const result = await apiWithLogin('feed-names', { ja });
-                linked += result.linked.length;
-                pending += result.pending;
-            } catch {
-                failed++;
-            }
-        });
-        await load();
-        say(names.length ? `이름 ${linked}개를 대표 이름에 묶었습니다. 확인할 이름 ${pending}개, 실패 ${failed}명.` : '새로 찾아볼 배우가 없습니다.', failed > 0);
-    });
 
     const collect = () => job(async (each) => {
         if (!loaded) await load();
@@ -338,7 +327,7 @@ export function createFeedTab({ api, apiWithLogin, say, job }) {
     // 작업 중에도 카드를 보고 찾을 수 있게, 새로 읽는 버튼만 막는다.
     function refresh(busy = false) {
         for (const el of $('feed').querySelectorAll('button, input, select')) el.disabled = false;
-        $('feedCollect').disabled = $('feedReload').disabled = $('feedFindNames').disabled = busy;
+        $('feedCollect').disabled = $('feedReload').disabled = busy;
         for (const el of $('feedNames').querySelectorAll('button')) el.disabled = busy;
         $('feedStop').disabled = !busy;
     }
@@ -348,7 +337,6 @@ export function createFeedTab({ api, apiWithLogin, say, job }) {
     $('feedSearch').oninput = draw;
     $('feedMore').onclick = more;
     $('feedCollect').onclick = collect;
-    $('feedFindNames').onclick = findNames;
     $('feedReload').onclick = () => job(async () => { await load(); say('피드를 새로 읽었습니다.'); });
     $('feedPrev').onclick = () => turn(-1);
     $('feedNext').onclick = () => turn(1);

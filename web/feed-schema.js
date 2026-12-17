@@ -53,8 +53,8 @@ export const feedSchema = [
         ja TEXT NOT NULL, 종류 TEXT NOT NULL, 계정 TEXT NOT NULL, 주소 TEXT NOT NULL, 구분 TEXT NOT NULL DEFAULT '',
         "출처 주소" TEXT NOT NULL DEFAULT '', "처음 본 날" TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 주소)
     )`,
-    // 배우의 예전 활동명과 다른 표기(avdbs). 묶는 기준은 배우정보.main이고, 여기는 어떤 이름인지와 근거를 남긴다.
-    // 구분: 현재(찾아본 배우마다 한 줄, 이름 = 대표) / 예전 활동명 / 표기 차이. 상태: 확인 / 후보 / 아님 / 없음(avdbs에 없는 배우)
+    // 배우의 예전 활동명과 다른 표기. 묶는 기준은 배우정보.main이고, 여기는 어떤 이름인지와 근거를 남긴다.
+    // 구분: 현재(확인한 배우마다 한 줄, 이름 = 대표) / 예전 활동명 / 표기 차이. 상태: 확인 / 아님 / 없음(묶을 이름이 없는 배우)
     `CREATE TABLE IF NOT EXISTS 배우_활동명 (
         대표 TEXT NOT NULL, 이름 TEXT NOT NULL, 한국어명 TEXT NOT NULL DEFAULT '', 구분 TEXT NOT NULL, 순서 INTEGER NOT NULL DEFAULT 0,
         상태 TEXT NOT NULL, "근거 주소" TEXT NOT NULL DEFAULT '', "찾은 날" TEXT NOT NULL DEFAULT '', PRIMARY KEY (대표, 이름)

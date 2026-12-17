@@ -8,6 +8,7 @@ import { isRefusal } from './titles.js';
 
 // main: 같은 배우의 다른 이름이면 대표 일본어명, 대표이면 빈칸
 const FIELDS = ['ja', 'ko', 'sizes', 'used', 'source', 'original', 'updated', 'main'];
+const GUESSED = '(AI 발음)';   // 한국어명을 AI가 발음으로 적은 배우의 source. 직접 고치면 source가 바뀐다.
 const now = () => new Date().toLocaleString('sv-SE').slice(0, 16);   // 2026-12-13 14:05
 const trim = (value) => (value ?? '').trim();
 
@@ -52,10 +53,10 @@ export function createPeople(dir, { csv = join(dir, 'actress_sizes.csv') } = {})
     function people() {
         const result = {};
         const [header = [], ...rows] = parseCsv(read(CSV));
-        const [ja, ko, sizes, used, main] = ['ja', 'ko', 'sizes', 'used', 'main'].map(name => header.indexOf(name));
+        const [ja, ko, sizes, used, main, source] = ['ja', 'ko', 'sizes', 'used', 'main', 'source'].map(name => header.indexOf(name));
         rows.sort((a, b) => (b[used] === 'true') - (a[used] === 'true'));
         for (const row of rows) {
-            if (!result[row[ja]] || (!result[row[ja]].sizes && row[sizes])) result[row[ja]] = { ko: row[ko], sizes: row[sizes] };
+            if (!result[row[ja]] || (!result[row[ja]].sizes && row[sizes])) result[row[ja]] = { ko: row[ko], sizes: row[sizes], ...(row[source] === GUESSED && { guessed: true }) };
         }
         for (const row of rows) {
             const person = row[main] && result[row[main]];
@@ -77,12 +78,12 @@ export function createPeople(dir, { csv = join(dir, 'actress_sizes.csv') } = {})
         return result;
     }
 
-    const newRow = (ja, ko) => ({ ja, ko, sizes: '', used: 'true', source: '(AvDict)', original: '(AvDict)', updated: now(), main: '' });
+    const newRow = (ja, ko, source = '(AvDict)') => ({ ja, ko, sizes: '', used: 'true', source, original: '(AvDict)', updated: now(), main: '' });
 
     // 없는 배우만 추가한다. 이미 있는 배우의 정보는 바꾸지 않는다.
-    function add(ja, ko) {
+    function add(ja, ko, guessed = false) {
         const rows = readRows();
-        if (!rows.some(row => row.ja === ja)) writeRows([...rows, newRow(ja, ko)]);
+        if (!rows.some(row => row.ja === ja)) writeRows([...rows, newRow(ja, ko, guessed ? GUESSED : undefined)]);
     }
 
     // ja를 대표 이름 main에 묶는다. main이 비어 있으면 푼다. 다른 이름이던 배우를 대표로 주면 대표를 서로 바꾼다.
