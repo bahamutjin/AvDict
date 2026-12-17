@@ -52,14 +52,14 @@ export function samePosts(post, workBy = new Map()) {
 // 쓰리사이즈('B90(F컵)-W57-H88')로 붙이는 몸매 태그. 기준은 배우정보 1,067명의 분포(2026-12-17)를 보고 정했다.
 // B 중앙값 87(90%선 98), W 58(25%선 57), H 88(90%선 94), H−W 29(90%선 34). 컵은 약 40%에만 있어 없으면 B로 본다.
 // - 폭유: H컵 이상, 컵이 없으면 B 95 이상 / 빈유: A~C컵, 컵이 없으면 B 82 이하 / 글래머: 그 사이 E~G컵(없으면 B 89 이상)이고 H 86 이상
-// - 슬렌더: W 56 이하이고 H 86 이하 / 엉덩이: H 93 이상이거나 H−W 34 이상
-// 태그마다 배우의 13~26%에 붙는다. 읽을 수 없는 값이면 빈 목록.
+// - 슬렌더: W 57 이하이고 H 85 이상(마른 몸이 아니라 허리가 가는 몸, 사용자 기준 2026-12-17) / 엉덩이: H 93 이상이거나 H−W 34 이상
+// 태그마다 배우의 13~26%에 붙는다(슬렌더 20%). 읽을 수 없는 값이면 빈 목록.
 export function bodyTags(sizes = '') {
     const m = sizes.match(/B(\d+)(?:\(([A-Z])컵\))?-W(\d+)-H(\d+)/);
     if (!m) return [];
     const [b, cup, w, h] = [Number(m[1]), m[2] ?? '', Number(m[3]), Number(m[4])];
     const tags = [];
-    if (w <= 56 && h <= 86) tags.push('슬렌더');
+    if (w <= 57 && h >= 85) tags.push('슬렌더');
     if (cup ? cup >= 'H' : b >= 95) tags.push('폭유');
     else if (cup ? cup <= 'C' : b <= 82) tags.push('빈유');
     else if ((cup ? cup >= 'E' : b >= 89) && h >= 86) tags.push('글래머');

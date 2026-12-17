@@ -160,11 +160,12 @@ it('같은 품번 글: 다른 글이 가장 많은 품번, 이 글은 빼고 센
 });
 
 it('쓰리사이즈로 몸매 태그: 컵이 있으면 컵, 없으면 B로 가슴을 보고 허리·엉덩이를 본다', () => {
-    expect(bodyTags('B83(A컵)-W50-H83')).toEqual(['슬렌더', '빈유']);
+    expect(bodyTags('B83(A컵)-W50-H83')).toEqual(['빈유']);   // 힙 85 미만은 슬렌더가 아니다
+    expect(bodyTags('B82(B컵)-W57-H85')).toEqual(['슬렌더', '빈유']);
     expect(bodyTags('B101(J컵)-W58-H89')).toEqual(['폭유']);
     expect(bodyTags('B88(F컵)-W58-H89')).toEqual(['글래머']);
-    expect(bodyTags('B88(F컵)-W54-H89')).toEqual(['글래머', '엉덩이']);   // H−W 35
-    expect(bodyTags('B90(F컵)-W57-H93')).toEqual(['글래머', '엉덩이']);
+    expect(bodyTags('B88(F컵)-W54-H89')).toEqual(['슬렌더', '글래머', '엉덩이']);   // H−W 35
+    expect(bodyTags('B90(F컵)-W57-H93')).toEqual(['슬렌더', '글래머', '엉덩이']);
     expect(bodyTags('B96-W60-H95')).toEqual(['폭유', '엉덩이']);   // 컵이 없으면 B
     expect(bodyTags('B87-W58-H88')).toEqual([]);   // 평균에 가까우면 붙이지 않는다
     expect(bodyTags('')).toEqual([]);
