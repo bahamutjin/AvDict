@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import { feedSchema } from '../web/feed-schema.js';
-import { readConflicts, readFeed, readFeedPage, readTrending } from '../web/feed-view.js';
+import { readActor, readActorPage, readConflicts, readFeed, readFeedPage, readPostDetail, readSearch, readTrending } from '../web/feed-view.js';
 import { expiryOf, seenLabel } from '../web/feed-tab.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -124,4 +124,33 @@ it('묶음 읽기: 전체 읽기와 같은 가공, 커서로 다음 묶음, 저�
     expect((await readFeedPage(run, { filter: { code: 'ABC-002' } })).posts.map(post => post.url)).toEqual(['p1']);
     expect((await readFeedPage(run, { filter: { followed: true } })).posts.map(post => post.url)).toEqual(['p2', 'p1']);
     expect((await readFeedPage(run, { filter: { site: 'none' } }))).toEqual({ posts: [], actors: [], works: [], next: null });
+});
+
+it('검색·글 상세·배우 목록·배우 프로필', async () => {
+    const run = sample();
+    await run([[`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "글 날짜") VALUES ('p2', 'b.jp', 'ABC-001 후기', 'x', '읽음', '2026-12-02')`],
+        [`INSERT INTO 게시글_태그 VALUES ('p2', '품번', 'ABC-001', ''), ('p2', '배우', '旧名', '')`],
+        [`INSERT INTO 작품_이미지 (품번, 종류, 경로, 순서) VALUES ('ABC-001', '표지', 'feed/works/ABC-001/_cover.jpg', 0)`]].map(([sql]) => [sql]));
+    const found = await readSearch(run, { q: '신인' });
+    expect(found.actors.map(actor => actor.ja)).toEqual(['新人']);
+    expect((await readSearch(run, { q: 'abc-001' })).works.map(work => work.code)).toEqual(['ABC-001']);
+    expect((await readSearch(run, { q: '후기' })).posts.map(post => post.url)).toEqual(['p2']);
+    expect(await readSearch(run, { q: ' ' })).toEqual({ actors: [], works: [], posts: [] });
+
+    const detail = await readPostDetail(run, { url: 'p1' });
+    expect(detail.post.url).toBe('p1');
+    expect(detail.related.map(post => post.url)).toEqual(['p2']);
+    expect(detail.works.map(work => work.code).sort()).toEqual(['ABC-001', 'ABC-002']);
+    await expect(readPostDetail(run, { url: 'none' })).rejects.toThrow('글을 찾지 못했습니다');
+
+    const page = await readActorPage(run, [['新人', 2, 0], ['復帰', 1, 0], ['現役', 1, 0]], { limit: 2 });
+    expect(page.actors.map(actor => actor.ja)).toEqual(['新人', '復帰']);
+    expect(page.next).toBe(2);
+    await run([["INSERT INTO 팔로우 VALUES ('배우', '復帰', '')"]]);
+    expect((await readActorPage(run, [['新人', 2, 0], ['復帰', 1, 0]], { sort: 'followed' })).actors.map(actor => [actor.ja, actor.followed])).toEqual([['復帰', true]]);
+
+    const profile = await readActor(run, { ja: '新人' });
+    expect(profile.actor.ja).toBe('新人');
+    expect(profile.posts.map(post => post.url)).toEqual(['p2', 'p1']);
+    await expect(readActor(run, { ja: '없음' })).rejects.toThrow('배우를 찾지 못했습니다');
 });

@@ -13,7 +13,7 @@ import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema } from './feed-schema.js';
 import { nameCandidates } from './stage-names.js';
-import { readConflicts, readFeed, readFeedPage, readTrending, SNS_POSTS } from './feed-view.js';
+import { readActor, readActorPage, readConflicts, readFeed, readFeedPage, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
 import { createRawStore } from './feed-raw.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
 import { parseEenukiList, parseEenukiPost } from './eenuki.js';
@@ -772,6 +772,20 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         if (!hot || hot.until <= Date.now() || hot.limit !== limit) hot = { limit, until: Date.now() + 600000, value: await readTrending(await ready(), { limit }) };
         return hot.value;
     }
+    const search = async ({ q }) => readSearch(await ready(), { q });
+    const postDetail = async ({ url }) => readPostDetail(await ready(), { url });
+    const actor = async ({ ja }) => readActor(await ready(), { ja });
+    // 배우 목록은 언급 수를 표 전체에서 세야 해서 10분 동안 같은 순서를 쓴다(팔로우 표시는 매번 새로).
+    let ranking = null;
+    async function actorList({ before, limit, sort }) {
+        const run = await ready();
+        if (!ranking || ranking.until <= Date.now()) {
+            const [rows] = (await run([[`SELECT COALESCE(NULLIF(m.main, ''), v.값), SUM(v."전체 글 수"), SUM(v."최근 30일 글 수") FROM 언급_순위 v
+                LEFT JOIN 배우정보 m ON m.ja = v.값 WHERE v.종류 = '배우' GROUP BY 1 ORDER BY 3 DESC, 2 DESC`]])).map(values);
+            ranking = { counts: rows, until: Date.now() + 600000 };
+        }
+        return readActorPage(run, ranking.counts, { before, limit, sort });
+    }
     // 수집 관리: 수집할 목록 주소, 같은 사람 확인, 값 차이, 배우·품번이 하나도 안 나온 글(최근 100개)
     async function admin() {
         const run = await ready();
@@ -1014,7 +1028,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         return kinds.size;
     }
 
-    return { show, posts, trending, admin, savePost, follow, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
+    return { show, posts, trending, admin, savePost, follow, search, postDetail, actor, actorList, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
 }
 
 // 목록에서 본 글의 확인 횟수를 하나 올린다(게시글_확인).

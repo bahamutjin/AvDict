@@ -238,16 +238,102 @@ export async function readTrending(run, { limit = 20 } = {}) {
     const [top] = (await run([[`SELECT 종류, 값 FROM 언급_순위 WHERE "최근 30일 글 수" > 0
         ORDER BY "최근 30일 글 수" DESC, "전체 글 수" DESC LIMIT ?`, [limit * 2]]])).map(values);
     const want = new Set(top.map(([kind, value]) => `${kind}\n${value}`));
-    // 그 배우·작품이 나온 최근 글(하나씩)로 범위를 잡아 같은 가공을 쓴다(한 번에 보냄).
-    const found = top.length ? (await run(top.map(([kind, value]) => [`SELECT g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지", g.만료일
+    const { actors, works } = await entitiesOf(run, top);
+    const pick = (list, kind, key) => list.filter(item => want.has(`${kind}\n${item[key]}`)).slice(0, limit);
+    return { actors: pick(actors, '배우', 'ja'), works: pick(works, '품번', 'code') };
+}
+
+const POST_COLUMNS = `g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지", g.만료일`;
+
+// 배우·품번 목록([[종류, 값]])의 자료: 각자의 최근 글 하나로 범위를 잡아 readFeed와 같은 가공을 쓴다(한 번에 보냄).
+async function entitiesOf(run, list) {
+    const found = list.length ? (await run(list.map(([kind, value]) => [`SELECT ${POST_COLUMNS}
         FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소" LEFT JOIN 사이트 s ON s.도메인 = g.도메인
         WHERE t.종류 = ? AND t.값 = ? AND g.상태 = '읽음' ORDER BY g."글 날짜" DESC LIMIT 1`, [kind, value]]))).map(values) : [];
     const rows = [];
     for (const [row] of found) if (row && !rows.some(other => other[0] === row[0])) rows.push(row);
-    if (!rows.length) return { actors: [], works: [] };
-    const feed = await readFeed(run, { posts: rows });
-    const pick = (list, kind, key) => list.filter(item => want.has(`${kind}\n${item[key]}`)).slice(0, limit);
-    return { actors: pick(feed.actors, '배우', 'ja'), works: pick(feed.works, '품번', 'code') };
+    if (!rows.length) return { posts: [], actors: [], works: [] };
+    return readFeed(run, { posts: rows });
+}
+
+// 검색: 배우(한국어·일본어·예전 이름), 품번·작품 제목, 글 제목. 각각 limit개.
+export async function readSearch(run, { q = '', limit = 20 } = {}) {
+    const text = String(q).trim();
+    if (!text) return { actors: [], works: [], posts: [] };
+    const like = `%${text.replace(/[%_\\]/g, ch => `\\${ch}`)}%`;
+    const [actorRows, workRows, postRows] = (await run([
+        [`SELECT DISTINCT COALESCE(NULLIF(main, ''), ja) FROM 배우정보 WHERE ja LIKE ? ESCAPE '\\' OR ko LIKE ? ESCAPE '\\'
+            UNION SELECT 대표 FROM 배우_활동명 WHERE 이름 LIKE ? ESCAPE '\\' OR 한국어명 LIKE ? ESCAPE '\\' LIMIT ?`, [like, like, like, like, limit]],
+        [`SELECT 품번 FROM 작품정보 WHERE 품번 LIKE ? ESCAPE '\\' OR "한국어 제목" LIKE ? ESCAPE '\\' OR "일본어 제목" LIKE ? ESCAPE '\\' LIMIT ?`, [like, like, like, limit]],
+        [`SELECT ${POST_COLUMNS} FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인
+            WHERE g.상태 = '읽음' AND g.제목 LIKE ? ESCAPE '\\' ORDER BY g."글 날짜" DESC LIMIT ?`, [like, limit]],
+    ])).map(values);
+    const wantActors = new Set(actorRows.map(([ja]) => ja));
+    const wantWorks = new Set(workRows.map(([code]) => code));
+    const entities = await entitiesOf(run, [...[...wantActors].map(ja => ['배우', ja]), ...[...wantWorks].map(code => ['품번', code])]);
+    const feed = postRows.length ? await readFeed(run, { posts: postRows }) : { posts: [] };
+    return {
+        actors: entities.actors.filter(actor => wantActors.has(actor.ja)),
+        works: entities.works.filter(work => wantWorks.has(work.code)),
+        posts: feed.posts,
+    };
+}
+
+// 글 상세: 그 글과 같은 품번을 다룬 다른 글(최근 10개)
+export async function readPostDetail(run, { url }) {
+    const [[row], related] = (await run([
+        [`SELECT ${POST_COLUMNS} FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인 WHERE g.주소 = ?`, [url]],
+        [`SELECT DISTINCT ${POST_COLUMNS} FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소" LEFT JOIN 사이트 s ON s.도메인 = g.도메인
+            WHERE t.종류 = '품번' AND t.값 IN (SELECT 값 FROM 게시글_태그 WHERE "게시글 주소" = ? AND 종류 = '품번')
+                AND g.주소 <> ? AND g.상태 = '읽음' ORDER BY g."글 날짜" DESC LIMIT 10`, [url, url]],
+    ])).map(values).map((rows, i) => (i === 0 ? [rows[0]] : rows));
+    if (!row) throw new Error('글을 찾지 못했습니다.');
+    const feed = await readFeed(run, { posts: [row, ...related] });
+    const [post, ...others] = feed.posts;
+    const [saved] = (await run([['SELECT 1 FROM 저장한_글 WHERE 주소 = ?', [url]]])).map(values);
+    post.saved = saved.length > 0;
+    return {
+        post, related: others,
+        actors: feed.actors.filter(actor => post.actors.includes(actor.ja)),
+        works: feed.works.filter(work => post.codes.includes(work.code)),
+    };
+}
+
+// 배우 목록 한 쪽: counts는 [[ja, 전체 글 수, 최근 30일 글 수]](최근 순). before는 지난 쪽의 next(몇 번째부터).
+export async function readActorPage(run, counts, { before = 0, limit = 40, sort = 'recent' } = {}) {
+    const [followed] = (await run([["SELECT 값 FROM 팔로우 WHERE 종류 = '배우'"]])).map(values);
+    const follows = new Set(followed.flat());
+    const list = sort === 'followed' ? counts.filter(([ja]) => follows.has(ja)) : counts;
+    const start = Number(before) || 0;
+    const page = list.slice(start, start + Math.min(Number(limit) || 40, 80));
+    const { actors } = await entitiesOf(run, page.map(([ja]) => ['배우', ja]));
+    const order = new Map(page.map(([ja], i) => [ja, i]));
+    const shown = actors.filter(actor => order.has(actor.ja)).sort((a, b) => order.get(a.ja) - order.get(b.ja));
+    for (const actor of shown) actor.followed = follows.has(actor.ja);
+    return { actors: shown, next: start + page.length < list.length ? start + page.length : null };
+}
+
+// 배우 프로필: 배우 자료, 출연작(작품_배우), 그 배우가 나온 최근 글 20개
+export async function readActor(run, { ja }) {
+    const posts = await readFeedPage(run, { limit: 20, filter: { actor: ja } });
+    let actor = posts.actors.find(item => item.ja === ja);
+    if (!actor) actor = (await entitiesOf(run, [['배우', ja]])).actors.find(item => item.ja === ja);
+    if (!actor) throw new Error('배우를 찾지 못했습니다.');
+    const names = JSON.stringify([ja, ...actor.names.map(name => name.ja)]);
+    const [titles, covers, ltx, followed] = (await run([
+        [`SELECT w.품번, w."한국어 제목", w."일본어 제목", w.발매일 FROM 작품_배우 c JOIN 작품정보 w ON w.품번 = c.품번
+            WHERE c.ja IN (SELECT value FROM json_each(?)) ORDER BY w.발매일 DESC LIMIT 60`, [names]],
+        [`SELECT i.품번, i.경로 FROM 작품_이미지 i WHERE i.종류 = '표지' AND i.품번 IN (SELECT c.품번 FROM 작품_배우 c WHERE c.ja IN (SELECT value FROM json_each(?)))`, [names]],
+        [`SELECT 품번 FROM 품번_속성 WHERE 속성 = 'LTX' AND 품번 IN (SELECT c.품번 FROM 작품_배우 c WHERE c.ja IN (SELECT value FROM json_each(?)))`, [names]],
+        ["SELECT 1 FROM 팔로우 WHERE 종류 = '배우' AND 값 = ?", [ja]],
+    ])).map(values);
+    const cover = new Map(covers.map(([code, path]) => [code, path]));
+    const marked = new Set(ltx.flat());
+    actor.followed = followed.length > 0;
+    return {
+        actor, posts: posts.posts, next: posts.next,
+        works: titles.map(([code, ko, jaTitle, date]) => ({ code, ko, ja: jaTitle, date, cover: cover.get(code) || '', ltx: marked.has(code) })),
+    };
 }
 
 export async function readConflicts(run) {
