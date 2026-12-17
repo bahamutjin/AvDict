@@ -48,7 +48,7 @@
 
 ## 4. 단계와 맡기기
 
-에이전트 규칙은 `~/.claude/MULTI_AGENT.md`. 화면 파일이 겹치므로 1단계를 먼저 끝내고 2·3단계를 함께 돌린다. DB 연결(`web/feed.js`, `web/feed-schema.js`, `web/server.js`)은 PM이 한다.
+에이전트 규칙은 `~/.claude/MULTI_AGENT.md`. 화면 파일이 겹치므로 1단계를 먼저 끝내고 2·3단계를 함께 돌린다. DB 연결(`web/feed.js`, `web/feed-schema.js`, `web/server.js`)은 나누지 않고 한 에이전트에 맡긴다.
 
 | 단계 | 내용 | 맡는 쪽 | 고치는 파일 |
 |---|---|---|---|

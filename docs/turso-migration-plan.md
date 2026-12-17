@@ -113,12 +113,5 @@ Turso HTTP API(`POST <주소>/v2/pipeline`, `Authorization: Bearer <토큰>`)로
 
 순서: A·B·C·D를 동시에 → E → F → G(커밋·푸시) → H.
 
-나누는 규칙(전역 `~/.claude/MULTI_AGENT.md`를 따름):
-
-- 2026-12-17 사용량: Claude 5시간 15%·주간 78%(12-20 09:00 초기화), Codex 5시간·주간 1%, Gemini 5시간 4%·주간 10%. Claude가 가장 적게 남아 검토·수정·문서는 Codex, 웹 확인은 Gemini에 주고, Claude는 D·F와 테스트 실행·커밋만 함.
-- 단계를 시작할 때마다 사용량을 다시 봄(`claude -p "/usage"`, `clanker-usage codex`, `agy usage`). 12-20 Claude 주간 초기화 뒤에는 비율을 다시 정함.
-- Turso 토큰과 `.env` 내용은 Codex, Grok, 하위 에이전트 어디에도 넘기지 않음. D와 F는 Claude만 함.
-- 한 파일을 동시에 두 AI에 맡기지 않음. 커밋은 Claude만 함.
-
 - 맥은 2026-12-17부터 Turso로 동기화합니다. 윈도우는 `.env`를 바꾸기 전까지 구글 시트로 동기화하므로, 그 사이 윈도우에서 바뀐 자료는 Turso에 들어가지 않습니다. 윈도우를 빨리 바꿉니다.
 - 윈도우 PC는 `git pull`만 하면 코드를 받습니다. `.env`를 바꾸기 전까지 동작은 같습니다.

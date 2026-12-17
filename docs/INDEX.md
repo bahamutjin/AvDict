@@ -26,7 +26,7 @@
 | `mac-chrome-test.md` | 맥에서 Chrome 확장 프로그램을 시험한 결과 |
 | `sheets-two-way-mac.md` | 맥 folder-renamer를 배우 CSV 규칙에 맞춘 일 |
 | `sheets-redeploy.md` | Apps Script 재배포 순서(구글 시트로 되돌릴 때 참고) |
-| `agents/` | 끝난 작업의 에이전트 정의 5개. 다시 쓰려면 `.claude/agents/`로 옮깁니다 |
+| `agents/` | 끝난 작업의 에이전트 정의 5개. 다시 쓰려면 `.claude/agents/`로 옮기고, "둘이 다르면 이 정의를 따른다"와 Codex 부분을 `~/.claude/MULTI_AGENT.md`에 맞게 고칩니다(Codex는 PM이 부름) |
 
 보관 문서에 남은 일(급하지 않음):
 
