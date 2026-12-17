@@ -126,6 +126,17 @@ export function readChoice(storage, key, choices) {
     return choices.some(([value]) => value === saved) ? saved : choices[0][0];
 }
 
+// 보기 전용 PC(.env AVDICT_ROLE=viewer)와 수집용 PC의 표시 문구. 보기 전용에는 수집 관리 안내를 넣지 않는다.
+export function roleTexts(viewer) {
+    return {
+        role: viewer ? 'viewer' : 'collector',
+        label: viewer ? '보기 전용' : '수집용',
+        title: `AvDict 폴더 조회 · ${viewer ? '보기 전용' : '수집용'}`,
+        hint: `모은 글을 최근 순으로 보여 줍니다. #배우명이나 #품번을 누르면 그 글만 봅니다.${viewer ? '' : ' 새 글 가져오기는 수집 관리에 있습니다.'}`,
+        empty: `보여 줄 글이 없습니다.${viewer ? '' : ' 수집 관리에서 새 글을 가져오세요.'}`,
+    };
+}
+
 // 홈 피드 묶음을 차례로 읽는다(/api/feed-posts). 거르기를 바꾸면 처음부터 다시 읽고, 늦게 온 옛 응답은 버린다.
 export function createPager(api, limit = 20) {
     let round = 0;
@@ -173,7 +184,8 @@ const count = (number) => number.toLocaleString('ko');
 const stats = ({ views, likes, comments = null }) => [[views, '조회'], [likes, '추천'], [comments, '댓글']].filter(([value]) => value !== null).map(([value, label]) => `${label} ${count(value)}`).join(' · ');
 const photo = (path, alt, onerror) => make('img', { loading: 'lazy', alt, onerror, src: imageUrl(path) });
 
-export function createFeedTab({ api, say, job }) {
+// viewer: 보기 전용 PC인지(Promise<boolean>). index.html이 페이지를 열 때 한 번 받아 넘긴다.
+export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }) {
     const pager = createPager(api);
     let admin = null;   // /api/feed-admin 응답
     let started = false;
@@ -241,7 +253,8 @@ export function createFeedTab({ api, say, job }) {
         }
         if (!posts) return;
         $('feedCards').append(...posts.map(postCard));
-        $('feedCount').textContent = !pager.posts.length ? '보여 줄 글이 없습니다. 수집 관리에서 새 글을 가져오세요.'
+        const { empty } = roleTexts(await viewer);
+        $('feedCount').textContent = !pager.posts.length ? empty
             : `글 ${count(pager.posts.length)}개${pager.done() ? ' · 끝까지 봤습니다' : ''}`;
         ending.unobserve($('feedEnd'));
         if (!pager.done()) ending.observe($('feedEnd'));
@@ -543,11 +556,11 @@ export function createFeedTab({ api, say, job }) {
             if (started) return;
             started = true;
             // 보기 전용 PC: 수집 관리 메뉴와 저장·팔로우 버튼을 숨긴다(서버도 막음).
-            api('role', {}).then(({ viewer }) => {
-                if (!viewer) return;
+            viewer.then((on) => {
+                if (!on) return;
                 $('feed').classList.add('viewer');
                 $('feedMenu').querySelector('[data-pane=feedAdmin]')?.remove();
-            }).catch(() => {});
+            });
             home();
             loadTrending().catch(err => say(err.message, true));
         },

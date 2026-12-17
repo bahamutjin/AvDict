@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, fillsFrame, samePosts, bodyTags } from '../web/feed-tab.js';
+import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, fillsFrame, samePosts, bodyTags, roleTexts } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
 const index = indexFeed({
@@ -177,4 +177,14 @@ it('쓰리사이즈로 몸매 태그: 컵이 있으면 컵, 없으면 B로 가�
     expect(bodyTags('B110-W72-H90')).toEqual(['폭유']);   // 허리 70 초과   // 평균에 가까우면 붙이지 않는다
     expect(bodyTags('')).toEqual([]);
     expect(bodyTags('모름')).toEqual([]);
+});
+
+it('보기 전용 PC는 제목·표시가 다르고 수집 관리 안내를 넣지 않는다', () => {
+    const viewer = roleTexts(true);
+    expect(viewer).toMatchObject({ role: 'viewer', label: '보기 전용', title: 'AvDict 폴더 조회 · 보기 전용' });
+    expect(viewer.hint + viewer.empty).not.toContain('수집 관리');
+    const collector = roleTexts(false);
+    expect(collector).toMatchObject({ role: 'collector', label: '수집용', title: 'AvDict 폴더 조회 · 수집용' });
+    expect(collector.hint).toContain('새 글 가져오기는 수집 관리에 있습니다.');
+    expect(collector.empty).toBe('보여 줄 글이 없습니다. 수집 관리에서 새 글을 가져오세요.');
 });

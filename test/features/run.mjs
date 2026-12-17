@@ -127,7 +127,8 @@ try {
     await test('1.1', '실행하면 서버와 화면이 열린다', async () => {
         await up();
         await c.go(PAGE);
-        same(await c.js('document.title'), 'AvDict 폴더 조회');
+        await c.until(`document.title.includes('·')`).catch(() => {});   // 제목은 /api/role 응답 뒤에 역할이 붙는다
+        same(await c.js('document.title'), 'AvDict 폴더 조회 · 수집용');
     });
     await test('1.2', '이미 켜져 있으면 그 서버를 끄고 새로 켠다', async () => {
         const old = server;
@@ -136,7 +137,8 @@ try {
         check(log.includes('끄고 새로 켭니다'), log);
         old.kill();   // 서버가 꺼진 뒤 키 입력을 기다리는 이전 시작 스크립트
         await c.go(PAGE);
-        same(await c.js('document.title'), 'AvDict 폴더 조회', `새 서버 응답 없음(이전: ${before.slice(0, 80)})`);
+        await c.until(`document.title.includes('·')`).catch(() => {});   // 제목은 /api/role 응답 뒤에 역할이 붙는다
+        same(await c.js('document.title'), 'AvDict 폴더 조회 · 수집용', `새 서버 응답 없음(이전: ${before.slice(0, 80)})`);
     });
     await test('1.3', '꺼지면 한국어로 알리고, 다시 켜면 이어서 쓴다', async () => {
         down();
