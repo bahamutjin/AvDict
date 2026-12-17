@@ -7,7 +7,7 @@ const HOT = 2;   // 최근 30일에 이만큼 언급되면 🔥
 // 배우는 일본어 대표 이름(ja), 작품은 품번(code)으로 서로를 가리킨다.
 export async function readFeed(run) {
     const results = await run([
-        [`SELECT g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지"
+        [`SELECT g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지", g.만료일
             FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인 WHERE g.상태 = '읽음' ORDER BY g."글 날짜" DESC, g."찾은 날" DESC`],
         ['SELECT "게시글 주소", 종류, 값, 내용 FROM 게시글_태그'],
         ['SELECT 종류, 값, 출처, 기간, 순위, 코멘트, "출처 주소" FROM 순위_기록 ORDER BY 기간 DESC, 순위'],
@@ -46,9 +46,21 @@ export async function readFeed(run) {
         return map.get(value);
     };
 
-    const feed = new Map(posts.map(([url, site, category, title, author, date, views, likes, comments, isLtx, summary, image]) => [url, {
-        url, site, category, title, author, date, views: number(views), likes: number(likes), comments: number(comments), ltx: Boolean(isLtx), summary: summary.replaceAll('**', ''), image, codes: [], actors: [],
+    const feed = new Map(posts.map(([url, site, category, title, author, date, views, likes, comments, isLtx, summary, image, expires]) => [url, {
+        url, site, category, title, author, date, views: number(views), likes: number(likes), comments: number(comments), ltx: Boolean(isLtx), summary: summary.replaceAll('**', ''), image,
+        expires, seen: null, digests: [], codes: [], actors: [],
     }]));
+    // 글 × 배우·품번 정리와 확인 횟수. 읽은 행이 늘지 않게 보여 줄 글의 주소로만 찾는다(키 검색).
+    const urls = JSON.stringify([...feed.keys()]);
+    const [digests, seen] = feed.size ? (await run([
+        [`SELECT "게시글 주소", 종류, 값, 메모, 요약, "평가 태그" FROM 게시글_정리
+            WHERE "게시글 주소" IN (SELECT value FROM json_each(?)) AND (메모 <> '' OR 요약 <> '' OR "평가 태그" <> '')`, [urls]],
+        ['SELECT 주소, "확인 횟수", "최종 확인" FROM 게시글_확인 WHERE 주소 IN (SELECT value FROM json_each(?))', [urls]],
+    ])).map(values) : [[], []];
+    for (const [url, kind, value, memo, summary, marks] of digests) feed.get(url).digests.push({
+        kind, value: kind === '배우' ? mainOf(value) : value, memo, summary, marks: marks.split(',').map(mark => mark.trim()).filter(Boolean),
+    });
+    for (const [url, times, last] of seen) feed.get(url).seen = { count: Number(times), last };
     for (const [url, kind, value, text] of tags) {
         const post = feed.get(url);
         if (!post) continue;

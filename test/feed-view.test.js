@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import { feedSchema } from '../web/feed-schema.js';
 import { readConflicts, readFeed } from '../web/feed-view.js';
+import { expiryOf, seenLabel } from '../web/feed-tab.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
@@ -11,8 +12,8 @@ function memory() {
     db.exec(`CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '');
         CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '', 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');`);
     for (const [sql] of feedSchema) db.exec(sql);
-    const run = async (statements) => statements.map(([sql]) => ({
-        rows: db.prepare(sql).all().map(row => Object.values(row).map(value => (value === null ? {} : { value: String(value) }))),
+    const run = async (statements) => statements.map(([sql, args = []]) => ({
+        rows: db.prepare(sql).all(...args).map(row => Object.values(row).map(value => (value === null ? {} : { value: String(value) }))),
     }));
     return { db, run };
 }
@@ -55,4 +56,48 @@ it('마스터와 글의 생년월일·발매일이 다르면 보여 준다', asy
         births: [{ ja: '新人', ko: '신인', master: '1998-02-17', post: '1998-02-18', url: 'u-birth' }],
         dates: [{ code: 'ABC-001', saved: '2026-01-01', post: '2026-01-02', url: 'w1' }],
     });
+});
+
+it('보여 주는 글에만 정리·확인 횟수·만료일을 붙이고, 배우 정리는 대표 이름으로', async () => {
+    const run = sample();
+    await run([[`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, 만료일) VALUES ('p2', 'kone.gg', '숨긴 글', '숨긴 글', '숨김', '2026-12-20')`],
+        [`UPDATE 게시글 SET 만료일 = '2026-12-19' WHERE 주소 = 'p1'`],
+        [`INSERT INTO 게시글_정리 ("게시글 주소", 종류, 값, 메모, 요약, "평가 태그") VALUES
+            ('p1', '배우', '旧名', '한 줄 메모', '긴 요약', '청순, 슬렌더 ,,몸매'), ('p1', '품번', 'ABC-001', '', '', '명작'),
+            ('p2', '배우', '新人', '숨긴 글 메모', '', '')`],
+        [`INSERT INTO 게시글_정리 ("게시글 주소", 종류, 값, 쓰리사이즈) VALUES ('p1', '배우', '復帰', 'B80')`],
+        [`INSERT INTO 게시글_확인 VALUES ('p1', '2026-12-01 10:00', '2026-12-17 09:30', 3), ('p2', '2026-12-01 10:00', '2026-12-02 10:00', 5)`]]);
+    const { posts } = await readFeed(run);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({
+        expires: '2026-12-19',
+        seen: { count: 3, last: '2026-12-17 09:30' },
+        digests: [
+            { kind: '배우', value: '新人', memo: '한 줄 메모', summary: '긴 요약', marks: ['청순', '슬렌더', '몸매'] },
+            { kind: '품번', value: 'ABC-001', memo: '', summary: '', marks: ['명작'] },
+        ],
+    });
+});
+
+it('정리·확인 기록이 없는 글은 빈 값', async () => {
+    const { posts } = await readFeed(sample());
+    expect(posts[0]).toMatchObject({ expires: '', seen: null, digests: [] });
+});
+
+it('정리와 확인 횟수는 표 전체가 아니라 주소 키로 찾는다', () => {
+    const { db } = memory();
+    const plan = (sql) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('[]').map(row => row.detail).join(' / ');
+    expect(plan(`SELECT 메모 FROM 게시글_정리 WHERE "게시글 주소" IN (SELECT value FROM json_each(?))`)).toMatch(/게시글_정리 USING (COVERING )?INDEX/);
+    expect(plan(`SELECT "확인 횟수" FROM 게시글_확인 WHERE 주소 IN (SELECT value FROM json_each(?))`)).toMatch(/게시글_확인 USING (COVERING )?INDEX/);
+});
+
+it('확인 횟수는 2회부터, 만료일은 지남·3일 안을 구분한다', () => {
+    expect(seenLabel(null)).toBe('');
+    expect(seenLabel({ count: 1, last: '2026-12-17 09:30' })).toBe('');
+    expect(seenLabel({ count: 3, last: '2026-12-17 09:30' })).toBe('확인 3회 · 최근 12-17 09:30');
+    expect(expiryOf('', '2026-12-17')).toBeNull();
+    expect(expiryOf('2026-12-16', '2026-12-17')).toEqual({ label: '만료됨', state: 'past' });
+    expect(expiryOf('2026-12-17', '2026-12-17')).toEqual({ label: '12-17 만료', state: 'soon' });
+    expect(expiryOf('2026-12-20', '2026-12-17')).toEqual({ label: '12-20 만료', state: 'soon' });
+    expect(expiryOf('2026-12-21', '2026-12-17')).toEqual({ label: '12-21 만료', state: '' });
 });

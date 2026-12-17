@@ -29,6 +29,18 @@ export function activeLabel({ from, to, back, text, retired }) {
     return [range && `활동 ${range}`, retired && '은퇴', back && `복귀 ${back}`].filter(Boolean).join(' · ');
 }
 
+// 목록에서 두 번 이상 본 글만. 예: 확인 3회 · 최근 12-17 09:30
+export const seenLabel = (seen) => (seen?.count >= 2 ? `확인 ${seen.count}회 · 최근 ${seen.last.slice(5, 16)}` : '');
+
+// 첨부 만료일. today는 'YYYY-MM-DD'. 지났으면 past, 오늘부터 3일 안이면 soon
+export function expiryOf(expires, today) {
+    if (!expires) return null;
+    if (expires < today) return { label: '만료됨', state: 'past' };
+    const days = (Date.parse(expires) - Date.parse(today)) / 86400000;
+    return { label: `${expires.slice(5, 10)} 만료`, state: days <= 3 ? 'soon' : '' };
+}
+const localDay = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
 // 카드가 서로를 찾는 표와 검색할 글자를 미리 만든다.
 export function indexFeed({ posts, actors, works, sources = [], pending = [], conflicts = { births: [], dates: [] } }) {
     const index = {
@@ -67,7 +79,8 @@ export function filterFeed(index, view, { query = '', site = '', ltx = false, ho
 export const mainPhoto = (images) => ['프로필', '갤러리', '순위'].map(kind => images.find(image => image.kind === kind)).find(Boolean)?.path ?? '';
 
 const PAGE = 24;
-const TAGS = 12;   // 글 하나에 배우가 수십 명인 순위 글이 있어 처음에는 이만큼만 보인다.
+const TAGS = 12;
+const MARKS = 5;   // 정리 한 줄에 보이는 평가 태그 수   // 글 하나에 배우가 수십 명인 순위 글이 있어 처음에는 이만큼만 보인다.
 const $ = (id) => document.getElementById(id);
 const make = (tag, props, ...children) => {
     const node = Object.assign(document.createElement(tag), props);
@@ -275,6 +288,10 @@ export function createFeedTab({ api, say, job }) {
             make('h2', {}, link(post.title || post.url, post.url), post.ltx && ltxBadge()),
             make('small', { textContent: [post.site, post.category, post.date].filter(Boolean).join(' · ') }),
             make('small', { textContent: stats(post) }));
+        const expiry = expiryOf(post.expires, localDay());
+        const seen = seenLabel(post.seen);
+        if (expiry || seen) card.append(make('small', {},
+            expiry && make('span', { className: `badge expiry ${expiry.state}`, textContent: expiry.label, title: `첨부 만료일 ${post.expires}` }), expiry && seen && ' ', seen));
         if (post.summary) {
             const text = make('p', { className: 'summary clamp', textContent: post.summary });
             const toggle = button('펼치기', () => {
@@ -285,8 +302,22 @@ export function createFeedTab({ api, say, job }) {
             card.append(text, toggle);
             summaries.observe(text);
         }
-        card.append(...[tags(post.actors, actorTag, '배우'), tags(post.codes, codeTag, '품번')].filter(Boolean));
+        // 정리가 있는 배우·품번은 메모·평가 태그·요약과 함께 따로 보이고, 나머지는 지금처럼 태그로 보인다.
+        const digestOf = (kind, value) => post.digests?.find(item => item.kind === kind && item.value === value);
+        const digested = [...post.actors.map(ja => ['배우', ja]), ...post.codes.map(code => ['품번', code])].map(([kind, value]) => digestOf(kind, value)).filter(Boolean);
+        card.append(...[
+            digested.length > 0 && make('ul', { className: 'digests', ariaLabel: '배우·품번 정리' }, ...digested.slice(0, TAGS).map(digestItem)),
+            fold(`정리 ${digested.length - TAGS}건 더 보기`, digested.slice(TAGS), digestItem),
+            tags(post.actors.filter(ja => !digestOf('배우', ja)), actorTag, '배우'),
+            tags(post.codes.filter(code => !digestOf('품번', code)), codeTag, '품번'),
+        ].filter(Boolean));
         return card;
+    }
+    function digestItem({ kind, value, memo, summary, marks }) {
+        return make('li', {},
+            make('div', { className: 'tags' }, kind === '배우' ? actorTag(value) : codeTag(value), memo && make('span', { className: 'memo', textContent: memo, title: memo })),
+            marks.length > 0 && make('div', { className: 'tags' }, ...marks.slice(0, MARKS).map(mark => make('span', { className: 'badge mark', textContent: mark }))),
+            summary && make('details', {}, make('summary', { textContent: '요약' }), make('p', { textContent: summary })));
     }
 
     // 같은 배우인지 확실하지 않은 이름을 사용자가 정한다.
