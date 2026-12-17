@@ -62,11 +62,13 @@ async function main() {
         if (data.error) throw new Error(data.error);
         return data;
     };
-    let state;
-    if (existsSync(file)) state = JSON.parse(readFileSync(file, 'utf-8'));
-    else {
-        const todo = await post('feed-work-todo', { limit: Number(process.argv[2]) || LIMIT });
-        state = newState(todo.codes.map(item => item.code));
+    let state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf-8')) : null;
+    // 지난번 묶음을 다 했으면 새로 받는다. 못 찾았거나 실패한 품번은 다시 넣지 않는다.
+    if (!state || (!state.queue.length && !state.now)) {
+        const tried = new Set([...(state?.notFound ?? []), ...(state?.failed ?? []).map(item => item.code)]);
+        const todo = await post('feed-work-todo', { limit: (Number(process.argv[2]) || LIMIT) + tried.size });
+        const codes = todo.codes.map(item => item.code).filter(code => !tried.has(code)).slice(0, Number(process.argv[2]) || LIMIT);
+        state = { ...newState(codes), done: state?.done ?? [], notFound: state?.notFound ?? [], failed: state?.failed ?? [] };
         log(`조회할 품번 ${state.queue.length}개`);
     }
     const save = () => { writeFileSync(`${file}.tmp`, JSON.stringify(state)); renameSync(`${file}.tmp`, file); };

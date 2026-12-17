@@ -417,6 +417,8 @@ it('글에 나온 품번 중 일본어 제목이 없는 것을 언급 순으로 
     expect(await fillWork({ code: 'AAA-001' })).toEqual({ code: 'AAA-001', found: true, title: '제목' });
     expect(await fillWork({ code: 'BBB-002' })).toEqual({ code: 'BBB-002', found: false, title: '' });
     await expect(fillWork({ code: 'x' })).rejects.toThrow('품번');
+    describeWork.mockRejectedValueOnce(new Error('사람 확인이 필요합니다.'));
+    await expect(fillWork({ code: 'DDD-004' })).rejects.toThrow('사람 확인');
     expect(db.prepare('SELECT 품번, "일본어 제목" AS t, 배우 FROM 작품정보 ORDER BY 품번').all()).toEqual([
         { 품번: 'AAA-001', t: '題', 배우: '가나(仮名)' }, { 품번: 'CCC-003', t: '있음', 배우: '' }]);
     expect(db.prepare('SELECT COUNT(*) AS n FROM 게시글_태그 WHERE 종류 = ? AND 값 = ?').get('배우', '仮名').n).toBe(0);

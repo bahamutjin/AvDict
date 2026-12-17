@@ -152,6 +152,13 @@ describe('parseMemoryLanePost', () => {
         expect(releases).toEqual([{ code: 'MNGS-038', date: '2026-02-03', maker: 'MOODYZ' }]);
     });
 
+    it('같은 품번이 앞에서 이름만 나오면 뒤의 출시일·제작사로 채운다', () => {
+        const { releases } = parseMemoryLanePost(page('품번추천', '추천', `
+            <h2>추천</h2><ul><li>추천 품번 : MIDA-844</li></ul>
+            <h2>MIDA-844 | 제목</h2><table><tbody><tr><td>품번</td><td>MIDA-844</td></tr><tr><td>출시일</td><td>2026.11.03</td></tr><tr><td>제작</td><td>무디즈</td></tr></tbody></table>`));
+        expect(releases).toEqual([{ code: 'MIDA-844', date: '2026-11-03', maker: '무디즈' }]);
+    });
+
     it('빈 글이면 빈 값을 돌려준다', () => {
         expect(parseMemoryLanePost('')).toEqual({ title: '', date: '', image: '', category: '', codes: [], actors: [], works: [], releases: [], text: '' });
     });

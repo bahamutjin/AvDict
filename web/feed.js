@@ -372,9 +372,11 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         // 한국어 글이라 요약하지 않고 머리말을 쓴다. 배우·품번마다의 소개는 태그의 내용에 있다.
         const summary = post.text.split('\n')[0];
         const image = await coverImage(run, thumbnail, MEMORY_LANE_DOMAIN, url);
-        const statements = articleRows({
-            url, domain: MEMORY_LANE_DOMAIN, source, category, title: post.title || title, author: '메모리레인', date: post.date, summary, image, ltx,
-        });
+        const statements = [
+            ...articleRows({ url, domain: MEMORY_LANE_DOMAIN, source, category, title: post.title || title, author: '메모리레인', date: post.date, summary, image, ltx }),
+            // 다시 읽을 때 예전 파서가 잘못 뽑은 값이 남지 않게 이 글의 값을 지우고 새로 넣는다.
+            ...['작품_글정보', '배우_글정보', '배우_예명후보'].map(table => [`DELETE FROM ${table} WHERE "출처 주소" = ?`, [url]]),
+        ];
         const about = new Map(post.works.map(work => [work.code, [work.title, work.comment].filter(Boolean).join('\n')]));
         for (const code of post.codes) statements.push(tagRow(url, '품번', code, about.get(code)));
         if (ltx) for (const code of codes) statements.push(['INSERT OR IGNORE INTO 품번_속성 VALUES (?, \'LTX\', ?, ?)', [code, url, koreaToday()]]);
@@ -681,7 +683,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
     async function fillWork({ code }) {
         if (!/^[A-Z0-9]+-\d+$/.test(code ?? '')) throw new Error('품번을 확인하세요.');
         if (!describeWork) throw new Error('품번 조회를 쓸 수 없습니다.');
-        const [work] = await saveWorks(database(), '', [code], describeWork);
+        // 사람 확인·로그인 오류는 그대로 넘겨 스크립트가 멈추게 한다(saveWorks는 오류를 '없음'으로 바꿈).
+        const found = await describeWork(code);
+        const [work] = found ? await saveWorks(database(), '', [code], async () => found) : [];
         if (work?.cast.some(actor => actor.ja)) cache = null;
         return { code, found: Boolean(work), title: work ? work.titleKo || work.titleJa || '' : '' };
     }

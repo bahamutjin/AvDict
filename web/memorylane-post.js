@@ -43,7 +43,14 @@ function releasesOf(records) {
                     return /^\s*\d|\d{4}/.test(paren) ? { code: m[0], date: dayOf(paren), maker: '' } : { code: m[0], date: '', maker: clean(paren) };
                 });
                 if (first && last.length === 1) Object.assign(last[0], { date: last[0].date || before.date, maker: last[0].maker || before.maker });
-                for (const r of last) if (!releases.has(r.code)) releases.set(r.code, r);
+                // 앞에서 이름만 나온 품번이면 빈 값을 채우고, 다음 칸도 그 품번에 붙인다.
+                last = last.map(r => {
+                    const known = releases.get(r.code);
+                    if (!known) return releases.set(r.code, r).get(r.code);
+                    known.date ||= r.date;
+                    known.maker ||= r.maker;
+                    return known;
+                });
             } else {
                 const r = !last ? before : last.length === 1 && releases.get(last[0].code) === last[0] ? last[0] : {};
                 if (RELEASE_DATE.includes(key)) r.date ||= dayOf(value);
