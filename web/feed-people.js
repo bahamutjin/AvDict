@@ -246,6 +246,8 @@ function sortActors(state, value) {
     state.sort = sortOf(value);
     for (const node of state.sorts.querySelectorAll('button')) node.ariaPressed = String(node.value === state.sort);
     for (const node of state.sorts.querySelectorAll('.fp-body')) node.remove();
+    // 다른 화면(요즘 뜨는 배우)이 고른 태그를 표시하도록 알린다.
+    state.list.parentElement.dispatchEvent(new CustomEvent('bodytags', { detail: state.body }));
     state.sorts.append(...state.body.map(tag => button(`${tag} ✕`, () => { state.body = toggleTag(state.body, tag); sortActors(state, state.sort); },
         { className: 'fp-body', ariaPressed: 'true', title: `${tag} 거르기를 끕니다` })));
     state.pager.reset();

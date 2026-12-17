@@ -251,8 +251,14 @@ export function createFeedTab({ api, say, job }) {
         return tags.length ? make('span', { className: 'body' }, ...tags.map(tag => button(tag, () => {
             go('feedActors', false);
             showBodyTag($('feedActors'), people, tag);
-        }, { className: 'badge mark', title: `${sizes} · ${tag} 배우만 보기` }))) : null;
+        }, { className: 'badge mark', title: `${sizes} · ${tag} 거르기 넣기/빼기`, ariaPressed: String(chosenTags.includes(tag)) }))) : null;
     }
+    // 배우 목록에서 고른 몸매 태그(feed-people.js가 'bodytags'로 알림)를 요즘 뜨는 배우의 태그에도 눌린 모양으로 보인다.
+    let chosenTags = [];
+    $('feedActors').addEventListener('bodytags', ({ detail }) => {
+        chosenTags = detail;
+        for (const node of $('feedTrendingList').querySelectorAll('.body button')) node.ariaPressed = String(chosenTags.includes(node.textContent));
+    });
 
     async function loadTrending() {
         const { actors } = await api('feed-trending', {});
