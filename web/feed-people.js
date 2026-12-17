@@ -1,6 +1,7 @@
 // 피드의 배우 목록·배우 프로필·저장·팔로우 화면. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
 // ctx = { api(path, body) → Promise(json), postCard(post, index) → HTMLElement, showHome(filter) }
 import { activeLabel, bodyTags, imageUrl, isWebUrl, latestRanks, mainPhoto, rankLabel } from './feed-tab.js';
+import { sizesLabel } from './body-tags.js';
 
 // ---- 순수 함수(DOM 없이 시험한다) ----
 
@@ -279,7 +280,8 @@ function actorCard(state, actor) {
     // 태그는 눌러서 거르므로 프로필 버튼 밖에 둔다(버튼 안에 버튼을 넣을 수 없다).
     return make('article', { className: 'fp-user' },
         button('', () => openActor(state.list.parentElement, state.ctx, actor.ja), { className: 'fp-open', title: `${name} 프로필 보기` },
-            face(actor.images), make('strong', { textContent: name }), actor.ko && make('small', { textContent: actor.ja })),
+            face(actor.images), make('strong', { textContent: name }), actor.ko && make('small', { textContent: actor.ja }),
+            sizesLabel(actor.sizes) && make('small', { textContent: sizesLabel(actor.sizes) })),
         tags.length > 0 && make('span', { className: 'body' }, ...tags.map(tag => bodyButton(state, tag, actor.sizes))),
         make('small', { className: 'fp-recent', textContent: `${recentLabel(actor)}${actor.hot ? ' 🔥' : ''}` }),
         followButton(state.ctx, actor, (err) => { state.note.textContent = `팔로우를 바꾸지 못했습니다. (${err.message})`; }));

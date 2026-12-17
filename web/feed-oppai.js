@@ -1,6 +1,7 @@
 // 피드의 가슴 화면: おっぱい名鑑(oppaimeikan.com)에서 읽은 배우 목록과 상세. 외부 자료라서 textContent로만 넣는다.
 // ctx = { api(path, body) → Promise(json), openActor(ja) }
 import { imageUrl, isWebUrl } from './feed-tab.js';
+import { bustLabel } from './body-tags.js';
 
 export const SIZES = [['', '전체'], ['huge', '폭유'], ['big', '거유'], ['middle', '보통'], ['not-small', '미유'], ['small', '빈유']];
 export const OPPAI_SORTS = [['score', '종합 평점'], ['favorites', '즐겨찾기'], ['natural', '천연 비율'], ['size', '크기'], ['debut', '데뷔 최근']];
@@ -29,6 +30,7 @@ const STYLE = `
 #feed .op-face{width:calc(40px*var(--card-scale,1));height:calc(40px*var(--card-scale,1));border-radius:50%;object-fit:cover;background:var(--field);flex:none}
 #feed .op-face.big{width:96px;height:96px}
 #feed .op-card small,#feed .op-card .op-score{padding:0 8px}
+#feed .op-bust{color:var(--soft);font-weight:400}#feed .op-card .op-bust{padding:0 0 0 4px}
 #feed .op-progress{color:var(--soft);font-weight:400;font-size:14px}
 #feed .op-score{color:var(--main);font-weight:600}
 #feed .op-tags{display:flex;flex-wrap:wrap;gap:4px;padding:0 8px}
@@ -69,6 +71,8 @@ const block = (title, ...children) => make('section', { className: 'op-block' },
 const tags = (a) => make('span', { className: 'op-tags' }, ...[a.size, a.shape && `${a.shape} 모양`, a.areolaColor && `유륜 ${a.areolaColor}`, a.nippleType && a.nippleType !== '보통' && `${a.nippleType} 유두`]
     .filter(Boolean).map(textContent => make('span', { textContent })));
 const nameOf = (a) => a.ko || a.ja;
+// 이름 옆 마스터 배우정보의 가슴 크기('88cm E컵'). 값이 없으면 그리지 않는다.
+const bust = (a) => bustLabel(a.sizes) && make('small', { className: 'op-bust', textContent: ` ${bustLabel(a.sizes)}` });
 
 const mounted = new WeakMap();   // section → 목록으로 돌아가기
 export function mountOppai(section, ctx) {
@@ -97,7 +101,7 @@ export function mountOppai(section, ctx) {
         return button('', () => open(a.ja), { className: 'op-card', title: `${nameOf(a)} 자세히 보기` },
             img(a.chest && imageUrl(a.chest), 'op-chest'),
             make('span', { className: 'op-who' }, img(a.face && imageUrl(a.face), 'op-face'),
-                make('span', {}, make('strong', { textContent: nameOf(a) }), make('br'), make('small', { textContent: a.ko ? a.ja : a.kana }))),
+                make('span', {}, make('strong', { textContent: nameOf(a) }), bust(a), make('br'), make('small', { textContent: a.ko ? a.ja : a.kana }))),
             make('span', { className: 'op-score', textContent: `종합 ${stars(a.score)}` }),
             tags(a),
             make('small', { textContent: `즐겨찾기 ${a.favorites} · 천연 ${a.naturalRatio === null ? '-' : `${Math.round(a.naturalRatio * 100)}%`}` }));
@@ -132,7 +136,7 @@ export function mountOppai(section, ctx) {
                 img(a.chest && imageUrl(a.chest)),
                 make('div', {},
                     make('div', { className: 'op-who' }, img(a.face && imageUrl(a.face), 'op-face big'),
-                        make('div', {}, make('h2', { textContent: nameOf(a) }), make('small', { textContent: [a.ko && a.ja, a.kana, a.debut && `${a.debut} 데뷔`].filter(Boolean).join(' · ') }))),
+                        make('div', {}, make('h2', {}, nameOf(a), bust(a)), make('small', { textContent: [a.ko && a.ja, a.kana, a.debut && `${a.debut} 데뷔`].filter(Boolean).join(' · ') }))),
                     make('p', { className: 'op-score', textContent: `종합 평점 ${stars(a.score)}` }),
                     make('dl', { className: 'op-parts' }, ...parts.flatMap(([key, label, weight]) => [
                         make('dt', { textContent: `${label}(${Math.round(weight * 100)}%)` }),

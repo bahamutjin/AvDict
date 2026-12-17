@@ -9,9 +9,9 @@ export const BODY_TAGS = ['슬렌더', '글래머', '빈유', '폭유', '육덕'
 // - 육덕: W 65~70이고 B 95 이상(허리순 배우 목록을 보고 사용자가 정함 2026-12-17)
 // 폭유·빈유·글래머·엉덩이는 13~26%, 슬렌더는 37%, 육덕은 21명에 붙는다. 읽을 수 없는 값이면 빈 목록.
 export function bodyTags(sizes = '') {
-    const m = sizes.match(/B(\d+)(?:\(([A-Z])컵\))?-W(\d+)-H(\d+)/);
-    if (!m) return [];
-    const [b, cup, w, h] = [Number(m[1]), m[2] ?? '', Number(m[3]), Number(m[4])];
+    const parsed = parseSizes(sizes);
+    if (!parsed) return [];
+    const { b, cup, w, h } = parsed;
     const tags = [];
     if (h - w >= 28 && w <= 58) tags.push('슬렌더');
     if (cup ? cup >= 'H' : b >= 95) tags.push('폭유');
@@ -21,3 +21,18 @@ export function bodyTags(sizes = '') {
     if (h >= 93 || h - w >= 34) tags.push('엉덩이');
     return tags;
 }
+
+// 'B90(F컵)-W57-H88' → { b: 90, cup: 'F', w: 57, h: 88 }. 컵은 없을 수 있고, 읽을 수 없으면 null
+export function parseSizes(sizes = '') {
+    const m = (sizes || '').match(/B(\d+)(?:\(([A-Z])컵\))?-W(\d+)-H(\d+)/);
+    return m ? { b: Number(m[1]), cup: m[2] ?? '', w: Number(m[3]), h: Number(m[4]) } : null;
+}
+// 카드에 짧게 보이는 글: 가슴 '88cm E컵', 쓰리사이즈 'B88(E) W58 H86'. 값이 없으면 ''
+export const bustLabel = (sizes) => {
+    const p = parseSizes(sizes);
+    return p ? `${p.b}cm${p.cup ? ` ${p.cup}컵` : ''}` : '';
+};
+export const sizesLabel = (sizes) => {
+    const p = parseSizes(sizes);
+    return p ? `B${p.b}${p.cup ? `(${p.cup})` : ''} W${p.w} H${p.h}` : '';
+};

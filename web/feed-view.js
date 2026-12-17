@@ -364,11 +364,13 @@ export async function readConflicts(run) {
 
 // 가슴(おっぱい名鑑) 화면. 종합 평점은 저장한 배우 중 즐겨찾기 최대값과 견주므로 읽을 때 계산한다.
 const objects = result => result.rows.map(row => Object.fromEntries(result.cols.map((col, i) => [col.name, row[i].value ?? ''])));
-const OPPAI = `SELECT g.*, m.ko FROM 가슴 g LEFT JOIN 배우정보 m ON m.ja = g.ja`;
+// 쓰리사이즈는 마스터 배우정보 값. 가슴의 ja가 예전 이름이면 대표 이름(main) 줄의 값을 쓴다.
+const OPPAI = `SELECT g.*, m.ko, COALESCE(NULLIF(m.sizes, ''), r.sizes, '') AS sizes FROM 가슴 g LEFT JOIN 배우정보 m ON m.ja = g.ja
+    LEFT JOIN 배우정보 r ON r.ja = NULLIF(m.main, '')`;
 function oppaiActor(row, works, maxFavorites) {
     const num = (key) => (row[key] === '' || row[key] === null ? null : Number(row[key]));
     const actor = {
-        ja: row.ja, ko: row.ko ?? '', name: row['사이트 이름'], kana: row.읽기, url: row.주소, debut: row.데뷔일, favorites: num('즐겨찾기') ?? 0,
+        ja: row.ja, ko: row.ko ?? '', sizes: row.sizes ?? '', name: row['사이트 이름'], kana: row.읽기, url: row.주소, debut: row.데뷔일, favorites: num('즐겨찾기') ?? 0,
         size: row.크기, sizeCode: row['크기 코드'], sizeRating: num('크기 평점'), shape: row.모양, shapeCode: row['모양 코드'],
         areolaSize: row['유륜 크기'], areolaSizeRating: num('유륜 크기 평점'), areolaColor: row['유륜 색'], areolaColorCode: row['유륜 색 코드'], areolaColorValue: row['유륜 색 값'],
         nippleSize: row['유두 크기'], nippleSizeRating: num('유두 크기 평점'), nippleType: row['유두 모양'], nippleTypeCode: row['유두 모양 코드'],
