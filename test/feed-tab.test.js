@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, fillsFrame, samePosts } from '../web/feed-tab.js';
+import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, fillsFrame, samePosts, bodyTags } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
 const index = indexFeed({
@@ -157,4 +157,16 @@ it('같은 품번 글: 다른 글이 가장 많은 품번, 이 글은 빼고 센
     expect(samePosts({ codes: ['A-1'] }, workBy)).toBe(null);
     expect(samePosts({ codes: [] }, workBy)).toBe(null);
     expect(samePosts({ codes: ['X-9'] })).toBe(null);
+});
+
+it('쓰리사이즈로 몸매 태그: 컵이 있으면 컵, 없으면 B로 가슴을 보고 허리·엉덩이를 본다', () => {
+    expect(bodyTags('B83(A컵)-W50-H83')).toEqual(['슬렌더', '빈유']);
+    expect(bodyTags('B101(J컵)-W58-H89')).toEqual(['폭유']);
+    expect(bodyTags('B88(F컵)-W58-H89')).toEqual(['글래머']);
+    expect(bodyTags('B88(F컵)-W54-H89')).toEqual(['글래머', '엉덩이']);   // H−W 35
+    expect(bodyTags('B90(F컵)-W57-H93')).toEqual(['글래머', '엉덩이']);
+    expect(bodyTags('B96-W60-H95')).toEqual(['폭유', '엉덩이']);   // 컵이 없으면 B
+    expect(bodyTags('B87-W58-H88')).toEqual([]);   // 평균에 가까우면 붙이지 않는다
+    expect(bodyTags('')).toEqual([]);
+    expect(bodyTags('모름')).toEqual([]);
 });

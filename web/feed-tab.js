@@ -49,6 +49,24 @@ export function samePosts(post, workBy = new Map()) {
     return total > 1 ? { code, count: total - 1 } : null;
 }
 
+// 쓰리사이즈('B90(F컵)-W57-H88')로 붙이는 몸매 태그. 기준은 배우정보 1,067명의 분포(2026-12-17)를 보고 정했다.
+// B 중앙값 87(90%선 98), W 58(25%선 57), H 88(90%선 94), H−W 29(90%선 34). 컵은 약 40%에만 있어 없으면 B로 본다.
+// - 폭유: H컵 이상, 컵이 없으면 B 95 이상 / 빈유: A~C컵, 컵이 없으면 B 82 이하 / 글래머: 그 사이 E~G컵(없으면 B 89 이상)이고 H 86 이상
+// - 슬렌더: W 56 이하이고 H 86 이하 / 엉덩이: H 93 이상이거나 H−W 34 이상
+// 태그마다 배우의 13~26%에 붙는다. 읽을 수 없는 값이면 빈 목록.
+export function bodyTags(sizes = '') {
+    const m = sizes.match(/B(\d+)(?:\(([A-Z])컵\))?-W(\d+)-H(\d+)/);
+    if (!m) return [];
+    const [b, cup, w, h] = [Number(m[1]), m[2] ?? '', Number(m[3]), Number(m[4])];
+    const tags = [];
+    if (w <= 56 && h <= 86) tags.push('슬렌더');
+    if (cup ? cup >= 'H' : b >= 95) tags.push('폭유');
+    else if (cup ? cup <= 'C' : b <= 82) tags.push('빈유');
+    else if ((cup ? cup >= 'E' : b >= 89) && h >= 86) tags.push('글래머');
+    if (h >= 93 || h - w >= 34) tags.push('엉덩이');
+    return tags;
+}
+
 export const fillsFrame = (width, height) => height > 0 && width / height >= 1.25 && width / height <= 1.8;
 
 export function expiryOf(expires, today) {
@@ -242,6 +260,12 @@ export function createFeedTab({ api, say, job }) {
         if (!pager.done()) ending.observe($('feedEnd'));
     }
 
+    // 몸매 태그 배지(쓰리사이즈는 마우스를 올리면 보인다). 태그가 없으면 null.
+    function bodyBadges(sizes) {
+        const tags = bodyTags(sizes);
+        return tags.length ? make('span', { className: 'body', title: sizes }, ...tags.map(tag => make('span', { className: 'badge mark', textContent: tag }))) : null;
+    }
+
     async function loadTrending() {
         const { actors } = await api('feed-trending', {});
         for (const actor of actors) pager.actorBy.set(actor.ja, actor);
@@ -249,7 +273,8 @@ export function createFeedTab({ api, say, job }) {
             const path = mainPhoto(actor.images ?? []);
             const pick = button('', () => openProfile(actor.ja), { className: 'who', title: actor.ja });
             pick.append(path ? photo(path, '', ({ target }) => target.remove()) : make('span', { className: 'blank', textContent: '?' }),
-                make('span', {}, make('strong', { textContent: actor.ko || actor.ja }), make('small', { textContent: `최근 30일 글 ${count(actor.recent ?? 0)}개` })));
+                make('span', {}, make('strong', { textContent: actor.ko || actor.ja }), make('small', { textContent: `최근 30일 글 ${count(actor.recent ?? 0)}개` }),
+                    bodyBadges(actor.sizes)));
             return make('li', {}, pick);
         }));
         if (!actors.length) $('feedTrendingList').replaceChildren(make('li', { textContent: '아직 없습니다.' }));

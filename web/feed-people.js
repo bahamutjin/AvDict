@@ -1,6 +1,6 @@
 // 피드의 배우 목록·배우 프로필·저장·팔로우 화면. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
 // ctx = { api(path, body) → Promise(json), postCard(post, index) → HTMLElement, showHome(filter) }
-import { activeLabel, imageUrl, isWebUrl, latestRanks, mainPhoto, rankLabel } from './feed-tab.js';
+import { activeLabel, bodyTags, imageUrl, isWebUrl, latestRanks, mainPhoto, rankLabel } from './feed-tab.js';
 
 // ---- 순수 함수(DOM 없이 시험한다) ----
 
@@ -271,7 +271,7 @@ function actorCard(state, actor) {
     return make('article', { className: 'fp-user' },
         button('', () => openActor(state.list.parentElement, state.ctx, actor.ja), { className: 'fp-open', title: `${name} 프로필 보기` },
             face(actor.images), make('strong', { textContent: name }), actor.ko && make('small', { textContent: actor.ja }),
-            actor.sizes && make('small', { className: 'fp-sizes', textContent: actor.sizes }),
+            bodyTags(actor.sizes).length > 0 && make('span', { className: 'body', title: actor.sizes }, ...bodyTags(actor.sizes).map(tag => make('span', { className: 'badge mark', textContent: tag }))),
             make('small', { textContent: `${recentLabel(actor)}${actor.hot ? ' 🔥' : ''}` })),
         followButton(state.ctx, actor, (err) => { state.note.textContent = `팔로우를 바꾸지 못했습니다. (${err.message})`; }));
 }
