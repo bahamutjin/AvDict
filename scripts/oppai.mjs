@@ -42,9 +42,10 @@ async function get(url) {
     return response;
 }
 // 배우 폴더는 배우 정보(일본어명)로, 그 아래는 사진 종류(영어)로, 갤러리는 품번으로 나눈다.
+const folder = ja => `feed/actors/${ja.replace(/[\\/:*?"<>|]/g, '_')}/breast`;   // web/feed.js actorFolder와 같은 규칙(Windows 금지 문자)
 const extOf = url => extname(new URL(url).pathname) || '.jpg';
-const numbered = (ja, kind, i, url) => `feed/actors/${ja}/breast/${kind}/${String(i + 1).padStart(2, '0')}${extOf(url)}`;
-const galleryPath = (ja, code, url) => `feed/actors/${ja}/breast/gallery/${code || 'unknown'}/${basename(new URL(url).pathname)}`;
+const numbered = (ja, kind, i, url) => `${folder(ja)}/${kind}/${String(i + 1).padStart(2, '0')}${extOf(url)}`;
+const galleryPath = (ja, code, url) => `${folder(ja)}/gallery/${code || 'unknown'}/${basename(new URL(url).pathname)}`;
 // 이미지를 받아 data 아래 경로('/' 구분)를 돌려준다. 이미 받은 파일은 다시 받지 않는다.
 async function save(url, path) {
     const file = join(ROOT, 'data', ...path.split('/'));
