@@ -173,3 +173,18 @@ it('검색·글 상세·배우 목록·배우 프로필', async () => {
     expect(profile.posts.map(post => post.url)).toEqual(['p2', 'p1']);
     await expect(readActor(run, { ja: '없음' })).rejects.toThrow('배우를 찾지 못했습니다');
 });
+
+it('배우 목록을 몸매 태그로 거른다', async () => {
+    const { run } = memory();
+    const counts = [['가', 3, 3], ['나', 2, 2], ['다', 1, 1]];
+    const sizes = new Map([['가', 'B83(A컵)-W50-H83'], ['나', 'B101(J컵)-W58-H89'], ['다', 'B87-W60-H88']]);
+    const page = await readActorPage(run, counts, { body: '폭유' }, sizes);
+    expect(page.next).toBe(null);
+    const all = await readActorPage(run, counts, {}, sizes);
+    expect(all.next).toBe(null);
+    // 글이 없는 배우는 actors에 나오지 않으므로 거른 목록의 길이를 next로 본다.
+    expect((await readActorPage(run, counts, { body: '폭유', limit: 1 }, sizes)).next).toBe(null);
+    expect((await readActorPage(run, counts, { limit: 1 }, sizes)).next).toBe(1);
+    expect((await readActorPage(run, counts, { body: '빈유', limit: 1 }, sizes)).next).toBe(null);
+    expect((await readActorPage(run, counts, { body: '슬렌더', limit: 1 }, sizes)).next).toBe(1);   // 가, 나
+});

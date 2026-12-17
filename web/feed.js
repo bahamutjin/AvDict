@@ -794,14 +794,15 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
     const actor = async ({ ja }) => pictured(await readActor(await ready(), { ja }));
     // 배우 목록은 언급 수를 표 전체에서 세야 해서 10분 동안 같은 순서를 쓴다(팔로우 표시는 매번 새로).
     let ranking = null;
-    async function actorList({ before, limit, sort }) {
+    async function actorList({ before, limit, sort, body }) {
         const run = await ready();
         if (!ranking || ranking.until <= Date.now()) {
             const [rows] = (await run([[`SELECT COALESCE(NULLIF(m.main, ''), v.값), SUM(v."전체 글 수"), SUM(v."최근 30일 글 수") FROM 언급_순위 v
                 LEFT JOIN 배우정보 m ON m.ja = v.값 WHERE v.종류 = '배우' GROUP BY 1 ORDER BY 3 DESC, 2 DESC`]])).map(values);
-            ranking = { counts: rows, until: Date.now() + 600000 };
+            const [sizes] = (await run([["SELECT ja, sizes FROM 배우정보 WHERE sizes <> ''"]])).map(values);
+            ranking = { counts: rows, sizes: new Map(sizes), until: Date.now() + 600000 };
         }
-        return readActorPage(run, ranking.counts, { before, limit, sort });
+        return readActorPage(run, ranking.counts, { before, limit, sort, body }, ranking.sizes);
     }
     // 수집 관리: 수집할 목록 주소, 같은 사람 확인, 값 차이, 배우·품번이 하나도 안 나온 글(최근 100개)
     async function admin() {

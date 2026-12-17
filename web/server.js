@@ -76,7 +76,7 @@ const PULL_LIMIT = 15000;   // 폴더를 고를 때 배우 정보를 기다리�
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
 const CENSORED_WORDS = new URL('./censored_words.txt', import.meta.url);
-const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/gather.js': new URL('./gather.js', import.meta.url), '/feed-tab.js': new URL('./feed-tab.js', import.meta.url), '/feed-explore.js': new URL('./feed-explore.js', import.meta.url), '/feed-people.js': new URL('./feed-people.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
+const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/gather.js': new URL('./gather.js', import.meta.url), '/feed-tab.js': new URL('./feed-tab.js', import.meta.url), '/feed-explore.js': new URL('./feed-explore.js', import.meta.url), '/feed-people.js': new URL('./feed-people.js', import.meta.url), '/body-tags.js': new URL('./body-tags.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
 
 function run(file, args) {
     return new Promise((resolve) => {

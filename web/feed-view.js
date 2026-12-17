@@ -1,4 +1,5 @@
 // 피드 탭에 보여 줄 자료: 글, 글이나 순위에 나온 배우와 품번
+import { bodyTags } from './body-tags.js';
 const values = result => result.rows.map(row => row.map(cell => cell.value ?? ''));
 const number = text => (text === '' ? null : Number(text));
 export const SNS_POSTS = 'SNS 모음';   // 15분마다 자동으로 올라오는 글이라 🔥에는 세지 않는다.
@@ -309,10 +310,11 @@ export async function readPostDetail(run, { url }) {
 }
 
 // 배우 목록 한 쪽: counts는 [[ja, 전체 글 수, 최근 30일 글 수]](최근 순). before는 지난 쪽의 next(몇 번째부터).
-export async function readActorPage(run, counts, { before = 0, limit = 40, sort = 'recent' } = {}) {
+// body: 몸매 태그(web/body-tags.js). 주면 그 태그가 붙는 배우만. sizes: ja → 쓰리사이즈
+export async function readActorPage(run, counts, { before = 0, limit = 40, sort = 'recent', body = '' } = {}, sizes = new Map()) {
     const [followed] = (await run([["SELECT 값 FROM 팔로우 WHERE 종류 = '배우'"]])).map(values);
     const follows = new Set(followed.flat());
-    const list = sort === 'followed' ? counts.filter(([ja]) => follows.has(ja)) : counts;
+    const list = counts.filter(([ja]) => (sort !== 'followed' || follows.has(ja)) && (!body || bodyTags(sizes.get(ja)).includes(body)));
     const start = Number(before) || 0;
     const page = list.slice(start, start + Math.min(Number(limit) || 40, 80));
     const { actors } = await entitiesOf(run, page.map(([ja]) => ['배우', ja]));

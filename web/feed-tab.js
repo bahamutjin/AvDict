@@ -1,7 +1,10 @@
 // '피드' 탭: 소셜 피드처럼 왼쪽 메뉴, 가운데 홈 피드(무한 스크롤), 오른쪽 요즘 뜨는 배우. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
 
 import { mountExplore } from './feed-explore.js';
-import { mountPeople, mountSaved, openActor } from './feed-people.js';
+import { bodyTags } from './body-tags.js';
+
+export { bodyTags };
+import { mountPeople, mountSaved, openActor, showBodyTag } from './feed-people.js';
 
 // 띄어쓰기, 대소문자, 품번의 -는 무시하고 찾는다.
 export const searchKey = (text) => text.normalize('NFC').toLowerCase().replace(/[\s-]+/g, '');
@@ -47,26 +50,6 @@ export function galleryOf(post, workBy = new Map()) {
 export function samePosts(post, workBy = new Map()) {
     const [code, total] = post.codes.map(code => [code, workBy.get(code)?.mentions ?? 0]).sort((a, b) => b[1] - a[1])[0] ?? [];
     return total > 1 ? { code, count: total - 1 } : null;
-}
-
-// 쓰리사이즈('B90(F컵)-W57-H88')로 붙이는 몸매 태그. 기준은 배우정보 1,067명의 분포(2026-12-17)를 보고 정했다.
-// B 중앙값 87(90%선 98), W 58(25%선 57), H 88(90%선 94), H−W 29(90%선 34). 컵은 약 40%에만 있어 없으면 B로 본다.
-// - 폭유: H컵 이상, 컵이 없으면 B 95 이상 / 빈유: A~C컵, 컵이 없으면 B 82 이하 / 글래머: 그 사이 E~G컵(없으면 B 89 이상)이고 H 86 이상
-// - 슬렌더: H−W 28 이상이고 W 58 이하(허리가 가는 몸, 허리별 대표 배우 사진을 보고 사용자가 정함 2026-12-17) / 엉덩이: H 93 이상이거나 H−W 34 이상
-// - 육덕: W 65~70이고 B 95 이상(허리순 배우 목록을 보고 사용자가 정함 2026-12-17)
-// 폭유·빈유·글래머·엉덩이는 13~26%, 슬렌더는 37%, 육덕은 21명에 붙는다. 읽을 수 없는 값이면 빈 목록.
-export function bodyTags(sizes = '') {
-    const m = sizes.match(/B(\d+)(?:\(([A-Z])컵\))?-W(\d+)-H(\d+)/);
-    if (!m) return [];
-    const [b, cup, w, h] = [Number(m[1]), m[2] ?? '', Number(m[3]), Number(m[4])];
-    const tags = [];
-    if (h - w >= 28 && w <= 58) tags.push('슬렌더');
-    if (cup ? cup >= 'H' : b >= 95) tags.push('폭유');
-    else if (cup ? cup <= 'C' : b <= 82) tags.push('빈유');
-    else if ((cup ? cup >= 'E' : b >= 89) && h >= 86) tags.push('글래머');
-    if (w >= 65 && w <= 70 && b >= 95) tags.push('육덕');
-    if (h >= 93 || h - w >= 34) tags.push('엉덩이');
-    return tags;
 }
 
 export const fillsFrame = (width, height) => height > 0 && width / height >= 1.25 && width / height <= 1.8;
@@ -262,10 +245,13 @@ export function createFeedTab({ api, say, job }) {
         if (!pager.done()) ending.observe($('feedEnd'));
     }
 
-    // 몸매 태그 배지(쓰리사이즈는 마우스를 올리면 보인다). 태그가 없으면 null.
+    // 몸매 태그(쓰리사이즈는 마우스를 올리면 보인다). 누르면 그 태그의 배우 목록. 태그가 없으면 null.
     function bodyBadges(sizes) {
         const tags = bodyTags(sizes);
-        return tags.length ? make('span', { className: 'body', title: sizes }, ...tags.map(tag => make('span', { className: 'badge mark', textContent: tag }))) : null;
+        return tags.length ? make('span', { className: 'body' }, ...tags.map(tag => button(tag, () => {
+            go('feedActors', false);
+            showBodyTag($('feedActors'), people, tag);
+        }, { className: 'badge mark', title: `${sizes} · ${tag} 배우만 보기` }))) : null;
     }
 
     async function loadTrending() {
@@ -275,9 +261,8 @@ export function createFeedTab({ api, say, job }) {
             const path = mainPhoto(actor.images ?? []);
             const pick = button('', () => openProfile(actor.ja), { className: 'who', title: actor.ja });
             pick.append(path ? photo(path, '', ({ target }) => target.remove()) : make('span', { className: 'blank', textContent: '?' }),
-                make('span', {}, make('strong', { textContent: actor.ko || actor.ja }), make('small', { textContent: `최근 30일 글 ${count(actor.recent ?? 0)}개` }),
-                    bodyBadges(actor.sizes)));
-            return make('li', {}, pick);
+                make('span', {}, make('strong', { textContent: actor.ko || actor.ja }), make('small', { textContent: `최근 30일 글 ${count(actor.recent ?? 0)}개` })));
+            return make('li', {}, pick, bodyBadges(actor.sizes));
         }));
         if (!actors.length) $('feedTrendingList').replaceChildren(make('li', { textContent: '아직 없습니다.' }));
     }

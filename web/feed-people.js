@@ -228,10 +228,10 @@ function setupPeople(section, ctx) {
     const end = make('div', { className: 'fp-end' });
     list.append(make('h2', { textContent: '배우' }), sorts, note, grid, end);
     section.replaceChildren(list, profile);
-    state = { ctx, list, profile, sorts, note, grid, sort: 'recent', started: false, opening: 0 };
+    state = { ctx, list, profile, sorts, note, grid, sort: 'recent', body: '', started: false, opening: 0 };
     state.enlarge = makeViewer(section);
     state.pager = createListPager(async (before) => {
-        const { actors = [], next } = await state.ctx.api('/api/feed-actors', { before, limit: ACTOR_LIMIT, sort: state.sort });
+        const { actors = [], next } = await state.ctx.api('/api/feed-actors', { before, limit: ACTOR_LIMIT, sort: state.sort, body: state.body });
         return { items: actors, next };
     }, actor => actor.ja);
     state.end = watchEnd(end, () => moreActors(state));
@@ -243,6 +243,8 @@ function setupPeople(section, ctx) {
 function sortActors(state, value) {
     state.sort = sortOf(value);
     for (const node of state.sorts.querySelectorAll('button')) node.ariaPressed = String(node.value === state.sort);
+    state.sorts.querySelector('.fp-body')?.remove();
+    if (state.body) state.sorts.append(button(`${state.body} ✕`, () => { state.body = ''; sortActors(state, state.sort); }, { className: 'fp-body', ariaPressed: 'true', title: '몸매 태그 거르기를 끕니다' }));
     state.pager.reset();
     state.grid.replaceChildren();
     moreActors(state);
@@ -268,11 +270,13 @@ async function moreActors(state) {
 
 function actorCard(state, actor) {
     const name = actor.ko || actor.ja;
+    const tags = bodyTags(actor.sizes);
+    // 태그는 눌러서 거르므로 프로필 버튼 밖에 둔다(버튼 안에 버튼을 넣을 수 없다).
     return make('article', { className: 'fp-user' },
         button('', () => openActor(state.list.parentElement, state.ctx, actor.ja), { className: 'fp-open', title: `${name} 프로필 보기` },
-            face(actor.images), make('strong', { textContent: name }), actor.ko && make('small', { textContent: actor.ja }),
-            bodyTags(actor.sizes).length > 0 && make('span', { className: 'body', title: actor.sizes }, ...bodyTags(actor.sizes).map(tag => make('span', { className: 'badge mark', textContent: tag }))),
-            make('small', { textContent: `${recentLabel(actor)}${actor.hot ? ' 🔥' : ''}` })),
+            face(actor.images), make('strong', { textContent: name }), actor.ko && make('small', { textContent: actor.ja })),
+        tags.length > 0 && make('span', { className: 'body' }, ...tags.map(tag => bodyButton(state, tag, actor.sizes))),
+        make('small', { className: 'fp-recent', textContent: `${recentLabel(actor)}${actor.hot ? ' 🔥' : ''}` }),
         followButton(state.ctx, actor, (err) => { state.note.textContent = `팔로우를 바꾸지 못했습니다. (${err.message})`; }));
 }
 
@@ -289,6 +293,17 @@ function showList(state) {
 export function mountPeople(section, ctx) {
     showList(setupPeople(section, ctx));
 }
+
+// 몸매 태그가 붙는 배우만 보인다(카드나 요즘 뜨는 배우의 태그를 눌렀을 때).
+export function showBodyTag(section, ctx, tag) {
+    const state = setupPeople(section, ctx);
+    state.body = tag;
+    state.started = true;
+    showList(state);
+    sortActors(state, state.sort);
+}
+const bodyButton = (state, tag, sizes) => button(tag, () => showBodyTag(state.list.parentElement, state.ctx, tag),
+    { className: 'badge mark', title: `${sizes} · ${tag} 배우만 보기` });
 
 // 배우 프로필을 목록 대신 보인다. "← 배우 목록"으로 돌아간다.
 export async function openActor(section, ctx, ja) {
