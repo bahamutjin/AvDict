@@ -3,10 +3,11 @@
 //       node scripts/oppai.mjs --sample <수> [--dry]                크기 분류(폭유·거유·보통·미유·빈유)마다 <수>명씩
 //       node scripts/oppai.mjs --images                             아직 안 받은 갤러리 사진 받기(오래 걸려 따로 돌린다)
 // 배우는 사이트 API(/wp-json/wp/v2/oppai)로 찾고, 배우 페이지 HTML을 web/oppai.js로 해석한다.
-// 가슴·얼굴 사진은 바로, 플레이별 갤러리(DMM)는 --images로 data/feed/oppai/<사이트 slug>/에 받는다.
+// 가슴·얼굴 사진은 바로, 플레이별 갤러리(DMM)는 --images로 받는다.
+// 사진 경로: data/feed/actors/<배우 일본어명>/breast/chest/01.jpg, face/01.jpg, gallery/<품번>/<DMM 파일명>
 // 요청 사이는 사이트(호스트)마다 3초(분당 20개 이하).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { feedSchema } from '../web/feed-schema.js';
 import { koreaToday } from '../web/kone.js';
@@ -40,7 +41,10 @@ async function get(url) {
     if (!response.ok) throw new Error(`${response.status} ${url}`);
     return response;
 }
-const fileOf = (url, folder, name) => `feed/oppai/${folder}/${name}${extname(new URL(url).pathname) || '.jpg'}`;
+// 배우 폴더는 배우 정보(일본어명)로, 그 아래는 사진 종류(영어)로, 갤러리는 품번으로 나눈다.
+const extOf = url => extname(new URL(url).pathname) || '.jpg';
+const numbered = (ja, kind, i, url) => `feed/actors/${ja}/breast/${kind}/${String(i + 1).padStart(2, '0')}${extOf(url)}`;
+const galleryPath = (ja, code, url) => `feed/actors/${ja}/breast/gallery/${code || 'unknown'}/${basename(new URL(url).pathname)}`;
 // 이미지를 받아 data 아래 경로('/' 구분)를 돌려준다. 이미 받은 파일은 다시 받지 않는다.
 async function save(url, path) {
     const file = join(ROOT, 'data', ...path.split('/'));
@@ -50,24 +54,16 @@ async function save(url, path) {
     }
     return path;
 }
-const galleryPath = (url, folder, i) => fileOf(url, folder, `gallery-${String(i + 1).padStart(2, '0')}`);
 const title = item => item.title.rendered.replace(/のおっぱい名鑑$/, '');
 
 if (images) {
-    // 파일 이름 번호는 배우의 갤러리 전체 순서(rowid)로 매긴다(받다가 멈춰도 같은 이름).
-    const [rows] = await run([[`SELECT i.ja, i.분류, i.순서, i."원본 주소", g.주소, i.경로 FROM 가슴_이미지 i JOIN 가슴 g ON g.ja = i.ja
-        WHERE i.종류 = '갤러리' ORDER BY i.ja, i.rowid`]]);
-    const all = values(rows);
-    const list = all.filter(row => !row[5]);
+    const [rows] = await run([[`SELECT ja, 분류, 순서, "원본 주소", 품번 FROM 가슴_이미지 WHERE 종류 = '갤러리' AND 경로 = '' ORDER BY ja, rowid`]]);
+    const list = values(rows);
     console.log(`받을 갤러리 사진 ${list.length}장(약 ${Math.ceil(list.length * 3 / 60)}분)`);
-    const index = new Map();   // ja → 그 배우의 몇 번째 사진인지
     let done = 0;
-    for (const [ja, group, order, url, page, saved] of all) {
-        const i = index.get(ja) ?? 0;
-        index.set(ja, i + 1);
-        if (saved) continue;
+    for (const [ja, group, order, url, code] of list) {
         try {
-            const path = await save(url, galleryPath(url, page.match(/\/oppai\/([^/]+)/)[1], i));
+            const path = await save(url, galleryPath(ja, code, url));
             await run([['UPDATE 가슴_이미지 SET 경로 = ? WHERE ja = ? AND 종류 = \'갤러리\' AND 분류 = ? AND 순서 = ?', [path, ja, group, Number(order)]]]);
             if (++done % 50 === 0) console.log(`  ${done}/${list.length}`);
         } catch (err) { console.log(`  실패: ${ja} ${url} (${err.message})`); }
@@ -107,12 +103,11 @@ for (const [name, link] of targets) {
         + ` · 천연 ${o.natural.yes}/${total} · 갤러리 ${o.gallery.length} · 댓글 ${o.comments.length} · 작품 ${o.works.length}`);
     if (dry) continue;
 
-    const folder = o.slug;
     const rows = [];
-    for (const [i, url] of o.chests.entries()) rows.push({ kind: '가슴', group: '', order: i + 1, url, path: await save(url, fileOf(url, folder, i ? `chest-${i + 1}` : 'chest')) });
-    if (o.face) rows.push({ kind: '얼굴', group: '', order: 1, url: o.face, path: await save(o.face, fileOf(o.face, folder, 'face')) });
-    o.gallery.forEach((g, i) => {
-        const path = galleryPath(g.url, folder, i);
+    for (const [i, url] of o.chests.entries()) rows.push({ kind: '가슴', group: '', order: i + 1, url, path: await save(url, numbered(ja, 'chest', i, url)) });
+    if (o.face) rows.push({ kind: '얼굴', group: '', order: 1, url: o.face, path: await save(o.face, numbered(ja, 'face', 0, o.face)) });
+    o.gallery.forEach(g => {
+        const path = galleryPath(ja, g.code, g.url);
         rows.push({ kind: '갤러리', group: g.play, order: g.order, url: g.url, code: g.code, path: existsSync(join(ROOT, 'data', ...path.split('/'))) ? path : '' });
     });
     for (const p of o.plays) p.images.forEach((url, i) => rows.push({ kind: '자주 보는 플레이', group: p.name, order: i + 1, url, path: '' }));
