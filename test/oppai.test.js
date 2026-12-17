@@ -68,4 +68,10 @@ describe('가슴 종합 평점과 목록', async () => {
         expect(picture({ path: 'feed/oppai/x/a.jpg', url: 'https://u' })).toBe('/feed/oppai/x/a.jpg');
         expect(picture({ path: '', url: 'https://u' })).toBe('https://u');
     });
+    it('수집 진행을 받은 수/전체로 보이고, 다 받거나 전체를 모르면 줄인다', async () => {
+        const { progressLabel } = await import('../web/feed-oppai.js');
+        expect(progressLabel({ done: 312, total: 821 })).toBe('312/821명');
+        expect(progressLabel({ done: 821, total: 821 })).toBe('821명');
+        expect(progressLabel({ done: 5, total: null })).toBe('5명');
+    });
 });

@@ -793,6 +793,15 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     const actor = async ({ ja }) => pictured(await readActor(await ready(), { ja }));
     const oppaiList = async () => readOppaiList(await ready());
     const oppaiDetail = async ({ ja }) => readOppaiDetail(await ready(), { ja });
+    // 가슴 수집 진행: 받은 배우 수 / おっぱい名鑑 전체 배우 수. 전체는 사이트에 1시간에 한 번만 묻고, 못 받으면 null.
+    let oppaiTotal = null;
+    async function oppaiProgress() {
+        if (!oppaiTotal || oppaiTotal.until <= Date.now()) {
+            oppaiTotal = { until: Date.now() + 3600000, value: fetchOppaiTotal().catch(() => null) };
+        }
+        const [[[done]]] = (await (await ready())([['SELECT COUNT(*) FROM 가슴']])).map(values);
+        return { done: Number(done), total: await oppaiTotal.value };
+    }
     // 배우 목록은 언급 수를 표 전체에서 세야 해서 10분 동안 같은 순서를 쓴다(팔로우 표시는 매번 새로).
     let ranking = null;
     async function actorList({ before, limit, sort, body }) {
@@ -1054,7 +1063,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return kinds.size;
     }
 
-    return { show, posts, trending, admin, savePost, follow, search, postDetail, actor, actorList, oppaiList, oppaiDetail, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
+    return { show, posts, trending, admin, savePost, follow, search, postDetail, actor, actorList, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
 }
 
 // 목록의 2쪽부터 last쪽까지 읽어 first 뒤에 붙인다. 한 쪽의 글이 모두 이미 읽은 글이면(isNew가 모두 false)
@@ -1117,6 +1126,15 @@ async function save(path, bytes) {
 }
 
 const AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
+
+// おっぱい名鑑 배우 수(WordPress API의 X-WP-Total 머리글)
+async function fetchOppaiTotal() {
+    const response = await fetch('https://oppaimeikan.com/wp-json/wp/v2/oppai?per_page=1&_fields=id', { headers: { 'User-Agent': AGENT }, signal: AbortSignal.timeout(15000) });
+    await response.body?.cancel();
+    const total = Number(response.headers.get('x-wp-total'));
+    if (!response.ok || !total) throw new Error(`oppaimeikan.com: HTTP ${response.status}`);
+    return total;
+}
 
 // 로그인이 필요 없는 공개 페이지
 async function fetchText(url) {

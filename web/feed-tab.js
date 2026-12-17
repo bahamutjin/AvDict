@@ -5,7 +5,7 @@ import { bodyTags } from './body-tags.js';
 
 export { bodyTags };
 import { mountPeople, mountSaved, openActor, showBodyTag } from './feed-people.js';
-import { mountOppai } from './feed-oppai.js';
+import { mountOppai, progressLabel } from './feed-oppai.js';
 
 // 띄어쓰기, 대소문자, 품번의 -는 무시하고 찾는다.
 export const searchKey = (text) => text.normalize('NFC').toLowerCase().replace(/[\s-]+/g, '');
@@ -225,7 +225,26 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
         }
         if (pane === 'feedActors' && mount) mountPeople($('feedActors'), people);
         if (pane === 'feedSaved') mountSaved($('feedSaved'), people);
-        if (pane === 'feedOppai') mountOppai($('feedOppai'), { api: (path, body) => api(path.replace(/^\/api\//, ''), body), openActor: openProfile });
+        if (pane === 'feedOppai') {
+            mountOppai($('feedOppai'), { api: (path, body) => api(path.replace(/^\/api\//, ''), body), openActor: openProfile });
+            drawOppaiProgress();
+        }
+    }
+
+    // 가슴 수집 진행: 메뉴 이름과 가슴 화면 제목 옆. 피드 탭이 보이는 동안 30초마다 새로 받는다.
+    let oppaiProgress = null;
+    function drawOppaiProgress() {
+        if (!oppaiProgress) return;
+        const label = progressLabel(oppaiProgress);
+        const item = $('feedMenu').querySelector('[data-pane=feedOppai]');
+        if (item) item.textContent = `가슴 ${label}`;
+        const note = $('feedOppai').querySelector('.op-progress');
+        if (note) note.textContent = `수집 ${label}`;
+    }
+    async function loadOppaiProgress() {
+        if (document.hidden || $('feed').hidden) return;
+        oppaiProgress = await api('feed-oppai-progress');
+        drawOppaiProgress();
     }
 
     // 홈 피드를 처음부터. filter: { actor } 또는 { code }
@@ -563,6 +582,8 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
             });
             home();
             loadTrending().catch(err => say(err.message, true));
+            loadOppaiProgress().catch(() => {});   // 진행 표시는 못 받아도 알리지 않는다.
+            setInterval(() => loadOppaiProgress().catch(() => {}), 30000);
         },
         refresh,
     };

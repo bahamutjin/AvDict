@@ -554,3 +554,21 @@ it('확인할 배우를 사용자가 정한 대로 묶거나 남기고, 다시 �
     expect(db.prepare("SELECT 대표, 이름, 상태 FROM 배우_활동명 WHERE 대표 = '新名' ORDER BY 이름").all()).toEqual([
         { 대표: '新名', 이름: '凪ひかる', 상태: '확인' }, { 대표: '新名', 이름: '新名', 상태: '확인' }, { 대표: '新名', 이름: '有栖花あか', 상태: '확인' }]);
 });
+
+it('가슴 수집 진행: 받은 배우 수와 おっぱい名鑑 전체 수(사이트에는 1시간에 한 번만 묻는다)', async () => {
+    const { oppaiProgress } = setup(vi.fn());
+    const turso = fetch;
+    const site = vi.fn(async () => new Response('[]', { headers: { 'X-WP-Total': '821' } }));
+    vi.stubGlobal('fetch', (src, init) => (src.startsWith('https://oppaimeikan.com/') ? site(src, init) : turso(src, init)));
+    expect(await oppaiProgress()).toEqual({ done: 0, total: 821 });
+    db.exec("INSERT INTO 가슴 (ja) VALUES ('甲'), ('乙')");
+    expect(await oppaiProgress()).toEqual({ done: 2, total: 821 });
+    expect(site).toHaveBeenCalledTimes(1);
+});
+
+it('가슴 수집 진행: 전체 수를 못 받으면 받은 수만 준다', async () => {
+    const { oppaiProgress } = setup(vi.fn());
+    const turso = fetch;
+    vi.stubGlobal('fetch', (src, init) => (src.startsWith('https://oppaimeikan.com/') ? new Response('', { status: 500 }) : turso(src, init)));
+    expect(await oppaiProgress()).toEqual({ done: 0, total: null });
+});

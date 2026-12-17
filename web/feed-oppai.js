@@ -16,6 +16,8 @@ export function pickOppai(actors, { size = '', sort = 'score' } = {}) {
 export const stars = (rating) => (rating === null || rating === undefined ? '' : `${'★'.repeat(Math.round(rating))}${'☆'.repeat(5 - Math.round(rating))} ${rating.toFixed(1)}`);
 // 받아 둔 파일이 있으면 그것을, 아직이면 원본 주소를 쓴다.
 export const picture = ({ path, url }) => (path ? imageUrl(path) : url);
+// 수집 진행 표시(/api/feed-oppai-progress). 전체를 모르면 받은 수만, 다 받으면 전체만 보인다.
+export const progressLabel = ({ done, total }) => (!total ? `${done}명` : done >= total ? `${total}명` : `${done}/${total}명`);
 
 const STYLE = `
 #feed .op-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}
@@ -27,6 +29,7 @@ const STYLE = `
 #feed .op-face{width:40px;height:40px;border-radius:50%;object-fit:cover;background:var(--field);flex:none}
 #feed .op-face.big{width:96px;height:96px}
 #feed .op-card small,#feed .op-card .op-score{padding:0 8px}
+#feed .op-progress{color:var(--soft);font-weight:400;font-size:14px}
 #feed .op-score{color:var(--main);font-weight:600}
 #feed .op-tags{display:flex;flex-wrap:wrap;gap:4px;padding:0 8px}
 #feed .op-tags span{padding:1px 8px;font-size:13px;border:1px solid var(--line);border-radius:999px}
@@ -76,7 +79,7 @@ export function mountOppai(section, ctx) {
     const sortBar = make('div', { className: 'op-bar', ariaLabel: '정렬' });
     const note = make('p', { role: 'status' });
     const grid = make('div', { className: 'op-grid' });
-    const list = make('div', {}, make('h2', { textContent: '가슴 名鑑' }), sizeBar, sortBar, note, grid);
+    const list = make('div', {}, make('h2', {}, '가슴 名鑑 ', make('small', { className: 'op-progress' })), sizeBar, sortBar, note, grid);
     const detail = make('div', { hidden: true });
     section.replaceChildren(list, detail);
 

@@ -692,6 +692,7 @@ const API = {
     '/api/feed-actor': body => feed.actor(body),
     '/api/feed-oppai': () => feed.oppaiList(),
     '/api/feed-oppai-detail': body => feed.oppaiDetail(body),
+    '/api/feed-oppai-progress': () => feed.oppaiProgress(),
     '/api/feed-notes': ({ limit }) => feed.fillNotes({ limit }),
     '/api/muse-sync': ({ dry }) => syncMuse({ dry: dry !== false }),
     // 서버를 켠 뒤 곳별로 Turso에서 읽은 행 수(많은 순)
