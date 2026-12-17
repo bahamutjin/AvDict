@@ -7,7 +7,7 @@ import { dirname, join, posix } from 'node:path';
 import { extractCodes, koreaToday, parseKoneList, parseKonePost } from './kone.js';
 import { parseKskList, parseKskPost } from './ksk.js';
 import { collectorOf, sitesFromSheet } from './feed-sites.js';
-import { tweetImages } from './tweets.js';
+import { pickPhotos, tweetIdOf, tweetImages } from './tweets.js';
 import { parseMemoryLaneList } from './memorylane.js';
 import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
@@ -396,8 +396,11 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
             statements.push(tagRow(url, '배우', ja, actor.comment), ...actorRows(ja, actor, url));
             if (actor.debutWork) statements.push(workRow(actor.debutWork, [actor], actor.debut));
             statements.push(...actorNoteRows(ja, actor, url));
-            const shot = await actorImage(run, saved, { ja, kind: '글', source: url, src: actor.image, referer: MEMORY_LANE + '/', date: post.date });
-            if (shot) statements.push(shot);
+            // 배우 한 명을 다룬 글은 소제목 아래 사진까지(actor.images), 그 밖에는 이름 제목 아래 사진 한 장
+            for (const [i, src] of (actor.images ?? [actor.image]).entries()) {
+                const shot = await actorImage(run, saved, { ja, kind: '글', source: url, order: actor.images ? i + 1 : 0, src, referer: MEMORY_LANE + '/', date: post.date });
+                if (shot) statements.push(shot);
+            }
         }
         statements.push(...releaseRows(post.releases ?? [], url));
         await run(statements);
@@ -550,7 +553,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
                 const post = parseEenukiPost(await fetchPost(address), new Set(names.map(({ ja }) => ja)));
                 if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
                 const ja = names.find(name => name.ja === post.actor)?.main || post.actor;
+                const photos = ja ? await ownPhotos(run, ja, post.tweets, address, post.date) : [];
                 await run([
+                    ...photos,
                     ...articleRows({ url: address, domain, source: url, category: SNS_POSTS, title: post.title, author: 'ええぬき', date: post.date, image: await coverImage(run, post.image, domain, address) }),
                     ...post.codes.map(code => tagRow(address, '품번', code)),
                     ...(ja ? [tagRow(address, '배우', ja)] : []),
@@ -564,6 +569,24 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         });
         if (react) result.reactions = await updateReactions({});
         return result;
+    }
+
+    // 배우 본인 X 계정 게시물의 사진(팬·광고 계정 사진은 받지 않는다). 고르는 규칙은 pickPhotos.
+    async function ownPhotos(run, ja, tweets, address, date) {
+        const [own] = await run([["SELECT lower(계정) FROM 배우정보_SNS WHERE ja = ? AND 종류 = 'X'", [ja]]]);
+        const accounts = new Set(values(own).flat());
+        const lists = [];
+        for (const tweet of tweets.filter(({ account, pics }) => pics?.length && accounts.has(account.toLowerCase())).slice(0, 10)) {
+            const id = await tweetIdOf(tweet.pics[0]);
+            if (id) lists.push((await tweetImages(id)).photos);
+        }
+        const saved = await savedImages(run);
+        const rows = [];
+        for (const [i, src] of pickPhotos(lists).entries()) {
+            const row = await actorImage(run, saved, { ja, kind: 'SNS', source: address, order: i + 1, src, referer: 'https://x.com/', date });
+            if (row) rows.push(row);
+        }
+        return rows;
     }
 
     // 새 게시물이 생긴 배우의 소식과 팬 반응을 다시 요약한다. 다른 글이나 배우 정보에 있는 이름만, 많이 언급된 배우부터.

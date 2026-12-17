@@ -163,3 +163,18 @@ describe('parseMemoryLanePost', () => {
         expect(parseMemoryLanePost('')).toEqual({ title: '', date: '', image: '', category: '', codes: [], actors: [], works: [], releases: [], text: '' });
     });
 });
+
+it('배우 한 명을 다룬 글은 활동명에서 배우를 읽고 소제목 아래 사진도 모은다(작품 표, 링크 사진, 머리말 제외)', () => {
+    const html = `<meta property="article:section" content="배우추천"><h1>스즈모리 레무 대표 품번 추천</h1><div class="entry-content">
+        <p><img src="https://memory-lane.co.kr/wp-content/uploads/intro.jpg"></p>
+        <h5>데뷔 시기</h5><p><img src="https://memory-lane.co.kr/wp-content/uploads/debut.jpg"></p>
+        <h5>스즈모리 레무 프로필</h5><figure><img src="https://memory-lane.co.kr/wp-content/uploads/profile.jpg"></figure>
+        <p><a href="https://x.com/remu"><img src="https://memory-lane.co.kr/wp-content/uploads/x.png"></a></p>
+        <table><tr><td>활동명</td><td>스즈모리 레무(Remu Suzumori, 涼森れむ)</td></tr><tr><td>생년월일</td><td>1998년 10월 3일</td></tr></table>
+        <h4>대표 품번 추천</h4><p><img src="https://memory-lane.co.kr/wp-content/uploads/cover.jpg"></p>
+        <table><tr><td>품번</td><td>출시일</td></tr><tr><td>ABP-984</td><td>2020.05.01</td></tr></table>
+    </div>`;
+    const [actor] = parseMemoryLanePost(html).actors;
+    expect(actor.ja).toBe('涼森れむ');
+    expect(actor.images.map(src => src.split('/').pop())).toEqual(['profile.jpg', 'debut.jpg']);
+});

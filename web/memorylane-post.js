@@ -174,7 +174,8 @@ export function parseMemoryLanePost(html) {
         const tables = part.filter('table').add(part.find('table'));
         const rows = { ...listRows($, part.filter('ul').add(part.find('ul')).children('li')), ...tableRows($, tables.first()) };
         const roman = !head.match(ACTOR) && (rows.생년월일 || rows.신체사이즈) && head.match(ROMAN_ONLY);
-        const name = head.match(ACTOR) || (roman && [...roman, roman[2]]);
+        // 배우 한 명을 다룬 글은 프로필 제목이 '스즈모리 레무 프로필'이고 이름은 표의 활동명에 있다.
+        const name = head.match(ACTOR) || (roman && [...roman, roman[2]]) || (rows.생년월일 && clean(rows.활동명 || '').match(ACTOR));
         const comment = [rows.소개 || rows.내용, ...part.filter('p').map((__, p) => clean($(p).text())).get()].filter(Boolean).join('\n');
         const code = codeOf(head) || codeOf(rows.품번 || '');
         // '요시자와 아키호 & 키자키 제시카', '10위 IPX-726(2021-09-14)': 작품 제목이 아니라서 품번이 없는 제목만 쓴다.
@@ -184,6 +185,23 @@ export function parseMemoryLanePost(html) {
     });
 
     content.find('aside').remove();
+    // 배우 한 명을 다룬 글(품번 추천 글 제외): 소제목 아래 사진도 그 배우 사진이다. 첫 제목 앞 머리말, 작품 표가 있는 부분,
+    // 다른 곳으로 가는 링크 사진(배우 페이지, X 계정, OTT), 버튼은 뺀다. 12장까지.
+    if (actors.size === 1 && meta('article:section') !== '품번추천') {
+        const [actor] = actors.values();
+        const images = [actor.image];
+        content.find('h2, h3, h4, h5').each((_, h) => {
+            const part = $(h).nextUntil('h2, h3, h4, h5');
+            const cells = part.filter('table').add(part.find('table')).find('td').map((__, td) => clean($(td).text())).get();
+            if (codeOf(clean($(h).text())) || cells.some(text => CODE.test(text))) return;
+            part.filter('img').add(part.find('img')).each((__, img) => {
+                const href = $(img).closest('a').attr('href') || '';
+                if (href && !/\.(?:jpe?g|png|webp|gif)(?:\?|$)/i.test(href)) return;
+                images.push(imageUrl($(img).attr('src')));
+            });
+        });
+        actor.images = [...new Set(images.filter(src => src && !/\/button\.png/.test(src)))].slice(0, 12);
+    }
     // 출시 정보는 표(td 두 칸)와 목록('키 : 값')마다 따로 읽는다.
     const records = [
         ...content.find('table').map((_, table) => [$(table).find('tr').filter((__, tr) => $(tr).closest('table').is(table))

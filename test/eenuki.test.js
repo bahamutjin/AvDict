@@ -42,7 +42,7 @@ it('글에서 배우, 품번, 이미지, X 게시물을 읽고 광고는 뺀다'
         actor: '藤森里穂',
         codes: ['PPPE-151'],
         images: ['https://img.example/a.jpg', 'https://img.example/b.jpg'],
-        tweets: [{ name: 'える', account: 'eru_1', date: '2026-12-16', text: '藤森里穂のPPPE-151とPPPE-151 を今日見た、最高' }],
+        tweets: [{ name: 'える', account: 'eru_1', date: '2026-12-16', text: '藤森里穂のPPPE-151とPPPE-151 を今日見た、最高', pics: [] }],
     });
 });
 
@@ -72,4 +72,10 @@ it('영문이나 ・이 든 배우명을 읽고, 일반 낱말이 든 이름은 
     expect(parseEenukiPost(post('メロディー・雛・マークス | おっぱい', '')).actor).toBe('メロディー・雛・マークス');
     expect(parseEenukiPost(post('桃尻うらら | 動画', '')).actor).toBe('');
     expect(parseEenukiPost(post('桃尻うらら | 動画', ''), new Set(['桃尻うらら'])).actor).toBe('桃尻うらら');
+});
+
+it('X 게시물의 사진 링크(pic.x.com 글자의 t.co)를 모은다', () => {
+    const html = `<h1 class="article-title">藤森里穂 | おっぱいまとめ</h1><div class="article-body-inner"><div><h3>#藤森里穂のツイート</h3>
+        <blockquote><p>今日の撮影おわりました、ありがとう！ <a href="https://t.co/abc123">pic.x.com/abc123</a> <a href="https://t.co/zzz">example.com/x</a></p>— 藤森里穂 (@rihofujimori) December 16, 2026</blockquote></div></div>`;
+    expect(parseEenukiPost(html).tweets[0].pics).toEqual(['https://t.co/abc123']);
 });

@@ -37,7 +37,10 @@ function parseTweets($, body, actor) {
         const rest = text.replaceAll(actor, '').replace(/#\S+|[^\p{L}\p{N}]/gu, '');
         if (!account || account === 'grok' || AD.test(name + original) || rest.length < 8) return;
         const time = Date.parse(`${day} UTC`);
-        tweets.set(`${account} ${text}`, { name, account, date: time ? new Date(time).toISOString().slice(0, 10) : '', text });
+        // 사진 링크: 글자가 pic.x.com/… 인 t.co 링크(게시물 번호는 t.co를 따라가야 안다)
+        const pics = $(quote).find('p').first().find('a[href^="https://t.co/"]').filter((_, a) => /^pic\.(?:x|twitter)\.com\//.test($(a).text().trim()))
+            .map((_, a) => $(a).attr('href')).get();
+        tweets.set(`${account} ${text}`, { name, account, date: time ? new Date(time).toISOString().slice(0, 10) : '', text, pics });
     });
     return [...tweets.values()];
 }
