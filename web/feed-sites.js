@@ -12,6 +12,9 @@ const COLLECTORS = [
     ['nanjotona.blog.jp', /^\//, 'blog'],
     ['mayonakabin.com', /^\//, 'blog'],
     ['inven.co.kr', /^\/board\/webzine\/2097(\/\d+)?$/, 'blog'],
+    // 사용자 Chrome으로 읽는 게시판(web/forum-sites.js)
+    ['etoland.co.kr', /^\/b\/(star02|star_pop|r_board)\/(list|view\/)/, 'blog'],
+    ['bakusai.com', /^\/thr_(tl|res)\//, 'blog'],
 ];
 
 export function collectorOf(url) {

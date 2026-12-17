@@ -7,6 +7,7 @@ import { dirname, join, posix } from 'node:path';
 import { extractCodes, koreaToday, parseKoneList, parseKonePost } from './kone.js';
 import { parseKskList, parseKskPost } from './ksk.js';
 import { collectorOf, sitesFromSheet } from './feed-sites.js';
+import { FORUMS } from './forum-sites.js';
 import { pickPhotos, tweetIdOf, tweetImages } from './tweets.js';
 import { parseMemoryLaneList } from './memorylane.js';
 import { parseMemoryLanePost } from './memorylane-post.js';
@@ -590,21 +591,24 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         'nanjotona.blog.jp': { list: parseNanjotonaList, post: parseNanjotonaPost, page: (base, n) => `${base}?p=${n}`, author: 'よるまとめch', onlyTagged: true, isList: path => !path.startsWith('/archives/') },
         'mayonakabin.com': { list: parseMayonakabinList, post: parseMayonakabinPost, page: (base, n) => `${base.replace(/\/?$/, '/')}page/${n}/`, author: '마요나카빈', isList: path => path === '/' || path.startsWith('/category/') },
         'www.inven.co.kr': { list: parseInvenList, post: parseInvenPost, page: (base, n) => `${base}?p=${n}`, author: '인벤', onlyTagged: true, isList: path => /^\/board\/webzine\/2097\/?$/.test(path) },
+        ...FORUMS,
     };
     async function collectBlog({ url, pages = 1, again = false }) {
         const domain = new URL(url).hostname;
-        const site = BLOGS[domain] ?? BLOGS[`www.${domain}`];
+        const site = BLOGS[domain] ?? BLOGS[`www.${domain}`] ?? BLOGS[domain.replace(/^www\./, '')];
         if (!site) throw new Error('수집할 수 있는 주소가 아닙니다.');
         const run = database();
         await run(feedSchema);
-        const first = await fetchText(url);
+        // 로그인·사람 확인이 필요한 게시판은 사용자 Chrome으로 하나씩 읽는다(분당 20개 이하).
+        const readPage = site.browser ? async (address) => { const html = await fetchPage(address, 'body'); await new Promise(r => setTimeout(r, 3000)); return html; } : fetchText;
+        const first = await readPage(url);
         // 글 주소에도 다른 글 카드가 있어 목록인지는 주소로 정한다.
         const single = !site.isList(new URL(url).pathname);
-        let urls = single ? [] : site.list(first).urls;
+        let urls = single ? [] : site.list(first, url).urls;
         if (single) urls = [url];
         else {
             const found = new Set(urls);
-            for (let n = 2; n <= Math.min(pages, site.list(first).lastPage); n++) for (const link of site.list(await fetchText(site.page(url, n))).urls) found.add(link);
+            for (let n = 2; n <= Math.min(pages, site.list(first, url).lastPage); n++) for (const link of site.list(await readPage(site.page(url, n)), url).urls) found.add(link);
             urls = [...found];
         }
         await run(seenRows(urls));
@@ -612,13 +616,13 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         const done = new Set(values(read).map(([address]) => address));
         const todo = urls.filter(address => again === true || !done.has(address));
         const result = { found: urls.length, read: 0, skipped: urls.length - todo.length, failed: [], empty: [] };
-        await mapLimit(todo, PUBLIC_LIMIT, async address => {
+        await mapLimit(todo, site.browser ? 1 : PUBLIC_LIMIT, async address => {
             try {
                 const names = await actorNames(run);
                 const byKo = new Map(names.filter(name => name.ko).map(name => [name.ko, name.ja]));
                 // 본문에서 찾을 이름: 'ゆう', 'Himari'처럼 짧거나 흔한 낱말과 겹치는 이름은 뺀다(한자가 있으면 2자, 없으면 4자 이상).
-                const known = domain.includes('inven') ? byKo : new Set(names.map(name => name.ja).filter(ja => (/\p{sc=Han}/u.test(ja) ? ja.length >= 2 : ja.length >= 4)));
-                const html = single ? first : await fetchPost(address);
+                const known = domain.includes('inven') || site.koNames ? byKo : new Set(names.map(name => name.ja).filter(ja => (/\p{sc=Han}/u.test(ja) ? ja.length >= 2 : ja.length >= 4)));
+                const html = single ? first : site.browser ? await readPage(address) : await fetchPost(address);
                 const post = site.post(html, known);
                 if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
                 const main = ja => names.find(name => name.ja === ja)?.main || ja;
