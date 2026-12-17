@@ -75,7 +75,7 @@ it('AI 답 검증: 없는 번호·겹친 번호·형식이 틀린 줄·말 줄�
         'not json'].join('\n');
     expect(parseReplyGroups(answer, [1, 2, 3, 4, 5])).toEqual([
         { title: '몸매 칭찬', rank: 1, lines: [{ say: '가슴 존나 이뻐', no: 3 }, { say: '핑보라서 좋음', no: null }], note: '', nos: [1, 2, 3] },
-        { title: '나이 얘기', rank: 6, lines: [{ say: '30대 후반이래', no: null }], note: '프로필 정리한 글도 있음', nos: [4] },
+        { title: '나이 얘기', rank: 7, lines: [{ say: '30대 후반이래', no: null }], note: '프로필 정리한 글도 있음', nos: [4] },
     ]);
     const groups = [
         { id: 'a1', title: 'A', rank: 1, lines: [{ say: '슬렌더라 좋다', no: 1 }], note: '', nos: [1, 2] },
@@ -107,6 +107,7 @@ it('레스가 많으면 나눠 묶고 합치며(호출 = 나눈 수 + 1), 순위
     expect(prompts[2]).toContain('a1 (순위 6, 레스 3개) 출연 수\n- 4000편 가깝게 찍음 #2');
     expect(prompts[0]).not.toContain('순화');
     expect(prompts[0]).toContain('다리·각선미');
+    expect(prompts[0]).toContain('7. 전반적 칭찬');
     expect(groups.map(g => [g.title, g.nos.length])).toEqual([['몸매', 1], ['가슴', 2], ['출연 수', 3]]);
     expect(bakusaiReactionText({ groups, first: 1, last: 8 })).toBe([
         '반응 3가지 · 레스 #1~#8 중 6개',

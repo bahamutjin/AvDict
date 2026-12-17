@@ -12,6 +12,7 @@ it('반응 요약 글: 바쿠사이와 같은 순위로 유저 말투를 살리�
     const prompt = reactionsPrompt('波多野結衣', [{ account: 'fan', text: 'おっぱい最高', own: false }, { account: 'hatano', text: '新作出ます', own: true }]);
     expect(prompt).toContain('1. 몸매 평가');
     expect(prompt).toContain('다리·각선미');
+    expect(prompt).toContain('7. 전반적 칭찬');
     expect(prompt).toContain('이용자끼리 싸움');
     expect(prompt).toContain('반응: 가슴 존나 이뻐');
     expect(prompt).not.toContain('성적인 묘사');
