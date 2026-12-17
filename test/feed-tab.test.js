@@ -169,7 +169,11 @@ it('쓰리사이즈로 몸매 태그: 컵이 있으면 컵, 없으면 B로 가�
     expect(bodyTags('B88(F컵)-W54-H89')).toEqual(['슬렌더', '글래머', '엉덩이']);   // H−W 35
     expect(bodyTags('B90(F컵)-W57-H93')).toEqual(['슬렌더', '글래머', '엉덩이']);
     expect(bodyTags('B96-W60-H95')).toEqual(['폭유', '엉덩이']);   // 컵이 없으면 B
-    expect(bodyTags('B87-W60-H88')).toEqual([]);   // 평균에 가까우면 붙이지 않는다
+    expect(bodyTags('B87-W60-H88')).toEqual([]);
+    expect(bodyTags('B98(H컵)-W70-H104')).toEqual(['폭유', '육덕', '엉덩이']);
+    expect(bodyTags('B103-W67-H90')).toEqual(['폭유', '육덕']);
+    expect(bodyTags('B95-W66-H88')).toEqual(['폭유']);   // 가슴 96 미만
+    expect(bodyTags('B110-W72-H90')).toEqual(['폭유']);   // 허리 70 초과   // 평균에 가까우면 붙이지 않는다
     expect(bodyTags('')).toEqual([]);
     expect(bodyTags('모름')).toEqual([]);
 });
