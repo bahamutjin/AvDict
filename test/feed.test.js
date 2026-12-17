@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { createRequire } from 'node:module';
 import { createFeed } from '../web/feed.js';
 
@@ -162,8 +162,8 @@ it('본문 이미지를 모두 시도하고 각 품번에 백업한 뒤 읽은 �
     await collectPost({ url: address, again: true });
     expect(image).toHaveBeenCalledTimes(40);
     expect(db.prepare('SELECT "원본 주소", "원본 파일명", 크기, 형식, 경로 FROM 이미지 ORDER BY 경로').all()).toEqual([
-        { '원본 주소': 'https://gimel.mittere.io/0', '원본 파일명': '0', 크기: 2, 형식: 'webp', 경로: join('feed', 'kone.gg', id, '1.webp') },
-        { '원본 주소': 'https://gimel.mittere.io/2', '원본 파일명': '2', 크기: 2, 형식: 'jpg', 경로: join('feed', 'kone.gg', id, '3.jpg') },
+        { '원본 주소': 'https://gimel.mittere.io/0', '원본 파일명': '0', 크기: 2, 형식: 'webp', 경로: posix.join('feed', 'kone.gg', id, '1.webp') },
+        { '원본 주소': 'https://gimel.mittere.io/2', '원본 파일명': '2', 크기: 2, 형식: 'jpg', 경로: posix.join('feed', 'kone.gg', id, '3.jpg') },
     ]);
 });
 
@@ -237,7 +237,7 @@ it('품번 조회 결과로 작품정보와 배우정보의 빈 칸만 채우고
     expect(result.works.map(work => work.code)).toEqual(['ABC-123', 'DEF-456']);
     // 글에 나온 배우마다 글의 첫 이미지를 대표 이미지로 둔다.
     // 같은 파일을 다시 저장하지 않고 글의 이미지를 가리킨다.
-    const first = join('feed', 'kone.gg', id, '1.webp');
+    const first = posix.join('feed', 'kone.gg', id, '1.webp');
     expect(db.prepare('SELECT ja, 종류, 경로 FROM 배우_이미지 ORDER BY ja').all()).toEqual([
         { ja: '新人', 종류: '글', 경로: first }, { ja: '既存', 종류: '글', 경로: first },
     ]);
@@ -306,8 +306,8 @@ it('kskjapan 분류의 모든 페이지 글에서 배우 프로필·SNS를 저�
         { 종류: '품번', 값: 'SSIS-001', '전체 글 수': 2, '사이트 수': 1 },
     ]);
     expect(db.prepare('SELECT ja, 종류, 경로, "출처 주소" AS 출처 FROM 배우_이미지 ORDER BY ja, 종류').all()).toEqual([
-        { ja: '新人', 종류: 'SNS', 경로: join('feed', 'actors', '新人', 'blog.kskjapan-store.com_ko_rankings-ko_a-ko_.jpg'), 출처: `${ksk}/ko/rankings-ko/a-ko/` },
-        { ja: '新人', 종류: '프로필', 경로: join('feed', 'actors', '新人', 'profile.jpg'), 출처: '' },
+        { ja: '新人', 종류: 'SNS', 경로: posix.join('feed', 'actors', '新人', 'blog.kskjapan-store.com_ko_rankings-ko_a-ko_.jpg'), 출처: `${ksk}/ko/rankings-ko/a-ko/` },
+        { ja: '新人', 종류: '프로필', 경로: posix.join('feed', 'actors', '新人', 'profile.jpg'), 출처: '' },
         // 두 글의 대표 이미지가 같은 주소라 먼저 받은 파일을 쓴다.
         { ja: '既存', 종류: '글', 경로: expect.stringMatching(/^feed\/blog\.kskjapan-store\.com\/[ab]-ko\/1\.png$/), 출처: expect.stringContaining('/b-ko/') },
     ]);
