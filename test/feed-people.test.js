@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createListPager, isGuessedKo, nameLines, oppaiLines, profileRows, recentLabel, savedFilter, snsLinks, sortOf, sortReactionPosts, sortWorks, subName, toggleTag } from '../web/feed-people.js';
+import { actorFromHash, actorHash, createListPager, gapCounts, gapLabel, gapsOf, isGuessedKo, missingList, nameLines, oppaiLines, profileRows, recentLabel, savedFilter, snsLinks, sortOf, sortReactionPosts, sortWorks, subName, toggleTag } from '../web/feed-people.js';
 
 it('프로필 표는 빈 값을 빼고 정한 순서로, 숫자만인 키에 cm를 붙인다', () => {
     const actor = { sizes: 'B88 W58 H86', birth: '1999-01-02', height: '160', debut: '', label: 'S1', agency: ' ', home: '도쿄', active: { from: '2019', to: '', back: '', text: '', retired: false } };
@@ -90,4 +90,40 @@ it('가슴 요약 줄: 빈 값은 빼고, 가슴 정보가 없으면 빈 목록'
     expect(oppaiLines({ size: '거유', shape: '둥근', naturalRatio: 0.8, natural: 8, fake: 2, score: 3.456 })).toEqual([
         ['크기', '거유'], ['모양', '둥근'], ['천연 비율', '80% (8:2)'], ['종합 평점', '3.5 / 5']]);
     expect(oppaiLines({ size: '', shape: '', naturalRatio: null, natural: 0, fake: 0, score: 3 })).toEqual([['종합 평점', '3.0 / 5']]);
+});
+
+it('부족한 정보: 한국어명(추정도 있음으로), 컵, 대표 사진', () => {
+    const photo = [{ kind: '갤러리', path: 'a.jpg' }];
+    expect(gapsOf({ ko: '', sizes: 'B90-W57-H88', images: [] })).toEqual(['ko', 'cup', 'photo']);
+    expect(gapsOf({ ko: '추정', koSource: '(AI 발음)', sizes: 'B90(F컵)-W57-H88', images: photo })).toEqual([]);
+    expect(gapsOf({ ko: '이름', sizes: '', images: photo })).toEqual(['cup']);
+    expect(gapsOf({ ko: '이름', sizes: 'B90(F컵)-W57-H88' })).toEqual(['photo']);
+    expect(gapLabel('ko')).toBe('한국어명 없음');
+    expect(gapLabel('cup')).toBe('컵 없음');
+    expect(gapLabel('photo')).toBe('사진 없음');
+});
+
+it('부족한 순: 빠진 개수 많은 순, 같으면 받은 순서(최근 언급 순), 하나만 고르기', () => {
+    const full = { ko: '가', sizes: 'B90(F컵)-W57-H88', images: [{ kind: '프로필', path: 'p.jpg' }] };
+    const actors = [
+        { ...full, ja: 'A' },
+        { ...full, ja: 'B', ko: '' },
+        { ...full, ja: 'C', ko: '', images: [] },
+        { ...full, ja: 'D', images: [] },
+        { ja: 'E', ko: '', sizes: '', images: [] },
+    ];
+    expect(missingList(actors).map(a => a.ja)).toEqual(['E', 'C', 'B', 'D']);
+    expect(missingList(actors, 'photo').map(a => a.ja)).toEqual(['E', 'C', 'D']);
+    expect(missingList(actors, 'cup').map(a => a.ja)).toEqual(['E']);
+    expect(gapCounts(actors)).toEqual({ all: 4, ko: 3, cup: 1, photo: 3 });
+    expect(gapCounts([])).toEqual({ all: 0, ko: 0, cup: 0, photo: 0 });
+});
+
+it('배우 프로필 주소의 #actor=', () => {
+    expect(actorHash('相沢みなみ')).toBe(`#actor=${encodeURIComponent('相沢みなみ')}`);
+    expect(actorFromHash(actorHash('相沢みなみ'))).toBe('相沢みなみ');
+    expect(actorFromHash('#other')).toBe('');
+    expect(actorFromHash('')).toBe('');
+    expect(actorFromHash('#actor=%E0%A4%A')).toBe('');
+    expect(sortOf('missing')).toBe('missing');
 });

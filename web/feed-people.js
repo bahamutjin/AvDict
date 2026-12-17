@@ -1,11 +1,11 @@
 // 피드의 배우 목록·배우 프로필·저장·팔로우 화면. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
 // ctx = { api(path, body) → Promise(json), postCard(post, index) → HTMLElement, showHome(filter), openOppai(ja) }
 import { activeLabel, bodyTags, imageUrl, isWebUrl, latestRanks, mainPhoto, rankLabel } from './feed-tab.js';
-import { sizesLabel } from './body-tags.js';
+import { parseSizes, sizesLabel } from './body-tags.js';
 
 // ---- 순수 함수(DOM 없이 시험한다) ----
 
-export const SORTS = [['recent', '최근 언급 순'], ['followed', '팔로우한 배우']];
+export const SORTS = [['recent', '최근 언급 순'], ['followed', '팔로우한 배우'], ['missing', '부족한 순']];
 export const SAVED_TABS = [['saved', '저장한 글'], ['followed', '팔로우 피드']];
 export const ACTOR_LIMIT = 40;
 export const POST_LIMIT = 20;
@@ -16,6 +16,45 @@ export const savedFilter = (tab) => (tab === 'followed' ? { followed: true } : {
 export const toggleTag = (tags, tag) => (tags.includes(tag) ? tags.filter(item => item !== tag) : [...tags, tag]);
 // 모르는 정렬이면 최근 언급 순
 export const sortOf = (value) => (SORTS.some(([key]) => key === value) ? value : SORTS[0][0]);
+
+// 부족한 정보 종류 [키, 이름]. 카드 배지는 '한국어명 없음'처럼 쓴다.
+export const GAPS = [['ko', '한국어명'], ['cup', '컵'], ['photo', '사진']];
+const GAP_NAMES = new Map(GAPS);
+export const gapLabel = (key) => `${GAP_NAMES.get(key)} 없음`;
+// 배우에게 없는 정보의 키 목록. 추정 한국어명(isGuessedKo)도 있는 것으로 친다. 컵은 쓰리사이즈에 컵이 없으면 없음.
+export const gapsOf = (actor) => [
+    !String(actor.ko ?? '').trim() && 'ko',
+    !parseSizes(actor.sizes ?? '')?.cup && 'cup',
+    !mainPhoto(actor.images ?? []) && 'photo',
+].filter(Boolean);
+// 부족한 배우만, 빠진 개수 많은 순. 같으면 받은 순서(최근 언급 순) 그대로. gap을 주면 그 정보가 없는 배우만
+export function missingList(actors, gap = '') {
+    return actors.map((actor, i) => ({ actor, i, gaps: gapsOf(actor) }))
+        .filter(({ gaps }) => gaps.length && (!gap || gaps.includes(gap)))
+        .sort((a, b) => b.gaps.length - a.gaps.length || a.i - b.i)
+        .map(({ actor }) => actor);
+}
+// 종류별 부족한 배우 수 { all, ko, cup, photo }
+export function gapCounts(actors) {
+    const counts = { all: 0, ...Object.fromEntries(GAPS.map(([key]) => [key, 0])) };
+    for (const actor of actors) {
+        const gaps = gapsOf(actor);
+        if (gaps.length) counts.all++;
+        for (const key of gaps) counts[key]++;
+    }
+    return counts;
+}
+// 배우 프로필로 바로 가는 주소의 # 부분. 예: #actor=%E7%9B%B8...
+export const actorHash = (ja) => `#actor=${encodeURIComponent(ja)}`;
+export function actorFromHash(hash = '') {
+    const m = String(hash).match(/^#actor=(.+)$/);
+    if (!m) return '';
+    try {
+        return decodeURIComponent(m[1]).trim();
+    } catch {
+        return '';
+    }
+}
 
 // 프로필 표 줄 [이름, 값]. 빈 값은 뺀다. 키가 숫자만이면 cm를 붙인다.
 export function profileRows(actor) {
@@ -133,6 +172,9 @@ const STYLE = `
 #feed .fp-work img{width:100%;height:100%;object-fit:cover}
 #feed .fp-work strong,#feed .fp-work span,#feed .fp-work small{padding:0 8px}
 #feed .fp-work span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:14px}
+#feed .fp-gaps{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}
+#feed .fp-gaps .fp-badge{font-size:calc(12px*var(--card-scale,1));color:var(--soft)}
+#feed .fp-copy{min-height:28px;padding:0 10px;font-size:calc(13px*var(--card-scale,1));border-radius:var(--pill);background:var(--field);color:var(--ink);border:1px solid var(--line)}
 #feed .fp-oppai{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;padding:12px 14px;background:var(--field);border-radius:var(--radius);font-size:calc(15px*var(--card-scale,1))}
 #feed .fp-oppai img{width:calc(220px*var(--card-scale,1));max-width:100%;aspect-ratio:2/1;object-fit:cover;border-radius:var(--radius);background:var(--bg)}
 #feed .fp-oppai .fp-table{padding:0;background:none;flex:1 1 180px}
@@ -244,19 +286,22 @@ function setupPeople(section, ctx) {
     const list = make('div', { className: 'fp-list' });
     const profile = make('div', { className: 'fp-profile', hidden: true });
     const sorts = make('div', { className: 'fp-bar', role: 'group', ariaLabel: '배우 정렬' });
+    const gapBar = make('div', { className: 'fp-bar', role: 'group', ariaLabel: '부족한 정보 고르기', hidden: true });
     const note = make('p', { className: 'fp-note' });
     const grid = make('div', { className: 'fp-grid' });
     const end = make('div', { className: 'fp-end' });
-    list.append(make('h2', { textContent: '배우' }), sorts, note, grid, end);
+    list.append(make('h2', { textContent: '배우' }), sorts, gapBar, note, grid, end);
     section.replaceChildren(list, profile);
-    state = { ctx, list, profile, sorts, note, grid, sort: 'recent', body: [], started: false, opening: 0 };
+    state = { ctx, list, profile, sorts, gapBar, note, grid, sort: 'recent', body: [], gap: '', gapsLoad: null, started: false, opening: 0 };
     state.enlarge = makeViewer(section);
     state.pager = createListPager(async (before) => {
+        if (state.sort === 'missing') return missingPage(state, before);
         const { actors = [], next } = await state.ctx.api('/api/feed-actors', { before, limit: ACTOR_LIMIT, sort: state.sort, body: state.body });
         return { items: actors, next };
     }, actor => actor.ja);
     state.end = watchEnd(end, () => moreActors(state));
     sorts.append(...SORTS.map(([value, label]) => button(label, () => sortActors(state, value), { value })));
+    gapBar.append(...[['', '전체'], ...GAPS].map(([value, label]) => button(label, () => chooseGap(state, value), { value })));
     people.set(section, state);
     return state;
 }
@@ -264,11 +309,55 @@ function setupPeople(section, ctx) {
 function sortActors(state, value) {
     state.sort = sortOf(value);
     for (const node of state.sorts.querySelectorAll('button')) node.ariaPressed = String(node.value === state.sort);
+    state.gapBar.hidden = state.sort !== 'missing';
+    state.gapsLoad = null;   // 부족한 순을 다시 고르거나 태그를 바꾸면 새로 읽는다.
     for (const node of state.sorts.querySelectorAll('.fp-body')) node.remove();
     // 다른 화면(요즘 뜨는 배우)이 고른 태그를 표시하도록 알린다.
     state.list.parentElement.dispatchEvent(new CustomEvent('bodytags', { detail: state.body }));
     state.sorts.append(...state.body.map(tag => button(`${tag} ✕`, () => { state.body = toggleTag(state.body, tag); sortActors(state, state.sort); },
         { className: 'fp-body', ariaPressed: 'true', title: `${tag} 거르기를 끕니다` })));
+    state.pager.reset();
+    state.grid.replaceChildren();
+    moreActors(state);
+}
+
+// 부족한 순: 언급된 배우를 모두 읽어(최근 언급 순) 부족한 배우만 남기고, ACTOR_LIMIT명씩 보인다.
+// 서버(/api/feed-actors)는 이 정렬을 모르므로 최근 언급 순 쪽을 끝까지 받는다. 고른 몸매 태그는 함께 건다.
+async function missingPage(state, before) {
+    const body = state.body;
+    state.gapsLoad ??= (async () => {
+        const all = [];
+        let next = null;
+        do {
+            const page = await state.ctx.api('/api/feed-actors', { before: next, limit: 80, sort: 'recent', body });
+            all.push(...(page.actors ?? []));
+            next = page.next ?? null;
+            state.note.textContent = `배우 ${all.length.toLocaleString('ko')}명을 확인했습니다. 계속 읽는 중입니다.`;
+        } while (next !== null);
+        return all;
+    })().catch((err) => { state.gapsLoad = null; throw err; });
+    const all = await state.gapsLoad;
+    showGapCounts(state, all);
+    const list = missingList(all, state.gap);
+    state.gapTotal = { shown: list.length, checked: all.length };
+    const start = Number(before) || 0;
+    return { items: list.slice(start, start + ACTOR_LIMIT), next: start + ACTOR_LIMIT < list.length ? start + ACTOR_LIMIT : null };
+}
+
+// 부족한 정보 버튼에 인원수를 붙인다. 예: 한국어명 없음 12명
+function showGapCounts(state, all) {
+    const counts = gapCounts(all);
+    for (const node of state.gapBar.querySelectorAll('button')) {
+        const label = node.value ? gapLabel(node.value) : '전체';
+        node.textContent = `${label} ${(counts[node.value || 'all'] ?? 0).toLocaleString('ko')}명`;
+        node.ariaPressed = String(node.value === state.gap);
+    }
+}
+
+// 부족한 정보 하나만 골라 본다(이미 읽은 목록에서 다시 거른다).
+function chooseGap(state, gap) {
+    state.gap = gap;
+    for (const node of state.gapBar.querySelectorAll('button')) node.ariaPressed = String(node.value === gap);
     state.pager.reset();
     state.grid.replaceChildren();
     moreActors(state);
@@ -287,25 +376,51 @@ async function moreActors(state) {
     if (!actors) return;
     grid.append(...actors.map(actor => actorCard(state, actor)));
     note.textContent = !pager.items.length
-        ? (state.sort === 'followed' ? '팔로우한 배우가 없습니다. 배우 카드의 팔로우를 누르세요.' : '보여 줄 배우가 없습니다.')
-        : `배우 ${pager.items.length.toLocaleString('ko')}명${pager.done() ? ' · 끝까지 봤습니다' : ''}`;
+        ? (state.sort === 'followed' ? '팔로우한 배우가 없습니다. 배우 카드의 팔로우를 누르세요.'
+            : state.sort === 'missing' ? '정보가 부족한 배우가 없습니다.' : '보여 줄 배우가 없습니다.')
+        : state.sort === 'missing'
+            ? `정보가 부족한 배우 ${state.gapTotal.shown.toLocaleString('ko')}명(언급된 배우 ${state.gapTotal.checked.toLocaleString('ko')}명 중) · ${pager.items.length.toLocaleString('ko')}명 보는 중${pager.done() ? ' · 끝까지 봤습니다' : ''}`
+            : `배우 ${pager.items.length.toLocaleString('ko')}명${pager.done() ? ' · 끝까지 봤습니다' : ''}`;
     state.end.again(pager.done());
 }
 
 function actorCard(state, actor) {
     const name = actor.ko || actor.ja;
     const tags = bodyTags(actor.sizes);
+    const gaps = state.sort === 'missing' ? gapsOf(actor) : [];
     // 태그는 눌러서 거르므로 프로필 버튼 밖에 둔다(버튼 안에 버튼을 넣을 수 없다).
     return make('article', { className: 'fp-user' },
         button('', () => openActor(state.list.parentElement, state.ctx, actor.ja), { className: 'fp-open', title: `${name} 프로필 보기` },
             face(actor.images), make('strong', { textContent: name }, guessTag(actor)), actor.ko && make('small', { textContent: actor.ja }),
             sizesLabel(actor.sizes) && make('small', { textContent: sizesLabel(actor.sizes) })),
         tags.length > 0 && make('span', { className: 'body' }, ...tags.map(tag => bodyButton(state, tag, actor.sizes))),
+        gaps.length > 0 && make('span', { className: 'fp-gaps' }, ...gaps.map(key => make('span', { className: 'fp-badge', textContent: gapLabel(key) }))),
         make('small', { className: 'fp-recent', textContent: `${recentLabel(actor)}${actor.hot ? ' 🔥' : ''}` }),
-        followButton(state.ctx, actor, (err) => { state.note.textContent = `팔로우를 바꾸지 못했습니다. (${err.message})`; }));
+        followButton(state.ctx, actor, (err) => { state.note.textContent = `팔로우를 바꾸지 못했습니다. (${err.message})`; }),
+        gaps.length > 0 && copyButton(actor.ja, (text) => { state.note.textContent = text; }));
+}
+
+// 배우 프로필 주소(현재 페이지 + #actor=일본어명). Claude에게 넘겨 고쳐 달라고 할 때 쓴다.
+const actorAddress = (ja) => `${location.origin}${location.pathname}${actorHash(ja)}`;
+function copyButton(ja, say) {
+    return button('주소 복사', async () => {
+        const url = actorAddress(ja);
+        try {
+            await navigator.clipboard.writeText(url);
+            say(`주소를 복사했습니다: ${url}`);
+        } catch {
+            say(`복사하지 못했습니다. 이 주소를 직접 복사하세요: ${url}`);
+        }
+    }, { className: 'fp-copy', title: `${ja} 프로필로 바로 가는 주소를 복사합니다` });
+}
+// 주소의 #actor=를 바꾼다(새 기록을 남기지 않음). ja가 비면 지운다.
+function setHash(ja) {
+    if (actorFromHash(location.hash) === ja || (!ja && !location.hash)) return;
+    history.replaceState(null, '', ja ? actorHash(ja) : `${location.pathname}${location.search}`);
 }
 
 function showList(state) {
+    setHash('');
     state.profile.hidden = true;
     state.list.hidden = false;
     if (!state.started) {
@@ -315,8 +430,17 @@ function showList(state) {
 }
 
 // 배우 목록. 처음 부를 때 최근 언급 순으로 읽는다. 다시 부르면 목록으로 돌아온다.
+// 처음 부를 때 주소에 #actor=가 있으면 그 배우 프로필을 연다.
 export function mountPeople(section, ctx) {
-    showList(setupPeople(section, ctx));
+    const state = setupPeople(section, ctx);
+    const ja = !state.started && actorFromHash(location.hash);
+    if (ja) {
+        state.started = true;
+        sortActors(state, state.sort);
+        openActor(section, ctx, ja);
+        return;
+    }
+    showList(state);
 }
 
 // 몸매 태그를 거르기에 넣거나 빼고 배우 목록을 보인다(카드·프로필·요즘 뜨는 배우의 태그를 눌렀을 때).
@@ -336,6 +460,7 @@ export async function openActor(section, ctx, ja) {
     const state = setupPeople(section, ctx);
     const mine = ++state.opening;
     const back = button('← 배우 목록', () => showList(state), { className: 'fp-back' });
+    setHash(ja);
     state.list.hidden = true;
     state.profile.hidden = false;
     state.profile.replaceChildren(back, make('p', { className: 'fp-note', textContent: `${ja} 프로필을 읽는 중입니다.` }));
@@ -370,7 +495,8 @@ function profileView(state, { actor, works = [], posts = [] }) {
         subName(actor) && make('p', { textContent: subName(actor) }),
         ...nameLines(actor).map(text => make('p', { textContent: text })),
         bodyTags(actor.sizes).length > 0 && make('span', { className: 'body' }, ...bodyTags(actor.sizes).map(tag => bodyButton(state, tag, actor.sizes))),
-        make('div', {}, followButton(ctx, actor, fail)),
+        make('div', { className: 'fp-links' }, followButton(ctx, actor, fail),
+            copyButton(actor.ja, (text) => { status.hidden = false; status.textContent = text; })),
         sns.length > 0 && make('div', { className: 'fp-links', ariaLabel: 'SNS' }, ...sns.map(({ label, url, title }) => link(label, url, { title })))));
 
     const gallery = paths.length > 0 && block(`사진 ${paths.length}장`, make('div', { className: 'fp-gallery' }, ...paths.map((path) => {
