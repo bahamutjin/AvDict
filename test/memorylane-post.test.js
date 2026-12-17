@@ -68,6 +68,51 @@ describe('parseMemoryLanePost', () => {
         expect(codes).toEqual(['JUR-106', 'SSIS-001', 'SSIS-002']);
     });
 
+    it('예전 형식: h4·h5 제목(한 칸짜리 표 포함)과 목록 프로필을 읽는다', () => {
+        const list = (...lines) => `<ul>${lines.map(line => `<li>${line}</li>`).join('')}</ul>`;
+        const body = `
+            <h4><span></span><table><tbody><tr><td> 소노 리논(Rinon Sono, 園梨音) </td></tr></tbody></table></h4>${img('sono')}
+            ${list('품번 : SNOS-248', '출시일 : 2026.06.05', '제작사 : S1')}${list('생년월일 : 정보없음', '신체사이즈 : 165cm B87-W58-H88 F컵', '2026년 6월 데뷔')}
+            <p>소개<a href="#"><img src="${IMG}/button.png"></a></p>
+            <h4><table><tbody><tr><td>2010년</td></tr></tbody></table></h4>
+            <h5>줄리아(JULIA)</h5>${list('생년월일 : 1987-05-25', '2010 – 2025')}<p>둘째</p><p><img src="${IMG}/button.png">${img('julia')}</p>
+            <h4>추천 이유(Best)</h4><p>배우가 아님</p>`;
+        const { actors } = parseMemoryLanePost(page('신인소개', '6월 신인', body));
+        expect(actors).toEqual([
+            {
+                ko: '소노 리논', roman: 'Rinon Sono', ja: '園梨音', birth: '', height: '165cm', sizes: 'B87(F컵)-W58-H88',
+                debut: '2026-06-05', debutWork: 'SNOS-248', image: `${IMG}/sono.webp?ssl=1`, comment: '소개',
+            },
+            {
+                ko: '줄리아', roman: 'JULIA', ja: 'JULIA', birth: '1987-05-25', height: '', sizes: '',
+                debut: '', debutWork: '', image: `${IMG}/julia.webp?ssl=1`, comment: '둘째',
+            },
+        ]);
+        // 신인소개가 아닌 글의 품번은 추천 작품이고, 사진은 작품 커버다.
+        const other = parseMemoryLanePost(page('품번추천', '추천', body));
+        expect(other.actors[0]).toMatchObject({ debut: '2026-06', debutWork: '', image: '', comment: '' });
+        expect(other.works).toEqual([{ code: 'SNOS-248', title: '', actors: ['園梨音'], image: `${IMG}/sono.webp?ssl=1`, comment: '소개' }]);
+    });
+
+    it('예전 형식: 이름 뒤의 설명을 떼고, h4 아래 표에 출연이 있으면 작품으로 읽는다', () => {
+        const { actors, works } = parseMemoryLanePost(page('품번추천', '콜라보', `
+            <h4>코이부치 모모나(Momona Koibuchi, 恋渕ももな)｜지방공무원 출신</h4><p>소개</p>
+            <h4>가나 & 다라</h4>${img('ssni-311')}${table({ 품번: 'SSNI-311', 출연: '가나(Gana, 仮名)<br>다라(Dara, 多良)', 내용: '줄거리' })}
+            <h4>10위 IPX-726(2021-09-14)</h4>${table({ 출연: '마바(Maba, 馬場)' })}`));
+        expect(actors.map(a => a.ja)).toEqual(['恋渕ももな', '仮名', '多良', '馬場']);
+        expect(works).toEqual([
+            { code: 'SSNI-311', title: '가나 & 다라', actors: ['仮名', '多良'], image: `${IMG}/ssni-311.webp?ssl=1`, comment: '줄거리' },
+            { code: 'IPX-726', title: '', actors: ['馬場'], image: '', comment: '' },
+        ]);
+    });
+
+    it('추천 글에서 배우 이름 제목 아래의 품번은 추천 작품이다: 표지를 배우 사진으로, 출시일을 데뷔일로 쓰지 않는다', () => {
+        const { actors, works } = parseMemoryLanePost(page('품번추천', '신작 추천', `
+            <h2>가나(Gana, 仮名)</h2>${img('mida-844')}${table({ 품번: 'MIDA-844', 출시일: '2026.11.03', 내용: '줄거리' })}`));
+        expect(actors[0]).toMatchObject({ ja: '仮名', debut: '', debutWork: '', image: '', comment: '' });
+        expect(works).toEqual([{ code: 'MIDA-844', title: '', actors: ['仮名'], image: `${IMG}/mida-844.webp?ssl=1`, comment: '줄거리' }]);
+    });
+
     it('빈 글이면 빈 값을 돌려준다', () => {
         expect(parseMemoryLanePost('')).toEqual({ title: '', date: '', image: '', category: '', codes: [], actors: [], works: [], text: '' });
     });

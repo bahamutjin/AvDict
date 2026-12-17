@@ -345,7 +345,7 @@ it('메모리레인 일반 글: 품번·배우 태그와 프로필 빈 칸, 머�
     const pages = {
         [`${site}/category/new/`]: `<header class="ml-archive-header"><h1>신인소개</h1></header>
             <article class="ml-archive-card"><h2 class="ml-archive-post-title"><a href="${site}/rookie/">1월 신인</a></h2></article>`,
-        [`${site}/rookie/`]: `<meta property="article:published_time" content="2026-12-07T10:00:00+09:00"><h1>1월 신인</h1><div class="entry-content"><p>머리말</p>
+        [`${site}/rookie/`]: `<meta property="article:published_time" content="2026-12-07T10:00:00+09:00"><meta property="article:section" content="신인소개"><h1>1월 신인</h1><div class="entry-content"><p>머리말</p>
             <h2>히이라기 리츠(Ritsu Hiiragi, 柊りつ)</h2><table><tr><td>품번</td><td>MIDA-886</td></tr><tr><td>출시일</td><td>2027.01.05</td></tr><tr><td>소개</td><td>소개 글</td></tr></table></div>`,
     };
     const { collect } = setup(vi.fn());
