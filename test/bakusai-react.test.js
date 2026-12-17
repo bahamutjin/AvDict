@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
     bakusaiPageUrl, bakusaiReactionText, chunkReplies, cleanBakusaiReplies, groupBakusaiReplies, parseBakusaiPage,
     parseMergedGroups, parseReplyGroups, readBakusaiReplies,
@@ -121,4 +121,16 @@ it('레스가 많으면 나눠 묶고 합치며(호출 = 나눈 수 + 1), 순위
     const one = await groupBakusaiReplies({ title: 'スレ', replies: replies.slice(0, 3), ask });
     expect(one.calls).toBe(1);
     await expect(groupBakusaiReplies({ title: 'スレ', replies, ask: async () => 'エラー' })).rejects.toThrow('형식이 다른 답');
+});
+
+it('새 레스가 모두 뺄 레스({"none": true})거나 정리하고 남은 게 없으면 지난 묶음을 그대로 두고, 형식 오류에는 답 앞부분을 붙인다', async () => {
+    const previous = range(1, 11).map(no => ({ title: `묶음${no}`, rank: 1, lines: [{ say: '가슴 존나 이뻐', no }], note: '', nos: [no] }));
+    const replies = [{ no: 20, date: '', text: '自作自演乙ですね本当に' }];
+    const none = await groupBakusaiReplies({ title: 'スレ', replies, previous, ask: async () => '{"none": true}' });
+    expect(none.calls).toBe(1);
+    expect(none.groups).toHaveLength(11);
+    const ask = vi.fn();
+    expect(await groupBakusaiReplies({ title: 'スレ', replies: [], previous, ask })).toEqual({ groups: previous, calls: 0 });
+    expect(ask).not.toHaveBeenCalled();
+    await expect(groupBakusaiReplies({ title: 'スレ', replies, previous, ask: async () => '묶을 게 없습니다' })).rejects.toThrow('형식이 다른 답입니다("묶을 게 없습니다")');
 });

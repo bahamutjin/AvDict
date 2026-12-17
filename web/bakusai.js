@@ -247,6 +247,7 @@ export function groupPrompt(title, replies, target = 10) {
         + `비슷한 반응끼리 묶어 ${target}개 안팎의 묶음으로 나누고, 묶음마다 아래 형식의 JSON 한 줄만 한국어로 답해. 다른 말이나 코드 블록 표시는 쓰지 마.\n`
         + '{"title": "15자 안의 짧은 제목(유저 말투 괜찮음)", "rank": 순위 번호, "lines": [{"say": "유저 말투로 옮긴 말", "no": 레스 번호}, ...3~5개], "note": "분위기 한 줄 또는 빈 칸", "nos": [이 묶음에 넣은 레스 번호 모두]}\n'
         + '레스 하나는 한 묶음에만 넣어. 인사나 한두 낱말뿐인 의미 없는 레스와 빼는 레스는 어느 묶음에도 넣지 마. 순위 번호가 작은 묶음부터, 같은 순위면 레스가 많은 묶음부터 써.\n'
+        + '묶을 레스가 하나도 없으면(모두 빼는 레스이면) {"none": true} 한 줄만 답해.\n'
         + RULES + '레스("#번호: 본문"):\n' + replies.map(({ no, text }) => `#${no}: ${text}`).join('\n');
 }
 
@@ -337,28 +338,36 @@ export function parseMergedGroups(answer, groups) {
     return [...merged, ...rest];
 }
 
+// 오류 글에 붙일 답 앞부분(원인을 알 수 있게)
+const answerHead = answer => JSON.stringify(String(answer ?? '').slice(0, 200));
+
 // 순위(rank) 순, 같은 순위면 레스 많은 순. 순위가 없는 옛 묶음은 맨 뒤.
 const ordered = groups => [...groups].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99) || b.nos.length - a.nos.length || a.nos[0] - b.nos[0]);
 
 // 레스를 반응 묶음으로 요약한다. previous: 지난번 최종 묶음(새 레스와 합친다). ask(글) → AI 답.
 // 레스가 한 번에 넘길 만큼이고 이전 묶음이 없으면 한 번, 아니면 나눠 묶은 뒤 합친다(호출 수 = 나눈 수 + 1).
+// 새로 묶인 레스가 없으면(정리하고 남은 레스가 없거나 모두 뺄 레스) 지난 묶음을 그대로 돌려준다.
 export async function groupBakusaiReplies({ title, replies, previous = [], ask, size = 24000, target = 10 }) {
     let calls = 0;
     const chunks = chunkReplies(replies, size);
     const parts = [];
     for (const chunk of chunks) {
         calls++;
-        const groups = parseReplyGroups(await ask(groupPrompt(title, chunk, target)), chunk.map(reply => reply.no));
-        if (!groups.length) throw new Error('바쿠사이 반응 요약 실패: 형식이 다른 답입니다.');
-        parts.push(groups);
+        const answer = await ask(groupPrompt(title, chunk, target));
+        const groups = parseReplyGroups(answer, chunk.map(reply => reply.no));
+        // 새 레스가 모두 다툼·잡담이면 묶음이 없다({"none": true}). 그 밖의 빈 결과는 형식 오류.
+        if (!groups.length && !jsonLines(answer).some(data => data.none === true)) throw new Error(`바쿠사이 반응 요약 실패: 형식이 다른 답입니다(${answerHead(answer)})`);
+        if (groups.length) parts.push(groups);
     }
+    if (!parts.length) return { groups: ordered(previous), calls };
     if (!previous.length && parts.length === 1) return { groups: ordered(parts[0]).slice(0, target + 2), calls };
     const all = [...previous.map((group, i) => ({ ...group, id: `p${i + 1}` })),
         ...parts.flatMap((groups, n) => groups.map((group, i) => ({ ...group, id: `${String.fromCharCode(97 + n)}${i + 1}` })))];
     if (all.length <= target) return { groups: ordered(all.map(({ id, ...group }) => group)), calls };
     calls++;
-    const merged = parseMergedGroups(await ask(mergePrompt(title, all, target)), all);
-    if (!merged.length) throw new Error('바쿠사이 반응 합치기 실패: 형식이 다른 답입니다.');
+    const answer = await ask(mergePrompt(title, all, target));
+    const merged = parseMergedGroups(answer, all);
+    if (!merged.length) throw new Error(`바쿠사이 반응 합치기 실패: 형식이 다른 답입니다(${answerHead(answer)})`);
     return { groups: ordered(merged).slice(0, target + 2), calls };
 }
 
