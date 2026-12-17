@@ -24,8 +24,8 @@ import { createPeople } from './people.js';
 import { claudeCli, notesWithClaude, reactionsWithClaude, summarizeNotes, summarizeReactions } from './claude.js';
 import { BOARD_HEADER, WORK_HEADER, boardRows, sheetChanges, workRows } from './muse-sheet.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
-import { agyCli, koreanNameWithAgy, notesWithAgy, reactionsWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
-import { grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
+import { agyCli, ask as askAgy, koreanNameWithAgy, notesWithAgy, reactionsWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
+import { askCli, grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { isCensored, parseWords, toTranslate, translateInOrder } from './uncensor.js';
 import { watchVersion } from './version.js';
@@ -52,7 +52,7 @@ const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', impo
 const VIEWER = (() => { try { return parseEnv(readFileSync(ENV_FILE, 'utf-8')).AVDICT_ROLE === 'viewer'; } catch { return false; } })();
 // 보기 전용 PC에서 막는 주소(DB나 시트에 쓰거나 사이트를 읽는 일)
 const WRITES = new Set(['/api/feed-collect', '/api/feed-notes', '/api/muse-sync', '/api/feed-name', '/api/feed-save', '/api/feed-follow', '/api/feed-stop',
-    '/api/feed-post', '/api/feed-page', '/api/feed-work', '/api/feed-reactions', '/api/feed-sites']);
+    '/api/feed-post', '/api/feed-bakusai-react', '/api/feed-page', '/api/feed-work', '/api/feed-reactions', '/api/feed-sites']);
 const UNCENSORED = join(DATA, 'uncensored.json');
 const ACTRESS_CSV = actressCsv(ENV_FILE, DATA);
 const store = createPeople(DATA, { csv: ACTRESS_CSV });
@@ -489,6 +489,14 @@ const feed = createFeed({
     envFile: ENV_FILE, fetchPage, dataDir: DATA, describeWork, viewer: VIEWER,
     checkImage: readImage ? args => checkPost({ ...args, read: readImage, dataDir: DATA }) : undefined,
     summarize: text => (agyCli() ? summarizeWithAgy(text, agyCli()) : Promise.resolve('')),
+    // 바쿠사이 스레드 반응 묶기: agy, 한도에 걸리거나 실패하면 Grok CLI. 레스가 많아 길게 기다린다. 답(JSON 줄)은 web/bakusai.js가 검증한다.
+    async groupReplies(prompt) {
+        const errors = [];
+        const answer = text => (text ?? '').trim();
+        if (agyCli()) try { return await askAgy(prompt, agyCli(), { seconds: 300, check: answer }); } catch (err) { errors.push(err.message); }
+        if (grokCli()) try { return await askCli(prompt, grokCli(), answer, 300000); } catch (err) { errors.push(err.message); }
+        throw new Error(`바쿠사이 반응 요약 실패: ${errors.join(' / ') || 'agy와 Grok CLI가 없습니다.'}`);
+    },
     // 배우 정보에서 묶은 뒤 Turso와 맞춰야 피드에도 보인다.
     async linkNames(names) {
         for (const { ja, main, ko } of names) {
@@ -703,6 +711,7 @@ const API = {
     '/api/db-reads': () => Object.fromEntries([...readCounts].sort((a, b) => b[1] - a[1])),
     '/api/feed-post': ({ url, again }) => feed.collectPost({ url, again }),
     '/api/feed-page': ({ url, page }) => feed.collectPage({ url, page }),
+    '/api/feed-bakusai-react': ({ url, dry, fresh }) => feed.bakusaiReact({ url, dry: dry === true, fresh: fresh === true }),
     '/api/feed-collect': ({ url, pages, again, offline }) => feed.collect({ url, pages, again, offline }),
     '/api/feed-work-todo': ({ limit }) => feed.workTodo({ limit }),
     '/api/feed-work': ({ code }) => feed.fillWork({ code }),

@@ -7,6 +7,7 @@ import { extractCodes, koreaToday, parseKoneList, parseKonePost } from './kone.j
 import { parseKskList, parseKskPost } from './ksk.js';
 import { collectorOf, sitesFromSheet } from './feed-sites.js';
 import { FORUMS } from './forum-sites.js';
+import { bakusaiReactionText, bakusaiThreadUrl, cleanBakusaiReplies, groupBakusaiReplies, readBakusaiReplies } from './bakusai.js';
 import { pickPhotos, tweetIdOf, tweetImages } from './tweets.js';
 import { parseMemoryLaneList } from './memorylane.js';
 import { parseMemoryLanePost } from './memorylane-post.js';
@@ -148,8 +149,9 @@ const summaryLine = (summary, { ja, ko }) => (summary.split('\n').find(line => l
 // react(배우, 게시물): 배우 이름으로 모은 X 게시물 요약(web/agy.js의 reactionsWithAgy). 없으면 게시물만 저장한다.
 // summarize(글): 블로그 본문 요약. 없거나 실패하면 요약 없이 저장한다.
 // notes(글): 글 × 배우·품번 정리(summarizeNotes). 뮤즈 시트와 같은 메모·요약·평가 태그를 만든다.
+// groupReplies(글): 바쿠사이 스레드 레스를 반응 묶음(JSON 줄)으로 나누는 AI 호출(web/bakusai.js의 groupPrompt, agy → Grok CLI). 없으면 바쿠사이도 summarize를 쓴다.
 // checkImage({ url, image, query }): 코네 글 대표 이미지의 글자를 읽어 DB와 대조하고 빈 칸을 채운다(web/post-ocr.js의 checkPost, 맥만).
-export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, checkImage, viewer = false }) {
+export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, checkImage, groupReplies, viewer = false }) {
     let cache;
     // 공개 사이트 글의 원문. 파서를 고친 뒤 사이트에 다시 접속하지 않고 다시 읽는다(코네는 남기지 않음).
     const raw = createRawStore(join(dataDir, 'feed-raw'));
@@ -584,7 +586,42 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         'www.inven.co.kr': { list: parseInvenList, post: parseInvenPost, page: (base, n) => `${base}?p=${n}`, author: '인벤', onlyTagged: true, isList: path => /^\/board\/webzine\/2097\/?$/.test(path) },
         ...FORUMS,
     };
-    async function collectBlog({ url, pages = 1, again = false }) {
+    // 바쿠사이 스레드의 모든 쪽 레스를 반응 묶음으로 요약한다. 지난번에 읽은 마지막 레스 뒤부터만 읽고, 새 레스만 묶어 지난 묶음과 합친다.
+    // 상태 파일 data/bakusai-react/<tid>.json: { url, title, replies(정리한 레스), groups(최종 묶음), first, last, updated }
+    // fresh: 모아 둔 레스 전체를 처음부터 다시 묶는다(쪽은 새 레스만 읽음). dry: 상태 파일을 쓰지 않는다.
+    async function threadReactions(url, first, readPage, { fresh = false, dry = false } = {}) {
+        const file = join(dataDir, 'bakusai-react', `${url.match(/tid=(\d+)/)[1]}.json`);
+        const kept = JSON.parse(await readFile(file, 'utf8').catch(() => 'null'));
+        const after = kept?.last ?? 0;
+        const read = await readBakusaiReplies(url, first, readPage, { after });
+        const newOnes = read.replies.filter(reply => reply.no > after);
+        const title = read.title || kept?.title || '';
+        const report = { pages: read.pages, newReplies: newOnes.length, calls: 0 };
+        if (kept && !newOnes.length && !fresh) return { ...report, summary: kept.summary, groups: kept.groups };
+        const cleaned = cleanBakusaiReplies(newOnes);
+        const had = new Set((kept?.replies ?? []).map(reply => reply.no));
+        const replies = [...(kept?.replies ?? []), ...cleaned.filter(reply => !had.has(reply.no))];
+        const { groups, calls } = await groupBakusaiReplies({ title, ask: groupReplies, ...(fresh || !kept ? { replies } : { replies: cleaned, previous: kept.groups }) });
+        const state = {
+            url, title, first: Math.min(kept?.first ?? Infinity, ...newOnes.map(reply => reply.no)), last: Math.max(after, ...newOnes.map(reply => reply.no)),
+            replies, groups, updated: new Date().toISOString(),
+        };
+        state.summary = bakusaiReactionText(state);
+        if (!dry) await save(file, JSON.stringify(state));
+        return { ...report, calls, cleaned: replies.length, first: state.first, last: state.last, summary: state.summary, groups };
+    }
+
+    // 바쿠사이 스레드 하나의 반응을 다시 요약한다(scripts/bakusai-react.mjs). dry면 DB와 상태 파일을 바꾸지 않고 결과만 돌려준다.
+    async function bakusaiReact({ url, dry = false, fresh = false }) {
+        const address = bakusaiThreadUrl(url);
+        if (!address) throw new Error('바쿠사이 스레드 주소를 확인하세요.');
+        if (!groupReplies) throw new Error('반응을 요약할 AI가 없습니다.');
+        if (!dry) return collectBlog({ url: address, again: true, fresh });
+        const readPage = async (page) => { const html = await fetchPage(page, 'body'); await new Promise(r => setTimeout(r, 3000)); return html; };
+        return threadReactions(address, await readPage(address), readPage, { dry: true, fresh });
+    }
+
+    async function collectBlog({ url, pages = 1, again = false, fresh = false }) {
         const domain = new URL(url).hostname;
         const site = BLOGS[domain] ?? BLOGS[`www.${domain}`] ?? BLOGS[domain.replace(/^www\./, '')];
         if (!site) throw new Error('수집할 수 있는 주소가 아닙니다.');
@@ -624,7 +661,17 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                     return;
                 }
                 const host = new URL(address).hostname;
-                const summary = summarize ? await summarize(post.text).catch(() => '') : '';
+                // 바쿠사이 스레드는 모든 쪽의 레스를 반응 묶음으로 요약한다. 사람 확인 오류는 그대로 넘기고, AI가 실패하면 지난 요약을 둔다.
+                let summary = '';
+                if (site.reactions && groupReplies) {
+                    try {
+                        result.reactions = await threadReactions(address, html, readPage, { fresh });
+                        summary = result.reactions.summary;
+                    } catch (err) {
+                        if (/사람 확인/.test(err.message)) throw err;
+                        result.reactionError = err.message;
+                    }
+                } else if (summarize) summary = await summarize(post.text).catch(() => '');
                 const image = post.image && URL.canParse(post.image) ? await coverImage(run, post.image, host, address).catch(() => null) : null;
                 const statements = articleRows({ url: address, domain: host, source: url, category: post.category || '', title: post.title, author: site.author, date: post.date, summary, image });
                 for (const code of post.codes) statements.push(tagRow(address, '품번', code));
@@ -1069,7 +1116,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return kinds.size;
     }
 
-    return { show, posts, trending, admin, savePost, follow, search, postDetail, actor, actorList, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
+    return { show, posts, trending, admin, savePost, follow, search, postDetail, actor, actorList, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, bakusaiReact, saveSites, updateReactions, decideName, workTodo, fillWork };
 }
 
 // 목록의 2쪽부터 last쪽까지 읽어 first 뒤에 붙인다. 한 쪽의 글이 모두 이미 읽은 글이면(isNew가 모두 false)

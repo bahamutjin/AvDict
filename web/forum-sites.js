@@ -44,6 +44,7 @@ export const FORUMS = {
     'bakusai.com': {
         list: (html, url) => ({ urls: parseBakusaiList(html, url).map(item => item.url), lastPage: 1 }), post: bakusaiPost,
         page: base => base,
-        author: '바쿠사이', onlyTagged: true, browser: true, isList: path => path.startsWith('/thr_tl/'),
+        // reactions: 스레드의 모든 쪽 레스를 반응 묶음으로 요약한다(web/feed.js threadReactions).
+        author: '바쿠사이', onlyTagged: true, browser: true, reactions: true, isList: path => path.startsWith('/thr_tl/'),
     },
 };
