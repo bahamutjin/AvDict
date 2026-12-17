@@ -166,7 +166,7 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #feed .card ul.digests{max-height:none;overflow:visible;margin:0}#feed .digests li{display:flex;flex-direction:column;gap:4px}
 #feed .memo{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 #feed .mark{font-size:12px;padding:0 7px;color:var(--soft)}
-#feed .body{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}#feed .fp-user .body{justify-content:center}#feed .body button.mark{min-height:0;cursor:pointer}#feedTrending .body{margin:-4px 0 6px 60px}#feed .body button.mark:hover{color:var(--ink);border-color:var(--main)}
+#feed .body{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}#feed .fp-user .body{justify-content:center}#feed .body button.mark{min-height:0;cursor:pointer}#feedTrending .body{margin:-4px 0 6px 60px}#feed .body button.mark:hover,#feed .body button.mark[aria-pressed=true]{color:var(--ink);border-color:var(--main)}
 #feed .expiry.soon{border-color:var(--bad);color:var(--bad);font-weight:600}#feed .expiry.past{opacity:.5}
 #feed .clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 #feedNames ul,#feedEmpty ul{margin:8px 0;padding:0;list-style:none}

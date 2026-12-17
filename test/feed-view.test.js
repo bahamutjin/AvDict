@@ -187,4 +187,6 @@ it('배우 목록을 몸매 태그로 거른다', async () => {
     expect((await readActorPage(run, counts, { limit: 1 }, sizes)).next).toBe(1);
     expect((await readActorPage(run, counts, { body: '빈유', limit: 1 }, sizes)).next).toBe(null);
     expect((await readActorPage(run, counts, { body: '슬렌더', limit: 1 }, sizes)).next).toBe(1);   // 가, 나
+    expect((await readActorPage(run, counts, { body: ['슬렌더', '폭유'], limit: 1 }, sizes)).next).toBe(null);   // 나만
+    expect((await readActorPage(run, counts, { body: [], limit: 1 }, sizes)).next).toBe(1);
 });

@@ -310,11 +310,12 @@ export async function readPostDetail(run, { url }) {
 }
 
 // 배우 목록 한 쪽: counts는 [[ja, 전체 글 수, 최근 30일 글 수]](최근 순). before는 지난 쪽의 next(몇 번째부터).
-// body: 몸매 태그(web/body-tags.js). 주면 그 태그가 붙는 배우만. sizes: ja → 쓰리사이즈
+// body: 몸매 태그(web/body-tags.js) 하나나 목록. 주면 그 태그가 모두 붙는 배우만. sizes: ja → 쓰리사이즈
 export async function readActorPage(run, counts, { before = 0, limit = 40, sort = 'recent', body = '' } = {}, sizes = new Map()) {
     const [followed] = (await run([["SELECT 값 FROM 팔로우 WHERE 종류 = '배우'"]])).map(values);
     const follows = new Set(followed.flat());
-    const list = counts.filter(([ja]) => (sort !== 'followed' || follows.has(ja)) && (!body || bodyTags(sizes.get(ja)).includes(body)));
+    const wanted = [body].flat().filter(Boolean);   // 하나(글자)나 여러 개(목록). 여러 개면 모두 붙는 배우만
+    const list = counts.filter(([ja]) => (sort !== 'followed' || follows.has(ja)) && wanted.every(tag => bodyTags(sizes.get(ja)).includes(tag)));
     const start = Number(before) || 0;
     const page = list.slice(start, start + Math.min(Number(limit) || 40, 80));
     const { actors } = await entitiesOf(run, page.map(([ja]) => ['배우', ja]));

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createListPager, nameLines, profileRows, recentLabel, savedFilter, snsLinks, sortOf, sortReactionPosts, sortWorks, subName } from '../web/feed-people.js';
+import { createListPager, nameLines, profileRows, recentLabel, savedFilter, snsLinks, sortOf, sortReactionPosts, sortWorks, subName, toggleTag } from '../web/feed-people.js';
 
 it('프로필 표는 빈 값을 빼고 정한 순서로, 숫자만인 키에 cm를 붙인다', () => {
     const actor = { sizes: 'B88 W58 H86', birth: '1999-01-02', height: '160', debut: '', label: 'S1', agency: ' ', home: '도쿄', active: { from: '2019', to: '', back: '', text: '', retired: false } };
@@ -69,4 +69,10 @@ it('같은 커서가 다시 오면 끝으로 본다', async () => {
     expect(pager.done()).toBe(false);
     await pager.more();
     expect(pager.done()).toBe(true);
+});
+
+it('몸매 태그 거르기: 누르면 넣고, 다시 누르면 뺀다', () => {
+    expect(toggleTag([], '슬렌더')).toEqual(['슬렌더']);
+    expect(toggleTag(['슬렌더'], '폭유')).toEqual(['슬렌더', '폭유']);
+    expect(toggleTag(['슬렌더', '폭유'], '슬렌더')).toEqual(['폭유']);
 });
