@@ -392,6 +392,7 @@ li{overflow-wrap:anywhere}
 <script type="module">
 import { createCheck } from '/check.js';
 import { createFeedTab, roleTexts } from '/feed-tab.js';
+import { actorFromHash } from '/feed-people.js';
 import { createGather } from '/gather.js';
 import { createSheets } from '/sheets.js';
 import { createSubtitles } from '/subtitles.js';
@@ -1176,6 +1177,15 @@ $('tabCheck').onclick = () => showTab('tabCheck');
 $('tabGather').onclick = () => showTab('tabGather');
 $('tabFeed').onclick = () => showTab('tabFeed');
 $('topFolder').onclick = () => showTab(folderTab);
+// 주소가 #actor=<배우>이면 JAV 포털 → 배우 → 그 배우 프로필. 피드를 처음 열 때는 feedTab.show()가 주소를 읽는다.
+function showActorHash() {
+    if (!actorFromHash(location.hash)) return;
+    const started = feedTab.started;
+    showTab('tabFeed');
+    if (started) feedTab.openHash();
+}
+showActorHash();
+addEventListener('hashchange', showActorHash);
 
 $('openAlias').onclick = () => openAlias();
 $('closeAlias').onclick = () => $('alias').close();

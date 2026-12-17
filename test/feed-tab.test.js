@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, isClip, fillsFrame, samePosts, bodyTags, roleTexts } from '../web/feed-tab.js';
+import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, isClip, fillsFrame, samePosts, bodyTags, roleTexts, hashAction } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
 const index = indexFeed({
@@ -196,4 +196,13 @@ it('보기 전용 PC는 제목·표시가 다르고 수집 관리 안내를 넣�
     expect(collector).toMatchObject({ role: 'collector', label: '수집용', title: 'AvDict 폴더 조회 · 수집용' });
     expect(collector.hint).toContain('새 글 가져오기는 수집 관리에 있습니다.');
     expect(collector.empty).toBe('보여 줄 글이 없습니다. 수집 관리에서 새 글을 가져오세요.');
+});
+
+it('주소의 #actor=: 배우 목록을 처음 열면 mount, 연 뒤에는 프로필만 open, 배우가 없으면 할 일 없음', () => {
+    const hash = `#actor=${encodeURIComponent('相沢みなみ')}`;
+    expect(hashAction(hash, false)).toBe('mount');
+    expect(hashAction(hash, true)).toBe('open');
+    expect(hashAction('', false)).toBe('');
+    expect(hashAction('#actor=', true)).toBe('');
+    expect(hashAction('#other', true)).toBe('');
 });

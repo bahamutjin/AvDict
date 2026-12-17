@@ -4,7 +4,7 @@ import { mountExplore } from './feed-explore.js';
 import { bodyTags } from './body-tags.js';
 
 export { bodyTags };
-import { mountPeople, mountSaved, openActor, showBodyTag } from './feed-people.js';
+import { actorFromHash, mountPeople, mountSaved, openActor, showBodyTag } from './feed-people.js';
 import { mountOppai, openOppai, progressLabel } from './feed-oppai.js';
 
 // 띄어쓰기, 대소문자, 품번의 -는 무시하고 찾는다.
@@ -191,6 +191,10 @@ const photo = (path, alt, onerror) => (isClip(path)
     : make('img', { loading: 'lazy', alt, onerror, src: imageUrl(path) }));
 
 // viewer: 보기 전용 PC인지(Promise<boolean>). index.html이 페이지를 열 때 한 번 받아 넘긴다.
+// 주소의 #actor=로 할 일. started: 배우 목록을 연 적이 있는지
+// 'mount': 배우 목록을 처음 열며 그 배우 프로필로(mountPeople이 주소를 읽는다), 'open': 프로필만 연다, '': 주소에 배우가 없다
+export const hashAction = (hash, started) => (!actorFromHash(hash) ? '' : started ? 'open' : 'mount');
+
 export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }) {
     const pager = createPager(api);
     let admin = null;   // /api/feed-admin 응답
@@ -217,6 +221,13 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
     const showOppai = (ja) => { go('feedOppai'); openOppai($('feedOppai'), oppaiCtx, ja); };
     const people = { api: (path, body) => known(path.replace(/^\/api\//, ''), body), postCard: (post) => postCard(post), showHome, openOppai: showOppai };
     const openProfile = (ja) => { go('feedActors', false); openActor($('feedActors'), people, ja).catch(err => say(err.message, true)); };
+    let peopleStarted = false;   // 배우 목록을 연 적이 있는지(처음 열 때만 mountPeople이 주소의 #actor=를 읽는다)
+    // 주소의 #actor= 배우 프로필을 연다(배우 메뉴가 골라진다).
+    function openHash() {
+        const action = hashAction(location.hash, peopleStarted);
+        if (action === 'open') openProfile(actorFromHash(location.hash));
+        if (action === 'mount') go('feedActors');
+    }
     let explored = false;
 
     // 메뉴: 고른 칸만 보인다. mount: 배우 칸을 목록으로 돌릴지(프로필로 갈 때는 false)
@@ -231,7 +242,10 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
             explored = true;
             mountExplore($('feedExplore'), { api: known, openActor: openProfile, showHome });
         }
-        if (pane === 'feedActors' && mount) mountPeople($('feedActors'), people);
+        if (pane === 'feedActors' && mount) {
+            peopleStarted = true;
+            mountPeople($('feedActors'), people);
+        }
         if (pane === 'feedSaved') mountSaved($('feedSaved'), people);
         if (pane === 'feedOppai') {
             mountOppai($('feedOppai'), oppaiCtx);
@@ -294,6 +308,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
         const tags = bodyTags(sizes);
         return tags.length ? make('span', { className: 'body' }, ...tags.map(tag => button(tag, () => {
             go('feedActors', false);
+            peopleStarted = true;
             showBodyTag($('feedActors'), people, tag);
         }, { className: 'badge mark', title: `${sizes} · ${tag} 거르기 넣기/빼기`, ariaPressed: String(chosenTags.includes(tag)) }))) : null;
     }
@@ -604,10 +619,13 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
                 $('feedMenu').querySelector('[data-pane=feedAdmin]')?.remove();
             });
             home();
+            openHash();   // 주소가 #actor=이면 곧바로 그 배우 프로필
             loadTrending().catch(err => say(err.message, true));
             loadOppaiProgress().catch(() => {});   // 진행 표시는 못 받아도 알리지 않는다.
             setInterval(() => loadOppaiProgress().catch(() => {}), 30000);
         },
         refresh,
+        openHash,
+        get started() { return started; },
     };
 }
