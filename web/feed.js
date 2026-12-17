@@ -148,7 +148,8 @@ const summaryLine = (summary, { ja, ko }) => (summary.split('\n').find(line => l
 // react(배우, 게시물): 배우 이름으로 모은 X 게시물 요약(web/agy.js의 reactionsWithAgy). 없으면 게시물만 저장한다.
 // summarize(글): 블로그 본문 요약. 없거나 실패하면 요약 없이 저장한다.
 // notes(글): 글 × 배우·품번 정리(summarizeNotes). 뮤즈 시트와 같은 메모·요약·평가 태그를 만든다.
-export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, viewer = false }) {
+// checkImage({ url, image, query }): 코네 글 대표 이미지의 글자를 읽어 DB와 대조하고 빈 칸을 채운다(web/post-ocr.js의 checkPost, 맥만).
+export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, checkImage, viewer = false }) {
     let cache;
     // 공개 사이트 글의 원문. 파서를 고친 뒤 사이트에 다시 접속하지 않고 다시 읽는다(코네는 남기지 않음).
     const raw = createRawStore(join(dataDir, 'feed-raw'));
@@ -956,6 +957,11 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         const result = { url, images: images.length, saved: paths.length, failed: images.length - paths.length, codes, actors };
         const works = describeWork ? await saveWorks(run, url, codes, describeWork) : [];
         if (works.length) cache = null;   // 새로 더한 배우를 다음 글에서 찾게 한다.
+        // 사진 글자 대조는 품번 조회 뒤에 한다(조회로 못 채운 칸만 채움). 실패해도 수집은 계속한다.
+        if (checkImage && paths[0] && codes.length) {
+            await checkImage({ url, image: join(dataDir, paths[0]), query: async statements => (await run(statements)).map(values) })
+                .catch(err => console.log(`사진 글자 대조 실패 ${url}: ${err.message.split('\n')[0]}`));
+        }
         // 이 글에 나온 배우마다 글의 첫 이미지를 대표 이미지로 둔다.
         const named = new Set([...actors, ...works.flatMap(work => work.cast.map(actor => actor.ja).filter(Boolean))]);
         if (paths[0] && named.size) {

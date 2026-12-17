@@ -31,6 +31,7 @@ import { isCensored, parseWords, toTranslate, translateInOrder } from './uncenso
 import { watchVersion } from './version.js';
 import { updateWorks, worksIn } from './works.js';
 import { createFeed } from './feed.js';
+import { checkPost, ocrReader } from './post-ocr.js';
 import { readCounts, readLabel } from './turso.js';
 import { createBridge } from './bridge.js';
 import { actressCsv, chooseFolder, otherDrives, prepareChooser, showFolder } from './platform.js';
@@ -481,9 +482,12 @@ async function chooseSize({ ja, site }) {
 
 // 평소 쓰는 Chrome의 확장 프로그램으로 페이지를 읽는다.
 const fetchPage = (url, readySelector) => bridge.read(url, readySelector);
+// 코네 글 사진의 글자를 읽어 작품 정보 빈 칸을 채운다(맥에서 수집할 때만, web/post-ocr.js).
+const readImage = VIEWER ? null : ocrReader(fileURLToPath(new URL('..', import.meta.url)));
 // 블로그 글 요약은 Gemini AI Pro(agy)에 맡긴다. 없으면 요약 없이 저장한다.
 const feed = createFeed({
     envFile: ENV_FILE, fetchPage, dataDir: DATA, describeWork, viewer: VIEWER,
+    checkImage: readImage ? args => checkPost({ ...args, read: readImage, dataDir: DATA }) : undefined,
     summarize: text => (agyCli() ? summarizeWithAgy(text, agyCli()) : Promise.resolve('')),
     // 배우 정보에서 묶은 뒤 Turso와 맞춰야 피드에도 보인다.
     async linkNames(names) {
