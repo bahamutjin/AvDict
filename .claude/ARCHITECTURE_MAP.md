@@ -20,6 +20,7 @@ web/version.js       켜진 뒤 코드가 바뀌었는지 확인
 web/platform.js      Windows·macOS에 따라 다른 부분(폴더 선택 창, 폴더 열기, 브라우저 열기, 배우 CSV 위치)
 web/windows.js, web/choose-folder.ps1   Windows 폴더 선택 창(platform.js가 부름)
 web/bridge.js        서버와 Chrome 확장 프로그램 연결(할 일을 주고 HTML을 받음)
+web/wait-limit.js    사람 확인을 기다리는 시간(요일·시각·공휴일). 공휴일 목록은 해마다 더함
 extension/           평소 쓰는 Chrome에서 페이지를 읽는 확장 프로그램. 고치면 manifest.json의 version을 올림
 web/paths.js         Windows 경로 함수(서버와 페이지가 함께 사용)
 web/save.js          파일 저장과 잠긴 파일(Excel) 안내

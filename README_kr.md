@@ -273,7 +273,7 @@ curl -sL --connect-timeout 5 "https://www.google.com" -o /dev/null -w "Google: %
 | JAVBUS | [javbus.com](https://www.javbus.com) | 빠른 속도, 풍부한 데이터 |
 | NJAV | [njav.com](https://www.njav.com) | 높은 커버리지, Cookie 불필요 |
 | AVJB | [avjb.com](https://avjb.com) | FC2-PPV 전용, 한국어 제목과 재생 시간 |
-| JavLibrary | [javlibrary.com](https://www.javlibrary.com) | 상세한 메타데이터, 평점 정보. macOS에서는 Google Chrome 탭을 열어 조회 (보기 → 개발자 → Apple Events의 자바스크립트 허용 필요, 사람 확인 창이 뜨면 직접 완료. 완료할 때까지 최대 30분 기다리며, 탭을 닫으면 건너뜀) |
+| JavLibrary | [javlibrary.com](https://www.javlibrary.com) | 상세한 메타데이터, 평점 정보. macOS에서는 Google Chrome 탭을 열어 조회 (보기 → 개발자 → Apple Events의 자바스크립트 허용 필요, 사람 확인 창이 뜨면 직접 완료. 평일 오전 8시~오후 7시에는 3분, 공휴일·주말과 나머지 시간에는 10분 기다리며, 탭을 닫으면 건너뜀) |
 | JAVDB | [javdb.com](https://javdb.com) | 가장 포괄적, Cookie 권장 (비로그인 조회 제한 있음) |
 
 ---

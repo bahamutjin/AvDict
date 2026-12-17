@@ -1,5 +1,6 @@
 import { readFileSync } from 'fs';
 import { randomUUID } from 'crypto';
+import { challengeLimit } from './wait-limit.js';
 
 const MANIFEST = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf-8'));
 export const VERSION = MANIFEST.version;
@@ -56,7 +57,7 @@ export function createBridge({ holdMs = 20000, connectMs = 40000, lostMs = 60000
                 done(value);
             }
             jobs.set(id, {
-                task: { id, kind, url, selector },
+                task: { id, kind, url, selector, challengeMs: challengeLimit() },
                 finish: (result) => (result.error ? settle(reject, explain(result, address.host)) : settle(resolve, result.html)),
             });
             const [first] = waiting;
