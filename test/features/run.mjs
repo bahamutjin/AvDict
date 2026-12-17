@@ -79,6 +79,7 @@ async function up() {
     for (const stream of [server.stdout, server.stderr]) stream.setEncoding('utf8').on('data', (text) => { log += text; });
     for (let i = 0; i < 80 && !log.includes('이 창을 닫으면'); i++) await sleep(250);
     check(log.includes('이 창을 닫으면'), `켜지지 않음: ${log}`);
+    return log;
 }
 // 선택 창이 스스로 닫히는지 보려고 하위 프로세스는 남기고 서버만 끈다.
 const down = () => MAC
@@ -128,9 +129,14 @@ try {
         await c.go(PAGE);
         same(await c.js('document.title'), 'AvDict 폴더 조회');
     });
-    await test('1.2', '이미 켜져 있으면 화면만 연다', () => {
-        const text = execFileSync(...START, { cwd: REPO, env, encoding: 'utf8', windowsHide: true });
-        check(text.includes('이미 켜져 있어'), text);
+    await test('1.2', '이미 켜져 있으면 그 서버를 끄고 새로 켠다', async () => {
+        const old = server;
+        const before = await c.js(`fetch('/api/version').then(r=>r.text())`).catch(() => '');
+        const log = await up();
+        check(log.includes('끄고 새로 켭니다'), log);
+        old.kill();   // 서버가 꺼진 뒤 키 입력을 기다리는 이전 시작 스크립트
+        await c.go(PAGE);
+        same(await c.js('document.title'), 'AvDict 폴더 조회', `새 서버 응답 없음(이전: ${before.slice(0, 80)})`);
     });
     await test('1.3', '꺼지면 한국어로 알리고, 다시 켜면 이어서 쓴다', async () => {
         down();

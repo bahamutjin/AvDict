@@ -1,6 +1,6 @@
 // Windows와 macOS에서 다르게 동작하는 부분. process.platform으로 고른다.
 // 폴더 선택 창, 탐색기(Finder)로 폴더 열기, 브라우저 열기, 배우 CSV 위치, 다른 드라이브 목록.
-import { spawn } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'fs';
 import { join } from 'path';
 import { parseEnv } from 'util';
@@ -23,10 +23,59 @@ const MAC_CHOOSER = [
     'end run',
 ];
 
+// 명령을 실행하고 표준 출력을 돌려준다. 실패해도 멈추지 않고 ''를 준다(끌 것이 없거나 이미 꺼진 경우).
+const quiet = (file, args) => new Promise(resolve => execFile(file, args, { windowsHide: true }, (err, out) => resolve(err ? '' : String(out))));
+
+// 맥: 그 tty를 쓰는 Terminal 창을 닫는다.
+const CLOSE_TERMINAL = [
+    'on run argv',
+    'tell application "Terminal"',
+    'repeat with w in windows',
+    'repeat with t in tabs of w',
+    'if tty of t is (item 1 of argv) then',
+    'close w',
+    'return',
+    'end if',
+    'end repeat',
+    'end repeat',
+    'end tell',
+    'end run',
+];
+
 // 쓰는 함수를 넘겨 시험할 수 있게 한다. platform은 process.platform 값('win32', 'darwin').
 export function createPlatform({ platform = process.platform, run = spawn, exists = existsSync, env = process.env,
-    list = readdirSync, real = realpathSync } = {}) {
+    list = readdirSync, real = realpathSync, output = quiet, self = { pid: process.pid, ppid: process.ppid } } = {}) {
     const mac = platform === 'darwin';
+
+    // port에서 듣고 있는 서버를 끄고, 그 서버를 띄운 창(맥 Terminal, 윈도우 명령 창)도 닫는다. 이 프로그램이 뜬 창은 닫지 않는다.
+    // AvDict인지는 부르는 쪽(web/start.js)이 확인한다. 끈 프로세스 수를 돌려준다.
+    async function stopServer(port) {
+        if (mac) {
+            const pids = (await output('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'])).split(/\s+/).filter(Boolean);
+            const own = (await output('ps', ['-o', 'tty=', '-p', String(self.pid)])).trim();
+            for (const pid of pids) {
+                const tty = (await output('ps', ['-o', 'tty=', '-p', pid])).trim();
+                await output('kill', [pid]);
+                if (!/^ttys\d+$/.test(tty) || tty === own) continue;
+                // 서버가 꺼지면 start-web.command가 키 입력을 기다리므로 그 창의 셸까지 끝낸 뒤 창을 닫는다.
+                await output('pkill', ['-KILL', '-t', tty]);
+                await output('osascript', [...CLOSE_TERMINAL.flatMap(line => ['-e', line]), `/dev/${tty}`]);
+            }
+            return pids.length;
+        }
+        const pids = new Set((await output('netstat', ['-ano', '-p', 'tcp'])).split(/\r?\n/)
+            .map(line => line.trim().split(/\s+/))
+            .filter(([, local, , state]) => state === 'LISTENING' && local?.endsWith(`:${port}`))
+            .map(cols => cols[4]));
+        for (const pid of pids) {
+            // 부모가 start-web.cmd의 명령 창(cmd.exe)이면 창째 끈다(/T: 자식인 node도 함께).
+            const [parent, name] = (await output('powershell.exe', ['-NoProfile', '-Command',
+                `$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}'; $q = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ParentProcessId)"; "$($p.ParentProcessId) $($q.Name)"`])).trim().split(' ');
+            const target = name?.toLowerCase() === 'cmd.exe' && Number(parent) !== self.ppid ? parent : pid;
+            await output('taskkill', ['/PID', String(target), '/T', '/F']);
+        }
+        return pids.size;
+    }
 
     // 맥은 osascript가 바로 뜨므로 미리 준비하지 않는다. 다시 부르거나 signal이 중단되면 떠 있던 창을 닫는다.
     let opened = null;
@@ -114,9 +163,10 @@ export function createPlatform({ platform = process.platform, run = spawn, exist
         chooseFolder: mac ? chooseOnMac : windows.chooseFolder,
         showFolder,
         openPage,
+        stopServer,
         actressCsv,
         otherDrives,
     };
 }
 
-export const { prepareChooser, chooseFolder, showFolder, openPage, actressCsv, otherDrives } = createPlatform();
+export const { prepareChooser, chooseFolder, showFolder, openPage, stopServer, actressCsv, otherDrives } = createPlatform();

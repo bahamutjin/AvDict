@@ -137,3 +137,50 @@ describe('배우 CSV 위치', () => {
         }
     });
 });
+
+describe('이미 켜진 서버 끄기', () => {
+    // 명령마다 정한 출력을 돌려주고 부른 명령을 남긴다.
+    function fakeOutput(answers) {
+        const calls = [];
+        const output = async (file, args) => {
+            calls.push([file, ...args].join(' '));
+            return answers.find(([pattern]) => pattern.test([file, ...args].join(' ')))?.[1] ?? '';
+        };
+        return { output, calls };
+    }
+
+    it('맥: 서버를 끄고, 그 서버를 띄운 Terminal 창의 셸을 끝낸 뒤 창을 닫는다', async () => {
+        const { output, calls } = fakeOutput([[/^lsof/, '501\n'], [/^ps .* 77$/, 'ttys009\n'], [/^ps .* 501$/, 'ttys003\n']]);
+        const { stopServer } = createPlatform({ platform: 'darwin', output, self: { pid: 77, ppid: 70 } });
+        expect(await stopServer(4310)).toBe(1);
+        expect(calls.slice(0, 5)).toEqual(['lsof -ti tcp:4310 -sTCP:LISTEN', 'ps -o tty= -p 77', 'ps -o tty= -p 501', 'kill 501', 'pkill -KILL -t ttys003']);
+        expect(calls[5]).toMatch(/^osascript .*\/dev\/ttys003$/);
+    });
+
+    it('맥: 창 없이 띄운 서버나 이 프로그램과 같은 창이면 서버만 끈다', async () => {
+        for (const tty of ['??', 'ttys009']) {
+            const { output, calls } = fakeOutput([[/^lsof/, '501'], [/^ps .* 77$/, 'ttys009'], [/^ps .* 501$/, tty]]);
+            await createPlatform({ platform: 'darwin', output, self: { pid: 77, ppid: 70 } }).stopServer(4310);
+            expect(calls.at(-1)).toBe('kill 501');
+        }
+    });
+
+    it('맥: 켜진 서버가 없으면 아무것도 끄지 않는다', async () => {
+        const { output, calls } = fakeOutput([]);
+        expect(await createPlatform({ platform: 'darwin', output }).stopServer(4310)).toBe(0);
+        expect(calls.some(call => /^(kill|pkill|osascript)/.test(call))).toBe(false);
+    });
+
+    it('윈도우: 서버의 부모가 명령 창이면 창째, 아니면 서버만 끈다', async () => {
+        const netstat = `
+  TCP    0.0.0.0:4310           0.0.0.0:0              LISTENING       1200
+  TCP    127.0.0.1:43100        0.0.0.0:0              LISTENING       1300
+  TCP    127.0.0.1:52000        127.0.0.1:4310         ESTABLISHED     1400`;
+        const cases = [['900 cmd.exe', '900'], ['900 explorer.exe', '1200'], ['70 cmd.exe', '1200']];
+        for (const [parent, target] of cases) {
+            const { output, calls } = fakeOutput([[/^netstat/, netstat], [/^powershell/, parent]]);
+            expect(await createPlatform({ platform: 'win32', output, self: { pid: 77, ppid: 70 } }).stopServer(4310)).toBe(1);
+            expect(calls.at(-1)).toBe(`taskkill /PID ${target} /T /F`);
+        }
+    });
+});
