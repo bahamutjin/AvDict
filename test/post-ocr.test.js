@@ -96,6 +96,12 @@ describe('compareOcr', () => {
         expect(parseOcr({ ja: 'SONE-00615 タイトル\n출시일 : 2025-01-28', ko: '' }).codes).toEqual(['SONE-615']);
     });
 
+    it('한국어 제목 차이는 다른 값 목록에 남기지 않는다', () => {
+        const result = compareOcr(parsed, { tags: ['MIMK-154'], work: { '한국어 제목': '전혀 다른 번역 제목' } });
+        expect(result.diffs.find(d => d.항목 === '한국어 제목')).toBeUndefined();
+        expect(result.fills.find(f => f.column === '한국어 제목')).toBeUndefined();
+    });
+
     it('배우 일본어명이 한 글자 정도 다르게 읽혀도 같다고 본다', () => {
         const result = compareOcr({ ...parsed, actors: [{ ja: '神宮寺ナ才', ko: '' }] }, { tags: ['MIMK-154'], work: { 배우: '진구지 나오(神宮寺ナオ)' } });
         expect(result.diffs.find(d => d.항목 === '배우')).toBeUndefined();

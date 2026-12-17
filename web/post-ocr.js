@@ -164,7 +164,8 @@ export function compareOcr(parsed, { tags = [], work = null, note = null }) {
     const trim = (title, key) => parsed.actors.map(actor => actor[key]).filter(Boolean).reduce(withoutEnd, title);
     const titleSame = key => (current, value) => sameTitle(current, value) || sameTitle(current, trim(value, key));
     check('작품정보', '일본어 제목', parsed.titleJa, w['일본어 제목'], titleSame('ja'));
-    check('작품정보', '한국어 제목', parsed.titleKo, w['한국어 제목'], titleSame('ko'));
+    // 한국어 제목은 DB가 다른 번역이라 차이가 의미 없다. 빈 칸만 채우고 다른 값 목록에는 남기지 않는다.
+    check('작품정보', '한국어 제목', parsed.titleKo, w['한국어 제목'], () => true);
     // 배우: DB는 주연만 적으므로 사진의 배우 중 한 명이라도 DB에 있으면 같다고 본다.
     // 'ko(ja), ko(ja)'의 일본어명과 한 글자 정도까지 다른 것(ナオ를 ナ才로 읽는 등)과 예전 이름(=)도 같은 배우로 본다.
     const names = current => current.split(/,\s*/).map(part => part.match(/\(([^)]*)\)/)?.[1] ?? part);
