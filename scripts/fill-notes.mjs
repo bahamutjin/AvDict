@@ -3,6 +3,7 @@
 const total = Number(process.argv[2]) || Infinity;
 const time = () => new Date().toTimeString().slice(0, 8);
 let done = 0;
+let misses = 0;
 while (done < total) {
     const response = await fetch('http://localhost:4310/api/feed-notes', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit: Math.min(5, total - done) }),
@@ -11,7 +12,9 @@ while (done < total) {
     if (!response?.ok || !result) { console.log(`${time()} 서버 오류: ${result?.error ?? '연결 실패'}. 다시 실행하면 이어서 합니다.`); process.exit(1); }
     done += result.posts;
     console.log(`${time()} 글 ${result.posts}개, 항목 ${result.items}개 정리(누적 글 ${done})${result.failed.length ? `, 실패 ${result.failed.map(f => f.error).join(' / ')}` : ''}`);
-    if (result.failed.length && !result.posts) { console.log(`${time()} 정리하지 못해 멈춥니다(AI 사용량 확인).`); process.exit(1); }
+    // 실패한 글은 '실패'로 적히므로 한 번은 넘어가고, 두 묶음 연달아 하나도 못 하면 멈춘다(AI 한도 등).
+    misses = result.failed.length && !result.posts ? misses + 1 : 0;
+    if (misses >= 2) { console.log(`${time()} 두 번 연달아 정리하지 못해 멈춥니다(AI 사용량 확인).`); process.exit(1); }
     if (!result.posts && !result.failed.length) break;
 }
 console.log(`${time()} 모두 끝났습니다. 정리한 글 ${done}개`);
