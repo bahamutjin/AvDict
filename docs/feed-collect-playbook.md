@@ -60,3 +60,7 @@
 | KSK재팬 | 본문 X 게시물 사진과 작성자 프로필 사진. 대표 이미지는 글 카드에만 | 인기 글·관련 글·이전/다음 글 썸네일, 본문 안 다른 글 카드, 상점 배너 |
 | ええぬき | 대표 이미지. 배우 본인 X 계정 게시물의 사진: 글 하나에 모두 5장 이하면 모두, 넘으면 게시물마다 2장씩 5장까지(`pickPhotos`) | FANZA 광고 작품 사진, 팬·광고 계정 게시물 사진 |
 | 코네 | 글 본문 첨부 이미지 | 작성자 프로필, 머리글, 댓글, 다른 글 카드 |
+| AV러브코(avloveko.com) | 본문(`.entry-content`)에서 쇼핑몰 링크가 아닌 사진(표본에는 없음). 대표 이미지는 og:image. 배우 프로필 칸 사진(사이트에 올린 사진, FANZA 링크로 감쌈)은 `actor.image`로만 주며 저장 여부는 저장 연결에서 정한다 | FANZA·DMM 링크 사진(작품 카드 `pics.dmm.co.jp`), 본문 안 다른 글 카드, 관련 글(`.kanren`), 버튼, 사이드바(`#side`) |
+| よるまとめch(nanjotona.blog.jp) | 스레드 댓글 본문(`.matome-thread .thread-res-body`)의 사진과 이미지 파일 직접 링크(예: `tadaup.jp/….jpg`). 자동 번역 칸은 일본어(`data-lang="ja"`)만 | 글 머리 DUGA 광고(`.matome-auto-thumbnail-wrap`, og:image도 이 광고), 댓글 옆 광고 카드(`aside.thread-product-card`), 언어 전환 버튼, 사이드바, 이모지 |
+| 마요나카빈(mayonakabin.com) | 본문(`.post_content`)에서 쇼핑몰 링크가 아닌 사진(표본에는 없음). 대표 이미지는 사이트가 만든 og:image(eyecatch) | FANZA·DUGA·ソクミル 링크 작품 사진, 샘플 동영상(iframe), 목차(`.p-toc`), 관련 글, 사이드바(`#sidebar`), 18세 확인 창 |
+| 인벤 오픈이슈(inven.co.kr/board/webzine/2097) | 글 본문(`#powerbbsContent`) 첨부 사진(`?MW=` 크기 지정은 뗌) | 머리 광고(`.googleSubjectAd`), 추천·공유 버튼, 작성자 프로필·서명, 댓글, 인벤 아이콘·이모티콘(`static.inven.co.kr`), 다른 주소로 가는 링크 사진, 동영상 |
