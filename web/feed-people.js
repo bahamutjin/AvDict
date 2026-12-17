@@ -1,5 +1,5 @@
 // 피드의 배우 목록·배우 프로필·저장·팔로우 화면. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
-// ctx = { api(path, body) → Promise(json), postCard(post, index) → HTMLElement, showHome(filter) }
+// ctx = { api(path, body) → Promise(json), postCard(post, index) → HTMLElement, showHome(filter), openOppai(ja) }
 import { activeLabel, bodyTags, imageUrl, isWebUrl, latestRanks, mainPhoto, rankLabel } from './feed-tab.js';
 import { sizesLabel } from './body-tags.js';
 
@@ -42,6 +42,14 @@ export const snsLinks = (actor) => (actor.sns ?? []).filter(({ url }) => isWebUr
 // 한국어명을 가나 읽기 규칙이나 AI로 추정해 채웠으면(배우정보 source) 이름 옆에 '추정'을 붙인다.
 export const GUESS_SOURCES = ['(읽기 변환)', '(AI 발음)'];
 export const isGuessedKo = (actor) => Boolean(actor?.ko) && GUESS_SOURCES.includes(actor.koSource);
+
+// 배우 프로필의 가슴 요약 줄 [이름, 값]. 빈 값은 뺀다. 가슴 정보가 없으면 빈 목록
+export function oppaiLines(oppai) {
+    if (!oppai) return [];
+    const ratio = oppai.naturalRatio === null || oppai.naturalRatio === undefined ? '' : `${Math.round(oppai.naturalRatio * 100)}% (${oppai.natural}:${oppai.fake})`;
+    return [['크기', oppai.size], ['모양', oppai.shape], ['천연 비율', ratio], ['종합 평점', Number.isFinite(oppai.score) ? `${oppai.score.toFixed(1)} / 5` : '']]
+        .filter(([, value]) => value);
+}
 
 // 이름 아래 작은 줄: 일본어명(한국어명이 있을 때), 로마자
 export const subName = (actor) => [actor.ko && actor.ja, actor.roman].filter(Boolean).join(' · ');
@@ -125,6 +133,10 @@ const STYLE = `
 #feed .fp-work img{width:100%;height:100%;object-fit:cover}
 #feed .fp-work strong,#feed .fp-work span,#feed .fp-work small{padding:0 8px}
 #feed .fp-work span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:14px}
+#feed .fp-oppai{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;padding:12px 14px;background:var(--field);border-radius:var(--radius);font-size:calc(15px*var(--card-scale,1))}
+#feed .fp-oppai img{width:calc(220px*var(--card-scale,1));max-width:100%;aspect-ratio:2/1;object-fit:cover;border-radius:var(--radius);background:var(--bg)}
+#feed .fp-oppai .fp-table{padding:0;background:none;flex:1 1 180px}
+#feed .fp-oppai .fp-back{margin:0}
 #feed .fp-posts{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:640px}
 #feed .fp-cards{display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));gap:16px;align-items:start}
 #feed[data-columns="1"] .fp-cards{max-width:900px;margin:0 auto}
@@ -374,16 +386,28 @@ function profileView(state, { actor, works = [], posts = [] }) {
     const more = button('이 배우의 글 더 보기', () => ctx.showHome({ actor: actor.ja }), { className: 'fp-back' });
     const postBlock = block('이 배우가 나온 글', posts.length
         ? make('div', { className: 'fp-posts' }, ...posts.map((post, index) => ctx.postCard(post, index)))
-        : make('p', { className: 'fp-note', textContent: '아직 이 배우가 나온 글이 없습니다.' }), more);
+        : make('p', { className: 'fp-note', textContent: '아직 이 배우가 나온 글이 없습니다.' }), posts.length > 0 && more);
 
     return [head, status,
         rows.length > 0 && block('프로필', make('dl', { className: 'fp-table' }, ...rows.flatMap(([label, value]) => [make('dt', { textContent: label }), make('dd', { textContent: value })]))),
+        oppaiBlock(ctx, actor.oppai),
         gallery,
         reactionBlock(actor.reaction),
         ranks.length > 0 && block('순위', make('div', { className: 'fp-links' }, ...ranks.map(rank => make('span', { className: 'fp-badge', textContent: rankLabel(rank) })))),
         workGrid,
         postBlock,
     ].filter(Boolean);
+}
+
+// 가슴 요약: 사진 1장, 크기·모양·천연 비율·종합 평점, 가슴 화면 상세로 가는 버튼. 가슴 정보가 없으면 그리지 않는다.
+function oppaiBlock(ctx, oppai) {
+    const lines = oppaiLines(oppai);
+    if (!oppai || (!lines.length && !oppai.chest)) return null;
+    return block('가슴', make('div', { className: 'fp-oppai' },
+        oppai.chest && make('img', { loading: 'lazy', alt: '', src: imageUrl(oppai.chest), onerror: ({ target }) => target.remove() }),
+        make('div', {},
+            make('dl', { className: 'fp-table' }, ...lines.flatMap(([label, value]) => [make('dt', { textContent: label }), make('dd', { textContent: value })])),
+            ctx.openOppai && button('가슴 상세 보기', () => ctx.openOppai(oppai.ja), { className: 'fp-back' }))));
 }
 
 function workCard(ctx, work) {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createListPager, isGuessedKo, nameLines, profileRows, recentLabel, savedFilter, snsLinks, sortOf, sortReactionPosts, sortWorks, subName, toggleTag } from '../web/feed-people.js';
+import { createListPager, isGuessedKo, nameLines, oppaiLines, profileRows, recentLabel, savedFilter, snsLinks, sortOf, sortReactionPosts, sortWorks, subName, toggleTag } from '../web/feed-people.js';
 
 it('프로필 표는 빈 값을 빼고 정한 순서로, 숫자만인 키에 cm를 붙인다', () => {
     const actor = { sizes: 'B88 W58 H86', birth: '1999-01-02', height: '160', debut: '', label: 'S1', agency: ' ', home: '도쿄', active: { from: '2019', to: '', back: '', text: '', retired: false } };
@@ -83,4 +83,11 @@ it('읽기 변환·AI 발음으로 채운 한국어명만 추정으로 본다', 
     expect(isGuessedKo({ ko: '노미야 안', koSource: '(커뮤니티 표기)' })).toBe(false);
     expect(isGuessedKo({ ko: '', koSource: '(AI 발음)' })).toBe(false);
     expect(isGuessedKo({ ko: '신인' })).toBe(false);
+});
+
+it('가슴 요약 줄: 빈 값은 빼고, 가슴 정보가 없으면 빈 목록', () => {
+    expect(oppaiLines(null)).toEqual([]);
+    expect(oppaiLines({ size: '거유', shape: '둥근', naturalRatio: 0.8, natural: 8, fake: 2, score: 3.456 })).toEqual([
+        ['크기', '거유'], ['모양', '둥근'], ['천연 비율', '80% (8:2)'], ['종합 평점', '3.5 / 5']]);
+    expect(oppaiLines({ size: '', shape: '', naturalRatio: null, natural: 0, fake: 0, score: 3 })).toEqual([['종합 평점', '3.0 / 5']]);
 });

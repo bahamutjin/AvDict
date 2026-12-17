@@ -5,7 +5,7 @@ import { bodyTags } from './body-tags.js';
 
 export { bodyTags };
 import { mountPeople, mountSaved, openActor, showBodyTag } from './feed-people.js';
-import { mountOppai, progressLabel } from './feed-oppai.js';
+import { mountOppai, openOppai, progressLabel } from './feed-oppai.js';
 
 // 띄어쓰기, 대소문자, 품번의 -는 무시하고 찾는다.
 export const searchKey = (text) => text.normalize('NFC').toLowerCase().replace(/[\s-]+/g, '');
@@ -207,7 +207,9 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
         return result;
     }
     const showHome = (filter) => home(filter);
-    const people = { api: (path, body) => known(path.replace(/^\/api\//, ''), body), postCard: (post) => postCard(post), showHome };
+    const oppaiCtx = { api: (path, body) => api(path.replace(/^\/api\//, ''), body), openActor: (ja) => openProfile(ja) };
+    const showOppai = (ja) => { go('feedOppai'); openOppai($('feedOppai'), oppaiCtx, ja); };
+    const people = { api: (path, body) => known(path.replace(/^\/api\//, ''), body), postCard: (post) => postCard(post), showHome, openOppai: showOppai };
     const openProfile = (ja) => { go('feedActors', false); openActor($('feedActors'), people, ja).catch(err => say(err.message, true)); };
     let explored = false;
 
@@ -226,7 +228,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
         if (pane === 'feedActors' && mount) mountPeople($('feedActors'), people);
         if (pane === 'feedSaved') mountSaved($('feedSaved'), people);
         if (pane === 'feedOppai') {
-            mountOppai($('feedOppai'), { api: (path, body) => api(path.replace(/^\/api\//, ''), body), openActor: openProfile });
+            mountOppai($('feedOppai'), oppaiCtx);
             drawOppaiProgress();
         }
     }
@@ -273,7 +275,9 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
         if (!posts) return;
         $('feedCards').append(...posts.map(postCard));
         const { empty } = roleTexts(await viewer);
-        $('feedCount').textContent = !pager.posts.length ? empty
+        // 배우·품번으로 걸렀는데 글이 없으면(마스터에만 있는 배우·품번) 그렇다고 알린다.
+        const none = pager.filter?.code ? `${pager.filter.code} 품번의 글이 없습니다.` : pager.filter?.actor ? '이 배우의 글이 없습니다.' : empty;
+        $('feedCount').textContent = !pager.posts.length ? none
             : `글 ${count(pager.posts.length)}개${pager.done() ? ' · 끝까지 봤습니다' : ''}`;
         ending.unobserve($('feedEnd'));
         if (!pager.done()) ending.observe($('feedEnd'));

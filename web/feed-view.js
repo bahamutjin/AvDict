@@ -30,6 +30,7 @@ const fullQueries = () => [
 ];
 
 // scope가 없으면 전체, 있으면 그 글들(scope.posts: 글 줄)과 거기 나온 배우·품번만 읽는다(키 검색).
+// scope.actors·scope.codes: 글이 없어도 마스터 자료로 함께 만들 배우(ja)·품번
 async function fetchFeed(run, scope) {
     if (!scope) return (await run(fullQueries())).map(values);
     const urls = JSON.stringify(scope.posts.map(([url]) => url));
@@ -37,8 +38,8 @@ async function fetchFeed(run, scope) {
         ['SELECT "게시글 주소", 종류, 값, 내용 FROM 게시글_태그 WHERE "게시글 주소" IN (SELECT value FROM json_each(?))', [urls]],
         ["SELECT date('now', '+9 hours', '-30 days')"],
     ])).map(values);
-    const raw = [...new Set(tags.filter(([, kind]) => kind === '배우').map(([, , value]) => value))];
-    const codes = JSON.stringify([...new Set(tags.filter(([, kind]) => kind === '품번').map(([, , value]) => value))]);
+    const raw = [...new Set([...tags.filter(([, kind]) => kind === '배우').map(([, , value]) => value), ...scope.actors ?? []])];
+    const codes = JSON.stringify([...new Set([...tags.filter(([, kind]) => kind === '품번').map(([, , value]) => value), ...scope.codes ?? []])]);
     // 대표 이름으로 묶은 배우는 대표 이름의 자료도 읽는다.
     const [master, names] = (await run([
         ['SELECT ja, ko, sizes, 생년월일, main, source FROM 배우정보 WHERE ja IN (SELECT value FROM json_each(?)) OR main IN (SELECT value FROM json_each(?))', [JSON.stringify(raw), JSON.stringify(raw)]],
@@ -120,6 +121,9 @@ export async function readFeed(run, scope) {
         }
         if (text) item.notes.push({ text, url });
     }
+    // 글이 없어도 부른 배우·품번은 마스터 자료로 만든다(언급 0이라 정렬에서 뒤로 간다).
+    for (const ja of scope?.actors ?? []) find('배우', ja);
+    for (const code of scope?.codes ?? []) find('품번', code);
     for (const [kind, value, source, period, rank, comment, url] of ranks) find(kind, value).ranks.push({ source, period, rank: Number(rank), comment, url });
     // 소개는 최근 글부터
     for (const item of [...actors.values(), ...works.values()]) {
@@ -257,35 +261,50 @@ export async function readTrending(run, { limit = 20 } = {}) {
 const POST_COLUMNS = `g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지", g.만료일`;
 
 // 배우·품번 목록([[종류, 값]])의 자료: 각자의 최근 글 하나로 범위를 잡아 readFeed와 같은 가공을 쓴다(한 번에 보냄).
+// 글이 없는 배우·품번도 마스터(배우정보·작품정보 등)로 만든다.
 async function entitiesOf(run, list) {
-    const found = list.length ? (await run(list.map(([kind, value]) => [`SELECT ${POST_COLUMNS}
+    if (!list.length) return { posts: [], actors: [], works: [] };
+    const found = (await run(list.map(([kind, value]) => [`SELECT ${POST_COLUMNS}
         FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소" LEFT JOIN 사이트 s ON s.도메인 = g.도메인
-        WHERE t.종류 = ? AND t.값 = ? AND g.상태 = '읽음' ORDER BY g."글 날짜" DESC LIMIT 1`, [kind, value]]))).map(values) : [];
+        WHERE t.종류 = ? AND t.값 = ? AND g.상태 = '읽음' ORDER BY g."글 날짜" DESC LIMIT 1`, [kind, value]]))).map(values);
     const rows = [];
     for (const [row] of found) if (row && !rows.some(other => other[0] === row[0])) rows.push(row);
-    if (!rows.length) return { posts: [], actors: [], works: [] };
-    return readFeed(run, { posts: rows });
+    const of = kind => list.filter(([k]) => k === kind).map(([, value]) => value);
+    return readFeed(run, { posts: rows, actors: of('배우'), codes: of('품번') });
 }
 
-// 검색: 배우(한국어·일본어·예전 이름), 품번·작품 제목, 글 제목. 각각 limit개.
+// 검색: 배우(한국어·일본어·대표·예전 이름, 가슴의 사이트 이름·읽기), 품번·작품 제목(가슴 출연작 품번 포함), 글 제목. 각각 limit개.
+// 글이 없는 배우·품번도 마스터 자료로 나온다(글 있는 쪽이 앞).
 export async function readSearch(run, { q = '', limit = 20 } = {}) {
     const text = String(q).trim();
     if (!text) return { actors: [], works: [], posts: [] };
     const like = `%${text.replace(/[%_\\]/g, ch => `\\${ch}`)}%`;
+    const has = column => `${column} LIKE ? ESCAPE '\\'`;
+    const codeLike = /\d/.test(text);
     const [actorRows, workRows, postRows] = (await run([
-        [`SELECT DISTINCT COALESCE(NULLIF(main, ''), ja) FROM 배우정보 WHERE ja LIKE ? ESCAPE '\\' OR ko LIKE ? ESCAPE '\\'
-            UNION SELECT 대표 FROM 배우_활동명 WHERE 이름 LIKE ? ESCAPE '\\' OR 한국어명 LIKE ? ESCAPE '\\' LIMIT ?`, [like, like, like, like, limit]],
-        [`SELECT 품번 FROM 작품정보 WHERE 품번 LIKE ? ESCAPE '\\' OR "한국어 제목" LIKE ? ESCAPE '\\' OR "일본어 제목" LIKE ? ESCAPE '\\' LIMIT ?`, [like, like, like, limit]],
+        [`SELECT DISTINCT COALESCE(NULLIF(main, ''), ja) FROM 배우정보 WHERE ${has('ja')} OR ${has('ko')} OR ${has('main')}
+            UNION SELECT 대표 FROM 배우_활동명 WHERE ${has('이름')} OR ${has('한국어명')}
+            UNION SELECT COALESCE(NULLIF(m.main, ''), g.ja) FROM 가슴 g LEFT JOIN 배우정보 m ON m.ja = g.ja
+                WHERE ${has('g.ja')} OR ${has('g."사이트 이름"')} OR ${has('g.읽기')} LIMIT ?`, [like, like, like, like, like, like, like, like, limit]],
+        // 가슴 출연작의 제목은 작품정보에 없는 품번의 표시용(같은 품번이 다른 작품일 수 있어 합치지 않는다).
+        // 가슴_작품은 품번 인덱스가 없어 전체를 읽으므로 숫자가 든 검색어(품번 모양)일 때만 찾는다.
+        [`SELECT 품번, '' FROM 작품정보 WHERE ${has('품번')} OR ${has('"한국어 제목"')} OR ${has('"일본어 제목"')}
+            ${codeLike ? `UNION ALL SELECT 품번, 제목 FROM 가슴_작품 WHERE ${has('품번')}` : ''} LIMIT ?`, [like, like, like, ...(codeLike ? [like] : []), limit * 2]],
         [`SELECT ${POST_COLUMNS} FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인
             WHERE g.상태 = '읽음' AND g.제목 LIKE ? ESCAPE '\\' ORDER BY g."글 날짜" DESC LIMIT ?`, [like, limit]],
     ])).map(values);
     const wantActors = new Set(actorRows.map(([ja]) => ja));
-    const wantWorks = new Set(workRows.map(([code]) => code));
+    const oppaiTitles = new Map();
+    for (const [code, title] of workRows) if (oppaiTitles.size < limit || oppaiTitles.has(code)) oppaiTitles.set(code, oppaiTitles.get(code) || title);
+    const wantWorks = new Set(oppaiTitles.keys());
     const entities = await entitiesOf(run, [...[...wantActors].map(ja => ['배우', ja]), ...[...wantWorks].map(code => ['품번', code])]);
     const feed = postRows.length ? await readFeed(run, { posts: postRows }) : { posts: [] };
+    const works = entities.works.filter(work => wantWorks.has(work.code));
+    for (const work of works) if (!work.ko && !work.ja) work.ja = oppaiTitles.get(work.code) ?? '';
     return {
-        actors: entities.actors.filter(actor => wantActors.has(actor.ja)),
-        works: entities.works.filter(work => wantWorks.has(work.code)),
+        // 예전 이름으로 찾았으면 대표 이름의 배우로 나온다.
+        actors: entities.actors.filter(actor => wantActors.has(actor.ja) || actor.names.some(name => wantActors.has(name.ja))),
+        works,
         posts: feed.posts,
     };
 }
@@ -326,23 +345,34 @@ export async function readActorPage(run, counts, { before = 0, limit = 40, sort 
     return { actors: shown, next: start + page.length < list.length ? start + page.length : null };
 }
 
-// 배우 프로필: 배우 자료, 출연작(작품_배우), 그 배우가 나온 최근 글 20개
+// 배우 프로필: 배우 자료, 출연작(작품_배우), 그 배우가 나온 최근 글 20개.
+// 글이 없으면 마스터(배우정보)·가슴·작품정보로 만든다(글 목록은 빈 채로). oppai: 가슴 요약(가슴 표에 없으면 null)
 export async function readActor(run, { ja }) {
     const posts = await readFeedPage(run, { limit: 20, filter: { actor: ja } });
     let actor = posts.actors.find(item => item.ja === ja);
-    if (!actor) actor = (await entitiesOf(run, [['배우', ja]])).actors.find(item => item.ja === ja);
+    if (!actor) {
+        // 어디에도 없는 이름이면 빈 프로필을 만들지 않는다(앞에서 찾으면 뒤 표는 읽지 않는다).
+        const [known] = (await run([[`SELECT 1 FROM 배우정보 WHERE ja = ? UNION ALL SELECT 1 FROM 가슴 WHERE ja = ?
+            UNION ALL SELECT 1 FROM 배우_활동명 WHERE 이름 = ? UNION ALL SELECT 1 FROM 작품_배우 WHERE ja = ? LIMIT 1`, [ja, ja, ja, ja]]])).map(values);
+        if (known.length) actor = (await entitiesOf(run, [['배우', ja]])).actors.find(item => item.ja === ja);
+    }
     if (!actor) throw new Error('배우를 찾지 못했습니다.');
     const names = JSON.stringify([ja, ...actor.names.map(name => name.ja)]);
-    const [titles, covers, ltx, followed] = (await run([
+    const [titles, covers, ltx, followed, [[oppaiJa] = []]] = (await run([
         [`SELECT w.품번, w."한국어 제목", w."일본어 제목", w.발매일 FROM 작품_배우 c JOIN 작품정보 w ON w.품번 = c.품번
             WHERE c.ja IN (SELECT value FROM json_each(?)) ORDER BY w.발매일 DESC LIMIT 60`, [names]],
         [`SELECT i.품번, i.경로 FROM 작품_이미지 i WHERE i.종류 = '표지' AND i.품번 IN (SELECT c.품번 FROM 작품_배우 c WHERE c.ja IN (SELECT value FROM json_each(?)))`, [names]],
         [`SELECT 품번 FROM 품번_속성 WHERE 속성 = 'LTX' AND 품번 IN (SELECT c.품번 FROM 작품_배우 c WHERE c.ja IN (SELECT value FROM json_each(?)))`, [names]],
         ["SELECT 1 FROM 팔로우 WHERE 종류 = '배우' AND 값 = ?", [ja]],
+        // 가슴의 ja는 대표 이름이거나 예전 이름(활동명·배우정보 main)일 수 있다.
+        [`SELECT ja FROM 가슴 WHERE ja IN (SELECT value FROM json_each(?))
+            UNION ALL SELECT g.ja FROM 가슴 g JOIN 배우정보 m ON m.ja = g.ja WHERE m.main = ? LIMIT 1`, [names, ja]],
     ])).map(values);
     const cover = new Map(covers.map(([code, path]) => [code, path]));
     const marked = new Set(ltx.flat());
     actor.followed = followed.length > 0;
+    const [oppai] = oppaiJa ? await oppaiRows(run, 'WHERE g.ja = ?', [oppaiJa]) : [];
+    actor.oppai = oppai ? oppaiSummary(oppai) : null;
     return {
         actor, posts: posts.posts, next: posts.next,
         works: titles.map(([code, ko, jaTitle, date]) => ({ code, ko, ja: jaTitle, date, cover: cover.get(code) || '', ltx: marked.has(code) })),
@@ -381,6 +411,8 @@ function oppaiActor(row, works, maxFavorites) {
     };
     return { ...actor, ...oppaiScore({ ...actor, shape: actor.shapeCode, nippleType: actor.nippleTypeCode, works }, maxFavorites) };
 }
+// 배우 프로필의 가슴 요약 칸에 줄 값(종합 평점은 가슴 화면과 같은 계산)
+export const oppaiSummary = (a) => ({ ja: a.ja, score: a.score, size: a.size, shape: a.shape, naturalRatio: a.naturalRatio, natural: a.natural, fake: a.fake, chest: a.chest });
 async function oppaiRows(run, where = '', args = []) {
     const [rows, works, max] = await run([
         [`${OPPAI} ${where}`, args],

@@ -77,10 +77,15 @@ const bust = (a) => bustLabel(a.sizes) && make('small', { className: 'op-bust', 
 // 한국어명을 읽기 규칙이나 AI로 추정했으면 작은 회색 '추정'
 const guess = (a) => isGuessedKo(a) && make('small', { className: 'op-bust', textContent: ' 추정', title: '읽기나 AI로 추정한 한국어명' });
 
-const mounted = new WeakMap();   // section → 목록으로 돌아가기
+const mounted = new WeakMap();   // section → { showList: 목록으로 돌아가기, open(ja): 상세 }
+// 가슴 화면을 열고 그 배우의 상세를 보인다(배우 프로필의 "가슴 상세 보기").
+export function openOppai(section, ctx, ja) {
+    mountOppai(section, ctx);
+    return mounted.get(section).open(ja);
+}
 export function mountOppai(section, ctx) {
     addStyle();
-    if (mounted.has(section)) return mounted.get(section)();
+    if (mounted.has(section)) return mounted.get(section).showList();
     const state = { size: '', sort: 'score', actors: [], parts: [] };
     const sizeBar = make('div', { className: 'op-bar', ariaLabel: '크기' });
     const sortBar = make('div', { className: 'op-bar', ariaLabel: '정렬' });
@@ -113,7 +118,7 @@ export function mountOppai(section, ctx) {
         detail.hidden = true;
         list.hidden = false;
     }
-    mounted.set(section, showList);
+    mounted.set(section, { showList, open: (ja) => open(ja) });
     async function open(ja) {
         try {
             const data = await ctx.api('/api/feed-oppai-detail', { ja });

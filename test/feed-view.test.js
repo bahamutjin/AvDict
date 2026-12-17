@@ -209,3 +209,49 @@ it('배우·가슴 화면에 마스터 한국어명의 출처(koSource)를 준�
     expect(oppai.actors.map(actor => [actor.ja, actor.ko, actor.koSource]).sort()).toEqual([['三木夏海', '미키 나츠미', '(AI 발음)'], ['旧名', '', '']]);
     expect((await readOppaiDetail(run, { ja: '三木夏海' })).actor.koSource).toBe('(AI 발음)');
 });
+
+it('글이 없는 배우·품번도 마스터·가슴으로 찾고, 글 있는 쪽이 앞', async () => {
+    const run = sample();
+    await run([
+        ["INSERT INTO 배우정보 (ja, ko, sizes) VALUES ('無投稿', '무투고', 'B90(G컵)-W58-H88'), ('新人二', '신인이', '')"],
+        [`INSERT INTO 가슴 (ja, "사이트 이름", 읽기, 주소) VALUES ('無投稿', '無投稿', 'むとうこう', 'u1'), ('旧名', '旧名', 'きゅうめい', 'u2')`],
+        ["INSERT INTO 가슴_작품 (ja, 품번, 제목) VALUES ('無投稿', 'SNOS-408', '가슴 작품 제목'), ('無投稿', 'ABC-001', '')"],
+        ["INSERT INTO 작품정보 (품번, \"일본어 제목\", 배우) VALUES ('XYZ-010', '作品', '무투고(無投稿)')"],
+    ]);
+    // 한국어명·일본어명·읽기로 찾는다. 예전 이름(旧名)은 대표 이름(新人)으로 나온다.
+    expect((await readSearch(run, { q: '무투' })).actors.map(actor => [actor.ja, actor.mentions])).toEqual([['無投稿', 0]]);
+    expect((await readSearch(run, { q: 'むとう' })).actors.map(actor => actor.ja)).toEqual(['無投稿']);
+    expect((await readSearch(run, { q: 'きゅうめい' })).actors.map(actor => actor.ja)).toEqual(['新人']);
+    // 글 있는 배우(新人)가 글 없는 배우(新人二)보다 앞
+    expect((await readSearch(run, { q: '신인' })).actors.map(actor => actor.ja)).toEqual(['新人', '新人二']);
+    // 가슴 출연작에만 있는 품번은 그 제목을 표시용으로 쓴다.
+    const works = (await readSearch(run, { q: 'snos-408' })).works;
+    expect(works.map(work => [work.code, work.ja, work.mentions])).toEqual([['SNOS-408', '가슴 작품 제목', 0]]);
+    expect((await readSearch(run, { q: 'XYZ' })).works.map(work => [work.code, work.ja])).toEqual([['XYZ-010', '作品']]);
+    expect((await readSearch(run, { q: 'ABC-00' })).works.map(work => work.code)).toEqual(['ABC-001', 'ABC-002']);
+});
+
+it('글이 없는 배우의 프로필과 가슴 요약', async () => {
+    const run = sample();
+    await run([
+        ["INSERT INTO 배우정보 (ja, ko, sizes) VALUES ('無投稿', '무투고', 'B90(G컵)-W58-H88')"],
+        ["INSERT INTO 작품정보 (품번, \"일본어 제목\", 배우, 발매일) VALUES ('XYZ-010', '作品', '무투고(無投稿)', '2026-05-01')"],
+        [`INSERT INTO 가슴 (ja, 주소, 즐겨찾기, 크기, "크기 평점", 모양, "모양 코드", "천연 표", "인공 표", "천연 비율", "가슴 사진")
+            VALUES ('無投稿', 'u1', 10, '거유', 4, '둥근', 'round', 8, 2, 0.8, 'feed/actors/無投稿/breast/1.jpg'), ('他', 'u2', 100, '', NULL, '', '', 0, 0, NULL, '')`],
+        ["INSERT INTO 가슴_작품 (ja, 품번, 평점, \"평가 수\") VALUES ('無投稿', 'XYZ-010', 4.5, 2)"],
+    ]);
+    const profile = await readActor(run, { ja: '無投稿' });
+    expect(profile.actor).toMatchObject({ ja: '無投稿', ko: '무투고', sizes: 'B90(G컵)-W58-H88', mentions: 0 });
+    expect(profile.posts).toEqual([]);
+    expect(profile.works.map(work => work.code)).toEqual(['XYZ-010']);
+    const { actors } = await readOppaiList(run);
+    const listed = actors.find(actor => actor.ja === '無投稿');
+    expect(profile.actor.oppai).toEqual({ ja: '無投稿', score: listed.score, size: '거유', shape: '둥근', naturalRatio: 0.8, natural: 8, fake: 2, chest: 'feed/actors/無投稿/breast/1.jpg' });
+    // 가슴 표에 없는 배우는 요약이 없다. 가슴 표에만 있는 배우도 열린다.
+    expect((await readActor(run, { ja: '新人' })).actor.oppai).toBeNull();
+    expect((await readActor(run, { ja: '他' })).actor.oppai.ja).toBe('他');
+    // 예전 이름으로 저장된 가슴 줄은 대표 이름의 프로필에 붙는다.
+    await run([["INSERT INTO 가슴 (ja, 주소, 크기) VALUES ('旧名', 'u3', '미유')"]]);
+    expect((await readActor(run, { ja: '新人' })).actor.oppai).toMatchObject({ ja: '旧名', size: '미유' });
+    await expect(readActor(run, { ja: '없음' })).rejects.toThrow('배우를 찾지 못했습니다');
+});
