@@ -17,6 +17,10 @@ import { readConflicts, readFeed, SNS_POSTS } from './feed-view.js';
 import { createRawStore } from './feed-raw.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
 import { parseEenukiList, parseEenukiPost } from './eenuki.js';
+import { parseAvlovekoList, parseAvlovekoPost } from './avloveko.js';
+import { parseNanjotonaList, parseNanjotonaPost } from './nanjotona.js';
+import { parseMayonakabinList, parseMayonakabinPost } from './mayonakabin.js';
+import { parseInvenList, parseInvenPost } from './inven.js';
 import { tursoRun, tursoTarget } from './turso.js';
 
 const KSK = 'https://blog.kskjapan-store.com';
@@ -579,6 +583,80 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         return result;
     }
 
+    // 블로그·게시판 4곳(AV러브코, よるまとめch, 마요나카빈, 인벤). 목록 주소면 목록의 글(pages쪽까지), 글 주소면 그 글 하나.
+    // 잡담이 많은 곳(onlyTagged)은 배우나 품번이 나온 글만 남긴다.
+    const BLOGS = {
+        'avloveko.com': { list: parseAvlovekoList, post: parseAvlovekoPost, page: (base, n) => `${base.replace(/\/?$/, '/')}page/${n}/`, author: 'AV러브코', isList: path => path === '/' || path.startsWith('/category/') },
+        'nanjotona.blog.jp': { list: parseNanjotonaList, post: parseNanjotonaPost, page: (base, n) => `${base}?p=${n}`, author: 'よるまとめch', onlyTagged: true, isList: path => !path.startsWith('/archives/') },
+        'mayonakabin.com': { list: parseMayonakabinList, post: parseMayonakabinPost, page: (base, n) => `${base.replace(/\/?$/, '/')}page/${n}/`, author: '마요나카빈', isList: path => path === '/' || path.startsWith('/category/') },
+        'www.inven.co.kr': { list: parseInvenList, post: parseInvenPost, page: (base, n) => `${base}?p=${n}`, author: '인벤', onlyTagged: true, isList: path => /^\/board\/webzine\/2097\/?$/.test(path) },
+    };
+    async function collectBlog({ url, pages = 1, again = false }) {
+        const domain = new URL(url).hostname;
+        const site = BLOGS[domain] ?? BLOGS[`www.${domain}`];
+        if (!site) throw new Error('수집할 수 있는 주소가 아닙니다.');
+        const run = database();
+        await run(feedSchema);
+        const first = await fetchText(url);
+        // 글 주소에도 다른 글 카드가 있어 목록인지는 주소로 정한다.
+        const single = !site.isList(new URL(url).pathname);
+        let urls = single ? [] : site.list(first).urls;
+        if (single) urls = [url];
+        else {
+            const found = new Set(urls);
+            for (let n = 2; n <= Math.min(pages, site.list(first).lastPage); n++) for (const link of site.list(await fetchText(site.page(url, n))).urls) found.add(link);
+            urls = [...found];
+        }
+        await run(seenRows(urls));
+        const [read] = await run([['SELECT 주소 FROM 게시글 WHERE 도메인 = ? AND "읽은 날" IS NOT NULL', [new URL(urls[0]).hostname]]]);
+        const done = new Set(values(read).map(([address]) => address));
+        const todo = urls.filter(address => again === true || !done.has(address));
+        const result = { found: urls.length, read: 0, skipped: urls.length - todo.length, failed: [], empty: [] };
+        await mapLimit(todo, PUBLIC_LIMIT, async address => {
+            try {
+                const names = await actorNames(run);
+                const byKo = new Map(names.filter(name => name.ko).map(name => [name.ko, name.ja]));
+                // 본문에서 찾을 이름: 'ゆう', 'Himari'처럼 짧거나 흔한 낱말과 겹치는 이름은 뺀다(한자가 있으면 2자, 없으면 4자 이상).
+                const known = domain.includes('inven') ? byKo : new Set(names.map(name => name.ja).filter(ja => (/\p{sc=Han}/u.test(ja) ? ja.length >= 2 : ja.length >= 4)));
+                const html = single ? first : await fetchPost(address);
+                const post = site.post(html, known);
+                if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
+                const main = ja => names.find(name => name.ja === ja)?.main || ja;
+                const actors = post.actors.map(actor => ({ ...actor, ja: actor.ja || byKo.get(actor.ko) || '' })).filter(actor => actor.ja);
+                if (site.onlyTagged && !actors.length && !post.codes.length) { result.empty.push(address); return; }
+                const host = new URL(address).hostname;
+                const summary = summarize ? await summarize(post.text).catch(() => '') : '';
+                const image = post.image && URL.canParse(post.image) ? await coverImage(run, post.image, host, address).catch(() => null) : null;
+                const statements = articleRows({ url: address, domain: host, source: url, category: post.category || '', title: post.title, author: site.author, date: post.date, summary, image });
+                for (const code of post.codes) statements.push(tagRow(address, '품번', code));
+                const saved = await savedImages(run);
+                for (const actor of actors) {
+                    const ja = main(actor.ja);
+                    statements.push(tagRow(address, '배우', ja));
+                    // 프로필이 있는 글(AV러브코)은 빈 칸을 채우고 글에 적힌 값을 남긴다.
+                    if (actor.birth || actor.sizes || actor.height) statements.push(...actorRows(ja, { ko: actor.ko || '', roman: '', debut: '', ...actor }, address));
+                    // 배우 프로필 사진(사이트에 올린 사진. 작품 표지가 아니다)
+                    const shot = await actorImage(run, saved, { ja, kind: '글', source: address, src: actor.image || '', referer: new URL(address).origin + '/', date: post.date });
+                    if (shot) statements.push(shot);
+                }
+                for (const work of post.works ?? []) {
+                    statements.push(workRow(work.code, work.actors.map(ja => ({ ja: main(ja), ko: names.find(name => name.ja === ja)?.ko || '' })).filter(a => a.ko), work.date || ''));
+                    if (work.date || work.maker) statements.push(...releaseRows([{ code: work.code, date: work.date || '', maker: work.maker || '' }], address));
+                }
+                for (const rank of post.ranks ?? []) {
+                    statements.push(rank.code ? rankRow(address, site.author, post.date, '품번', rank.code, rank.rank) : rankRow(address, site.author, post.date, '배우', main(rank.actor), rank.rank));
+                }
+                await run(statements);
+                result.read++;
+                if (!actors.length && !post.codes.length) result.empty.push(address);
+            } catch (err) {
+                result.failed.push({ url: address, error: err.message });
+            }
+        });
+        cache = null;
+        return result;
+    }
+
     // 배우 본인 X 계정 게시물의 사진(팬·광고 계정 사진은 받지 않는다). 고르는 규칙은 pickPhotos.
     async function ownPhotos(run, ja, tweets, address, date) {
         const [own] = await run([["SELECT lower(계정) FROM 배우정보_SNS WHERE ja = ? AND 종류 = 'X'", [ja]]]);
@@ -703,7 +781,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
 
     // 공개 사이트의 목록 주소 하나를 읽는다. 어느 수집기인지는 주소로 정한다(feed-sites.js).
     async function collect({ url, pages, again, offline }) {
-        const collector = { ksk: collectKsk, memorylane: collectMemoryLane, kenkyukai: collectKenkyukai, eenuki: collectEenuki }[collectorOf(url)];
+        const collector = { ksk: collectKsk, memorylane: collectMemoryLane, kenkyukai: collectKenkyukai, eenuki: collectEenuki, blog: collectBlog }[collectorOf(url)];
         if (!collector) throw new Error('수집할 수 있는 목록 주소가 아닙니다.');
         return collector({ url, pages, again, offline });
     }

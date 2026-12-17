@@ -7,6 +7,11 @@ const COLLECTORS = [
     ['memory-lane.co.kr', /^\/category\//, 'memorylane'],
     ['av-kenkyukai.com', /^\/av-kenkyukai\/popular-av-work\/$/, 'kenkyukai'],
     ['eenuki.ldblog.jp', /^\/$/, 'eenuki'],
+    // 목록 주소면 목록의 글을, 글 주소면 그 글 하나를 읽는다(web/feed.js collectBlog).
+    ['avloveko.com', /^\//, 'blog'],
+    ['nanjotona.blog.jp', /^\//, 'blog'],
+    ['mayonakabin.com', /^\//, 'blog'],
+    ['inven.co.kr', /^\/board\/webzine\/2097(\/\d+)?$/, 'blog'],
 ];
 
 export function collectorOf(url) {
