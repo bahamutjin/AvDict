@@ -10,6 +10,7 @@ web/gather.js        배우별 모아보기 탭
 web/feed-tab.js      피드 탭 화면
 web/feed.js          사이트 글·순위·이미지 수집과 저장(Turso). web/feed-schema.js 표 정의, web/feed-view.js 탭에 줄 자료, web/feed-sites.js 주소별 수집기
 scripts/collect-kone.mjs   코네 글 전체 수집. 글마다 시작·완료를 data/kone-collect.json에 적어 이어서 함
+web/oppai.js, scripts/oppai.mjs   おっぱい名鑑 배우 페이지 해석과 읽기(가슴, 가슴_이미지·플레이·댓글·작품 표)
 web/stage-names.js   같은 사람인지 확인할 배우를 고르는 규칙(저장은 feed.js)
 web/kone.js, ksk.js, memorylane*.js, avkenkyukai.js, eenuki.js, tweets.js   사이트별 파서
 web/undo.js          이름 변경 되돌리기 창(두 탭 공통)

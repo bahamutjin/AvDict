@@ -123,6 +123,39 @@ export const feedSchema = [
         품번 TEXT NOT NULL, 종류 TEXT NOT NULL, 순서 INTEGER NOT NULL DEFAULT 0, 경로 TEXT NOT NULL,
         "출처 주소" TEXT NOT NULL DEFAULT '', PRIMARY KEY (품번, 종류, 순서)
     )`,
+    // oppaimeikan.com(おっぱい名鑑)에서 읽은 가슴 정보(scripts/oppai.mjs). 분류는 한국어 이름과 사이트 코드(slug)를 함께 적는다.
+    // 평점은 사이트 별점을 5점 만점으로 바꾼 값(3단계 중 2 → 3.3). 천연 비율은 천연 표 / 전체 표(0~1).
+    `CREATE TABLE IF NOT EXISTS 가슴 (
+        ja TEXT PRIMARY KEY, "사이트 이름" TEXT NOT NULL DEFAULT '', 읽기 TEXT NOT NULL DEFAULT '', 주소 TEXT NOT NULL DEFAULT '',
+        "사이트 ID" INTEGER, 데뷔일 TEXT NOT NULL DEFAULT '', 즐겨찾기 INTEGER NOT NULL DEFAULT 0,
+        크기 TEXT NOT NULL DEFAULT '', "크기 코드" TEXT NOT NULL DEFAULT '', "크기 평점" REAL,
+        모양 TEXT NOT NULL DEFAULT '', "모양 코드" TEXT NOT NULL DEFAULT '',
+        "유륜 크기" TEXT NOT NULL DEFAULT '', "유륜 크기 코드" TEXT NOT NULL DEFAULT '', "유륜 크기 평점" REAL,
+        "유륜 색" TEXT NOT NULL DEFAULT '', "유륜 색 코드" TEXT NOT NULL DEFAULT '', "유륜 색 값" TEXT NOT NULL DEFAULT '',
+        "유두 크기" TEXT NOT NULL DEFAULT '', "유두 크기 코드" TEXT NOT NULL DEFAULT '', "유두 크기 평점" REAL,
+        "유두 모양" TEXT NOT NULL DEFAULT '', "유두 모양 코드" TEXT NOT NULL DEFAULT '',
+        "천연 표" INTEGER NOT NULL DEFAULT 0, "인공 표" INTEGER NOT NULL DEFAULT 0, "천연 비율" REAL,
+        "닮은 기준" TEXT NOT NULL DEFAULT '', "닮은 배우" TEXT NOT NULL DEFAULT '',
+        "가슴 사진" TEXT NOT NULL DEFAULT '', "얼굴 사진" TEXT NOT NULL DEFAULT '', "읽은 날" TEXT NOT NULL DEFAULT ''
+    )`,
+    // 종류: 가슴 / 얼굴 / 갤러리(분류 = 플레이) / 자주 보는 플레이(분류 = 플레이, 받지 않아 경로 '')
+    `CREATE TABLE IF NOT EXISTS 가슴_이미지 (
+        ja TEXT NOT NULL, 종류 TEXT NOT NULL, 분류 TEXT NOT NULL DEFAULT '', 순서 INTEGER NOT NULL DEFAULT 0,
+        "원본 주소" TEXT NOT NULL, 품번 TEXT NOT NULL DEFAULT '', 경로 TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 종류, 분류, 순서)
+    )`,
+    `CREATE TABLE IF NOT EXISTS 가슴_플레이 (
+        ja TEXT NOT NULL, 코드 TEXT NOT NULL, 플레이 TEXT NOT NULL DEFAULT '', "작품 수" INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (ja, 코드)
+    )`,
+    `CREATE TABLE IF NOT EXISTS 가슴_댓글 (
+        ja TEXT NOT NULL, 번호 INTEGER NOT NULL, 작성자 TEXT NOT NULL DEFAULT '', 날짜 TEXT NOT NULL DEFAULT '',
+        내용 TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 번호)
+    )`,
+    // 평점: 사이트의 작품 평가(5점 만점), 플레이: 쉼표로 나눈 플레이 이름
+    `CREATE TABLE IF NOT EXISTS 가슴_작품 (
+        ja TEXT NOT NULL, 품번 TEXT NOT NULL, 제목 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '',
+        플레이 TEXT NOT NULL DEFAULT '', 평점 REAL, "평가 수" INTEGER NOT NULL DEFAULT 0, "기사 주소" TEXT NOT NULL DEFAULT '',
+        이미지 TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 품번)
+    )`,
     // 작품정보.배우 '한국어명(일본어명), 일본어명'을 한 명씩 나눈 것
     `CREATE VIEW IF NOT EXISTS 작품_배우 AS
         SELECT DISTINCT x.품번, COALESCE(NULLIF(m.main, ''), x.ja) AS ja FROM (
