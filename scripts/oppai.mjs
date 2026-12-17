@@ -1,6 +1,7 @@
 // oppaimeikan.com(おっぱい名鑑)에서 배우의 가슴 정보·사진·평가를 읽어 가슴 표들에 넣는다.
 // 사용: node scripts/oppai.mjs <일본어명> [<일본어명> ...] [--dry]   이름으로 찾아 읽기
 //       node scripts/oppai.mjs --sample <수> [--dry]                크기 분류(폭유·거유·보통·미유·빈유)마다 <수>명씩
+//       node scripts/oppai.mjs --all [--dry]                        사이트의 배우 전체(이미 가슴 표에 있는 배우는 건너뜀, 끊겨도 다시 돌리면 이어짐)
 //       node scripts/oppai.mjs --images                             아직 안 받은 갤러리 사진 받기(오래 걸려 따로 돌린다)
 // 배우는 사이트 API(/wp-json/wp/v2/oppai)로 찾고, 배우 페이지 HTML을 web/oppai.js로 해석한다.
 // 가슴·얼굴 사진은 바로, 플레이별 갤러리(DMM)는 --images로 받는다.
@@ -21,9 +22,10 @@ const args = process.argv.slice(2);
 const dry = args.includes('--dry');
 const sample = args.includes('--sample') ? Number(args[args.indexOf('--sample') + 1]) : 0;
 const images = args.includes('--images');
+const all = args.includes('--all');
 const names = args.filter((arg, i) => !arg.startsWith('--') && args[i - 1] !== '--sample');
-if (!names.length && !sample && !images) {
-    console.error('사용: node scripts/oppai.mjs <일본어명...> [--dry] | --sample <수> [--dry] | --images');
+if (!names.length && !sample && !images && !all) {
+    console.error('사용: node scripts/oppai.mjs <일본어명...> [--dry] | --sample <수> [--dry] | --all [--dry] | --images');
     process.exit(1);
 }
 
@@ -83,6 +85,22 @@ if (sample) {
         targets.push(...list.map(item => [title(item), item.link]));
     }
 }
+if (all) {
+    // 이미 넣은 배우(주소나 이름이 같으면)는 건너뛴다.
+    const [have] = await run([['SELECT ja, 주소 FROM 가슴']]).catch(() => [{ rows: [] }]);
+    const done = new Set(values(have).flat().filter(Boolean));
+    let total = 0;
+    for (let page = 1, pages = 1; page <= pages; page++) {
+        const response = await get(`${API}/oppai?per_page=100&page=${page}&_fields=title,link`);
+        pages = Number(response.headers.get('X-WP-TotalPages')) || pages;
+        const list = await response.json();
+        if (!list.length) break;
+        total += list.length;
+        targets.push(...list.filter(item => !done.has(item.link) && !done.has(title(item))).map(item => [title(item), item.link]));
+        console.log(`  목록 ${page}/${pages}쪽: 누적 ${total}명`);
+    }
+    console.log(`사이트 배우 ${total}명 중 ${total - targets.length}명은 이미 있어 건너뛰고 ${targets.length}명을 읽습니다(약 ${Math.ceil(targets.length * 3 / 60)}분 + 사진).`);
+}
 for (const name of names) {
     const found = await (await get(`${API}/oppai?search=${encodeURIComponent(name)}&_fields=link,title`)).json();
     const hit = found.find(item => title(item) === name) ?? (found.length === 1 ? found[0] : null);
@@ -104,33 +122,35 @@ for (const [name, link] of targets) {
         + ` · 천연 ${o.natural.yes}/${total} · 갤러리 ${o.gallery.length} · 댓글 ${o.comments.length} · 작품 ${o.works.length}`);
     if (dry) continue;
 
-    const rows = [];
-    for (const [i, url] of o.chests.entries()) rows.push({ kind: '가슴', group: '', order: i + 1, url, path: await save(url, numbered(ja, 'chest', i, url)) });
-    if (o.face) rows.push({ kind: '얼굴', group: '', order: 1, url: o.face, path: await save(o.face, numbered(ja, 'face', 0, o.face)) });
-    o.gallery.forEach(g => {
-        const path = galleryPath(ja, g.code, g.url);
-        rows.push({ kind: '갤러리', group: g.play, order: g.order, url: g.url, code: g.code, path: existsSync(join(ROOT, 'data', ...path.split('/'))) ? path : '' });
-    });
-    for (const p of o.plays) p.images.forEach((url, i) => rows.push({ kind: '자주 보는 플레이', group: p.name, order: i + 1, url, path: '' }));
+    try {
+        const rows = [];
+        for (const [i, url] of o.chests.entries()) rows.push({ kind: '가슴', group: '', order: i + 1, url, path: await save(url, numbered(ja, 'chest', i, url)) });
+        if (o.face) rows.push({ kind: '얼굴', group: '', order: 1, url: o.face, path: await save(o.face, numbered(ja, 'face', 0, o.face)) });
+        o.gallery.forEach(g => {
+            const path = galleryPath(ja, g.code, g.url);
+            rows.push({ kind: '갤러리', group: g.play, order: g.order, url: g.url, code: g.code, path: existsSync(join(ROOT, 'data', ...path.split('/'))) ? path : '' });
+        });
+        for (const p of o.plays) p.images.forEach((url, i) => rows.push({ kind: '자주 보는 플레이', group: p.name, order: i + 1, url, path: '' }));
 
-    const col = key => [s[key]?.ko ?? '', s[key]?.slug ?? ''];
-    await run([
-        ...['가슴_이미지', '가슴_플레이', '가슴_댓글', '가슴_작품'].map(table => [`DELETE FROM ${table} WHERE ja = ?`, [ja]]),
-        [`INSERT OR REPLACE INTO 가슴 VALUES (${Array(31).fill('?').join(',')})`, [
-            ja, o.name, o.kana, o.url, o.id || null, o.debut, o.favorites,
-            ...col('bust_size'), s.bust_size?.rating ?? null, ...col('bust_type'),
-            ...col('areola_size'), s.areola_size?.rating ?? null, ...col('areola_color'), s.areola_color?.color ?? '',
-            ...col('nipple_size'), s.nipple_size?.rating ?? null, ...col('nipple_type'),
-            o.natural.yes, o.natural.no, total ? Math.round((o.natural.yes / total) * 100) / 100 : null,
-            o.similarKey, o.similar.map(x => x.name).join(', '),
-            rows.find(x => x.kind === '가슴')?.path ?? '', rows.find(x => x.kind === '얼굴')?.path ?? '', koreaToday(),
-        ]],
-        ...rows.map(x => ['INSERT OR REPLACE INTO 가슴_이미지 VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [ja, x.kind, x.group, x.order, x.url, x.code ?? codeOfCid(x.url.match(/\/video\/([^/]+)\//)?.[1]), x.path]]),
-        ...o.plays.map(p => ['INSERT OR REPLACE INTO 가슴_플레이 VALUES (?, ?, ?, ?)', [ja, p.slug, p.name, p.works]]),
-        ...o.comments.map(c => ['INSERT OR REPLACE INTO 가슴_댓글 VALUES (?, ?, ?, ?, ?)', [ja, c.id, c.who, c.date, c.text]]),
-        ...o.works.map(w => ['INSERT OR REPLACE INTO 가슴_작품 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [ja, w.code, w.title, w.release, w.plays.join(', '), w.rating, w.reviews, w.article, w.image]]),
-    ]);
+        const col = key => [s[key]?.ko ?? '', s[key]?.slug ?? ''];
+        await run([
+            ...['가슴_이미지', '가슴_플레이', '가슴_댓글', '가슴_작품'].map(table => [`DELETE FROM ${table} WHERE ja = ?`, [ja]]),
+            [`INSERT OR REPLACE INTO 가슴 VALUES (${Array(31).fill('?').join(',')})`, [
+                ja, o.name, o.kana, o.url, o.id || null, o.debut, o.favorites,
+                ...col('bust_size'), s.bust_size?.rating ?? null, ...col('bust_type'),
+                ...col('areola_size'), s.areola_size?.rating ?? null, ...col('areola_color'), s.areola_color?.color ?? '',
+                ...col('nipple_size'), s.nipple_size?.rating ?? null, ...col('nipple_type'),
+                o.natural.yes, o.natural.no, total ? Math.round((o.natural.yes / total) * 100) / 100 : null,
+                o.similarKey, o.similar.map(x => x.name).join(', '),
+                rows.find(x => x.kind === '가슴')?.path ?? '', rows.find(x => x.kind === '얼굴')?.path ?? '', koreaToday(),
+            ]],
+            ...rows.map(x => ['INSERT OR REPLACE INTO 가슴_이미지 VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [ja, x.kind, x.group, x.order, x.url, x.code ?? codeOfCid(x.url.match(/\/video\/([^/]+)\//)?.[1]), x.path]]),
+            ...o.plays.map(p => ['INSERT OR REPLACE INTO 가슴_플레이 VALUES (?, ?, ?, ?)', [ja, p.slug, p.name, p.works]]),
+            ...o.comments.map(c => ['INSERT OR REPLACE INTO 가슴_댓글 VALUES (?, ?, ?, ?, ?)', [ja, c.id, c.who, c.date, c.text]]),
+            ...o.works.map(w => ['INSERT OR REPLACE INTO 가슴_작품 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [ja, w.code, w.title, w.release, w.plays.join(', '), w.rating, w.reviews, w.article, w.image]]),
+        ]);
+    } catch (err) { console.log(`■ ${ja}: 저장 실패(${err.message})`); }
 }
 console.log(`배우 ${targets.length}명을 읽었습니다.${dry ? ' (--dry: 쓰지 않음)' : ' 갤러리 사진은 --images로 받습니다.'}`);
