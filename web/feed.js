@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
@@ -764,17 +764,35 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         return { ...feed, sources, pending, conflicts };
     }
 
+    // 카드 갤러리: 대표 이미지가 있는 글 폴더의 사진(1, 2, 3… 순, 최대 10장).
+    // 같은 폴더를 다른 글과 나눠 쓰면(이름 뒤에 _해시가 붙은 파일이 있음) 섞이지 않게 대표 이미지만 쓴다.
+    async function withImages(list) {
+        await Promise.all(list.map(async (post) => {
+            post.images = post.image ? [post.image] : [];
+            if (!/^feed\/[^/]+\.[^/]+\//.test(post.image ?? '')) return;
+            const dir = posix.dirname(post.image);
+            const names = await readdir(join(dataDir, dir)).catch(() => []);
+            if (names.some(name => /^\d+_[0-9a-f]{8}\./.test(name))) return;
+            const shots = names.filter(name => /^\d+\.(jpe?g|png|webp|gif|avif)$/i.test(name)).sort((a, b) => parseInt(a) - parseInt(b));
+            if (shots.length > 1) post.images = shots.slice(0, 10).map(name => `${dir}/${name}`);
+        }));
+    }
+    const pictured = async (result) => {
+        await withImages([...(result.posts ?? []), ...(result.related ?? []), ...(result.post ? [result.post] : [])]);
+        return result;
+    };
+
     // 화면 개편(docs/feed-portal-redesign.md 3.1): 보이는 것만 읽는다.
-    const posts = async ({ before, limit, filter }) => readFeedPage(await ready(), { before, limit, filter: filter ?? {} });
+    const posts = async ({ before, limit, filter }) => pictured(await readFeedPage(await ready(), { before, limit, filter: filter ?? {} }));
     // 요즘 뜨는 배우는 표 전체를 세어야 해서 10분 동안 같은 결과를 쓴다.
     let hot = null;
     async function trending({ limit = 20 }) {
         if (!hot || hot.until <= Date.now() || hot.limit !== limit) hot = { limit, until: Date.now() + 600000, value: await readTrending(await ready(), { limit }) };
         return hot.value;
     }
-    const search = async ({ q }) => readSearch(await ready(), { q });
-    const postDetail = async ({ url }) => readPostDetail(await ready(), { url });
-    const actor = async ({ ja }) => readActor(await ready(), { ja });
+    const search = async ({ q }) => pictured(await readSearch(await ready(), { q }));
+    const postDetail = async ({ url }) => pictured(await readPostDetail(await ready(), { url }));
+    const actor = async ({ ja }) => pictured(await readActor(await ready(), { ja }));
     // 배우 목록은 언급 수를 표 전체에서 세야 해서 10분 동안 같은 순서를 쓴다(팔로우 표시는 매번 새로).
     let ranking = null;
     async function actorList({ before, limit, sort }) {

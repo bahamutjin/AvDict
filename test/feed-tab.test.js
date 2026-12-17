@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo } from '../web/feed-tab.js';
+import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, fillsFrame } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
 const index = indexFeed({
@@ -141,4 +141,12 @@ it('읽기에 실패하면 같은 자리에서 다시 읽을 수 있다', async 
     await expect(pager.more()).rejects.toThrow('꺼짐');
     fail = false;
     expect((await pager.more()).map(p => p.url)).toEqual(['p1']);
+});
+
+it('카드 갤러리 사진과 꽉 채울 비율', () => {
+    const works = new Map([['A-1', { cover: 'feed/works/A-1/c.jpg' }]]);
+    expect(galleryOf({ image: 'p/1.jpg', images: ['p/1.jpg', 'p/2.jpg'], codes: ['A-1'] }, works)).toEqual(['p/1.jpg', 'p/2.jpg']);
+    expect(galleryOf({ image: 'p/1.jpg', codes: ['A-1'] }, works)).toEqual(['p/1.jpg', 'feed/works/A-1/c.jpg']);
+    expect(galleryOf({ image: '', codes: ['B-2'] }, works)).toEqual([]);
+    expect([fillsFrame(800, 538), fillsFrame(600, 900), fillsFrame(1200, 400), fillsFrame(1, 0)]).toEqual([true, false, false, false]);
 });

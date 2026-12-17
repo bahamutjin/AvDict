@@ -36,6 +36,15 @@ export function activeLabel({ from, to, back, text, retired }) {
 export const seenLabel = (seen) => (seen?.count >= 2 ? `확인 ${seen.count}회 · 최근 ${seen.last.slice(5, 16)}` : '');
 
 // 첨부 만료일. today는 'YYYY-MM-DD'. 지났으면 past, 오늘부터 3일 안이면 soon
+// 카드 갤러리 사진: 글 사진, 없으면 다룬 작품의 표지까지(겹치는 것 빼고 최대 10장)
+export function galleryOf(post, workBy = new Map()) {
+    const covers = post.codes.map(code => workBy.get(code)?.cover).filter(Boolean);
+    const own = post.images?.length ? post.images : post.image ? [post.image] : [];
+    return [...new Set([...own, ...(own.length > 1 ? [] : covers)])].slice(0, 10);
+}
+// 틀(3:2)과 비율이 가까우면 꽉 채우고, 세로로 길거나 아주 넓으면 잘리지 않게 전체를 보인다.
+export const fillsFrame = (width, height) => height > 0 && width / height >= 1.25 && width / height <= 1.8;
+
 export function expiryOf(expires, today) {
     if (!expires) return null;
     if (expires < today) return { label: '만료됨', state: 'past' };
@@ -292,6 +301,48 @@ export function createFeedTab({ api, say, job }) {
         $('feedPrev').hidden = $('feedNext').hidden = photos.length < 2;
     }
 
+    // 카드 사진: 한 장씩 보이고, 화면에 보이는 동안 4초마다 넘긴다(마우스를 올리거나 움직임 줄이기 설정이면 멈춤).
+    const turning = new Set();
+    const watching = new IntersectionObserver((entries) => {
+        for (const { target, isIntersecting } of entries) if (isIntersecting) turning.add(target); else turning.delete(target);
+    }, { threshold: 0.6 });
+    setInterval(() => {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
+        for (const box of turning) if (!box.isConnected) turning.delete(box); else if (!box.matches(':hover, :focus-within')) box.step(1);
+    }, 4000);
+    function gallery(paths, name) {
+        if (!paths.length) return null;
+        let index = 0;
+        const slides = paths.map((path) => {
+            const back = make('img', { className: 'back', alt: '', loading: 'lazy', src: imageUrl(path) });
+            const front = photo(path, '', () => { slide.remove(); box.drop(slide); });
+            front.addEventListener('load', () => slide.classList.toggle('fill', fillsFrame(front.naturalWidth, front.naturalHeight)));
+            const slide = make('div', { className: 'slide' }, back, front);
+            return slide;
+        });
+        const dots = make('span', { className: 'dots' });
+        const open = button('', () => enlarge(live(), live()[index], name), { className: 'open', ariaLabel: `${name} 사진 크게 보기` }, ...slides);
+        const box = make('div', { className: 'photo' }, open);
+        const live = () => slides.filter(slide => slide.isConnected).map(slide => paths[slides.indexOf(slide)]);
+        const shown = () => slides.filter(slide => slide.isConnected);
+        box.step = (by) => {
+            const list = shown();
+            if (!list.length) return box.remove();
+            index = (index + by + list.length) % list.length;
+            list.forEach((slide, i) => { slide.hidden = i !== index; });
+            dots.textContent = list.length > 1 ? `${index + 1}/${list.length}` : '';
+            for (const nav of box.querySelectorAll('.nav')) nav.hidden = list.length < 2;
+        };
+        box.drop = () => box.step(0);
+        if (paths.length > 1) {
+            box.append(button('‹', () => box.step(-1), { className: 'nav prev', ariaLabel: '이전 사진' }),
+                button('›', () => box.step(1), { className: 'nav next', ariaLabel: '다음 사진' }), dots);
+            watching.observe(box);
+        }
+        box.step(0);
+        return box;
+    }
+
     // 머리(사이트 · N시간 전 · 분류), 본문(첫 메모, 제목, 요약, 해시태그), 큰 이미지, 정리, 아래 줄(반응, 확인, 만료, 저장)
     function postCard(post) {
         const digestOf = (kind, value) => post.digests?.find(item => item.kind === kind && item.value === value);
@@ -315,8 +366,7 @@ export function createFeedTab({ api, say, job }) {
         const name = post.title || post.site;
         card.append(...[
             tags([...post.actors.map(actorTag), ...post.codes.map(codeTag)], '배우·품번'),
-            post.image && make('div', { className: 'photo' }, button('', () => enlarge([post.image], post.image, name), { ariaLabel: `${name} 사진 크게 보기` },
-                photo(post.image, '', ({ target }) => target.closest('.photo').remove()))),
+            gallery(galleryOf(post, pager.workBy), name),
             digested.length > 0 && make('ul', { className: 'digests', ariaLabel: '배우·품번 정리' }, ...digested.slice(0, TAGS).map(digestItem)),
             fold(`정리 ${digested.length - TAGS}건 더 보기`, digested.slice(TAGS), digestItem),
             footer(post),

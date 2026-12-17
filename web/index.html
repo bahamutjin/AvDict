@@ -142,9 +142,17 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #feed .card a{color:inherit}
 #feed .post header{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}#feed .post header small{display:inline}
 #feed .lead{font-weight:600}
-#feed .photo{width:100%;aspect-ratio:4/3;border-radius:var(--radius);background:var(--field);overflow:hidden}#feed[data-columns="1"] .photo{aspect-ratio:1/1}
-#feed .photo button{display:block;width:100%;height:100%;min-height:0;padding:0;background:none;border:0;border-radius:0}
-#feed .photo img{display:block;width:100%;height:100%;object-fit:contain}
+#feed .photo{position:relative;width:100%;aspect-ratio:3/2;border-radius:var(--radius);background:var(--field);overflow:hidden}
+#feed .photo .open{display:block;width:100%;height:100%;min-height:0;padding:0;background:none;border:0;border-radius:0}
+#feed .photo .slide{position:relative;width:100%;height:100%;overflow:hidden}
+#feed .photo .slide img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain}
+#feed .photo .slide .back{object-fit:cover;filter:blur(24px) brightness(.7);transform:scale(1.15)}
+#feed .photo .slide.fill img:not(.back){object-fit:cover}#feed .photo .slide.fill .back{display:none}
+#feed .photo .nav{position:absolute;top:50%;transform:translateY(-50%);min-height:0;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:rgb(0 0 0/.45);color:#fff;font-size:22px;line-height:1;opacity:0;transition:opacity .2s}
+#feed .photo .prev{left:8px}#feed .photo .next{right:8px}#feed .photo:hover .nav,#feed .photo .nav:focus-visible{opacity:1}
+#feed .photo .dots{position:absolute;right:10px;bottom:8px;padding:2px 8px;border-radius:999px;background:rgb(0 0 0/.5);color:#fff;font-size:12px}
+#feed .photo .dots:empty{display:none}
+@media (hover:none){#feed .photo .nav{opacity:.8}}
 #feed .post footer{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding-top:8px;border-top:1px solid var(--line)}#feed .post footer small{flex:1 1 auto}
 #feed .save{min-height:32px;padding:0 12px;font-size:14px;border-radius:var(--pill)}#feed .save[aria-pressed=true]{border-color:var(--main);color:var(--main);font-weight:600}
 #feed .tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px}#feed .pair{display:inline-flex;align-items:center;gap:4px}
