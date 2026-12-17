@@ -11,6 +11,9 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
 main{max-width:1280px;margin:auto;padding:28px max(4vw,16px) 60px}
 h1{font-size:30px;line-height:1.15;margin:0 0 18px}
+.top{display:flex;flex-wrap:wrap;gap:4px 24px}
+.top button{min-height:0;padding:0 0 4px;font:inherit;background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--soft)}
+.top button[aria-selected=true]{color:var(--ink);border-color:var(--main)}
 form,.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 input{flex:1 1 280px;min-height:44px;padding:0 12px;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:8px}
 button{min-height:44px;padding:0 16px;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:8px;cursor:pointer}
@@ -46,7 +49,7 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 .tabs{display:flex;gap:4px;margin-bottom:18px;border-bottom:1px solid var(--line)}
 .tabs button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--soft)}
 .tabs button[aria-selected=true]{color:var(--ink);border-color:var(--main);font-weight:600}
-[role=tabpanel][hidden],#checkResult[hidden],#gatherResult[hidden]{display:none}
+[role=tabpanel][hidden],#checkResult[hidden],#gatherResult[hidden],#folderTabs[hidden]{display:none}
 .bar select{min-height:44px;padding:0 10px;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:8px}
 .bar input[type=search]{flex:1 1 240px;width:auto;min-height:44px}
 #gatherCount,#gatherPlan{margin:0 0 12px;color:var(--soft)}#gatherPlan.error{color:var(--bad)}
@@ -191,13 +194,15 @@ li{overflow-wrap:anywhere}
 </head>
 <body>
 <main>
-<h1>폴더에서 품번 조회</h1>
+<h1 class="top" role="tablist" aria-label="화면 고르기">
+  <button type="button" role="tab" id="topFolder" aria-controls="folderTabs" aria-selected="true">폴더에서 품번 조회</button>
+  <button type="button" role="tab" id="tabFeed" aria-controls="feed" aria-selected="false">JAV 포털</button>
+</h1>
 <p id="notice" role="alert" hidden><span></span><button type="button" id="reload">새로고침</button></p>
-<div class="tabs" role="tablist">
+<div class="tabs" role="tablist" id="folderTabs">
   <button type="button" role="tab" id="tabWork" aria-controls="work" aria-selected="true">새 폴더 정리</button>
   <button type="button" role="tab" id="tabCheck" aria-controls="check" aria-selected="false">정리한 폴더 점검</button>
   <button type="button" role="tab" id="tabGather" aria-controls="gather" aria-selected="false">배우별 모아보기</button>
-  <button type="button" role="tab" id="tabFeed" aria-controls="feed" aria-selected="false">피드</button>
   <button type="button" id="openAlias">같은 배우 이름 관리</button>
   <button type="button" id="openUndo">이름 변경 되돌리기</button>
   <button type="button" id="openSheets">구글 시트 동기화</button>
@@ -1118,11 +1123,16 @@ const onGatherTab = () => !$('gather').hidden;
 const onFeedTab = () => !$('feed').hidden;
 const scanTab = (path) => (onGatherTab() ? gather.scan(path) : onCheckTab() ? check.scan(path) : scan(path));
 
+// 맨 위는 '폴더에서 품번 조회'와 'JAV 포털'(피드) 두 화면이다. 폴더 화면을 다시 누르면 마지막에 보던 폴더 탭으로 간다.
+let folderTab = 'tabWork';
 function showTab(id) {
     for (const [tab, panel] of [['tabWork', 'work'], ['tabCheck', 'check'], ['tabGather', 'gather'], ['tabFeed', 'feed']]) {
         $(tab).ariaSelected = String(tab === id);
         $(panel).hidden = tab !== id;
     }
+    if (id !== 'tabFeed') folderTab = id;
+    $('topFolder').ariaSelected = String(!onFeedTab());
+    $('folderTabs').hidden = onFeedTab();
     $('form').hidden = onFeedTab();   // 피드는 폴더를 쓰지 않는다.
     if (onFeedTab()) {
         choosing?.abort();
@@ -1135,6 +1145,7 @@ $('tabWork').onclick = () => showTab('tabWork');
 $('tabCheck').onclick = () => showTab('tabCheck');
 $('tabGather').onclick = () => showTab('tabGather');
 $('tabFeed').onclick = () => showTab('tabFeed');
+$('topFolder').onclick = () => showTab(folderTab);
 
 $('openAlias').onclick = () => openAlias();
 $('closeAlias').onclick = () => $('alias').close();
