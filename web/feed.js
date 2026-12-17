@@ -16,6 +16,7 @@ import { feedSchema } from './feed-schema.js';
 import { nameCandidates } from './stage-names.js';
 import { readActor, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
 import { createRawStore } from './feed-raw.js';
+import { savePostMedia } from './media.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
 import { parseEenukiList, parseEenukiPost } from './eenuki.js';
 import { parseAvlovekoList, parseAvlovekoPost } from './avloveko.js';
@@ -102,7 +103,7 @@ function articleRows({ url, domain, source, category, title, author, date, summa
             [url, domain, url.split('/').filter(Boolean).pop(), source, category, title, title.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(), author, date, ltx ? 'LTX' : '', today]],
         [`UPDATE 게시글 SET 상태 = '읽음', "읽은 날" = ?, 요약 = COALESCE(NULLIF(?, ''), 요약),
             "대표 이미지" = COALESCE(NULLIF(?, ''), "대표 이미지"), "이미지 수" = COALESCE(NULLIF(?, ''), "이미지 수") WHERE 주소 = ?`,
-            [today, summary, image?.path || '', image ? 1 : '', url]],
+            [today, summary, image?.path || '', image ? image.count ?? 1 : '', url]],
     ];
 }
 
@@ -204,17 +205,18 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     // 같은 원본을 동시에 받는 경우(병렬 수집) 먼저 시작한 다운로드를 기다린다.
     const pendingImages = new Map();
     let storing = Promise.resolve();
-    function storeImage(run, src, referer, base) {
+    // accept(bytes): false면 저장하지 않는다(예: 작은 사진, web/media.js isSmall).
+    function storeImage(run, src, referer, base, accept) {
         if (!URL.canParse(src)) return Promise.resolve(null);
         const key = new URL(src).origin + new URL(src).pathname;
         // 기다린 쪽은 새로 저장한 것이 아니므로 bytes를 주지 않는다(백업을 두 번 하지 않게).
         if (pendingImages.has(key)) return pendingImages.get(key).then(stored => stored && { path: stored.path, bytes: null });
-        const job = fetchImage(run, src, referer, base, key).finally(() => pendingImages.delete(key));
+        const job = fetchImage(run, src, referer, base, key, accept).finally(() => pendingImages.delete(key));
         pendingImages.set(key, job);
         return job;
     }
 
-    async function fetchImage(run, src, referer, base, key) {
+    async function fetchImage(run, src, referer, base, key, accept) {
         const [known] = await run([['SELECT 경로 FROM 이미지 WHERE "원본 주소" = ?', [key]]]);
         if (known.rows.length) return { path: known.rows[0][0].value, bytes: null };
         // 끊기거나 서버가 바쁘면 다시 받는다(모두 3번).
@@ -227,7 +229,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                 if (left) await new Promise(resolve => setTimeout(resolve, 1000));
             }
         }
-        if (!image) return null;
+        if (!image || (accept && !accept(image.bytes))) return null;
         // 동시에 받은 같은 이미지를 두 번 저장하지 않게 확인과 저장은 한 장씩 한다.
         const job = storing.then(() => keepImage(run, src, base, key, image));
         storing = job.catch(() => {});
@@ -671,8 +673,18 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                         if (/사람 확인/.test(err.message)) throw err;
                         result.reactionError = err.message;
                     }
-                } else if (summarize) summary = await summarize(post.text).catch(() => '');
-                const image = post.image && URL.canParse(post.image) ? await coverImage(run, post.image, host, address).catch(() => null) : null;
+                } else if (summarize && post.text) summary = await summarize(post.text).catch(() => '');
+                // 동영상 목록을 주는 파서(이토랜드)의 글은 본문 사진을 모두(작은 사진 빼고) 받고, 동영상은 앞 6초 움짤(mp4)로 만든다. 움짤은 수집용 PC만 만든다.
+                let image;
+                if (post.videos) {
+                    const folder = posix.join('feed', host, address.split('/').filter(Boolean).pop().slice(0, 80));
+                    const media = await savePostMedia({
+                        images: post.images, videos: post.videos, folder, dataDir, clips: !viewer, referer: new URL(address).origin + '/',
+                        store: (src, base, accept) => storeImage(run, src, new URL(address).origin + '/', base, accept), log: console.log,
+                    });
+                    result.media = [...(result.media ?? []), { url: address, saved: media.paths.length, small: media.small, failed: media.failed, clips: media.clips, clipErrors: media.clipErrors }];
+                    image = media.paths.length ? { path: media.paths[0], count: media.paths.length } : null;
+                } else image = post.image && URL.canParse(post.image) ? await coverImage(run, post.image, host, address).catch(() => null) : null;
                 const statements = articleRows({ url: address, domain: host, source: url, category: post.category || '', title: post.title, author: site.author, date: post.date, summary, image });
                 for (const code of post.codes) statements.push(tagRow(address, '품번', code));
                 const saved = await savedImages(run);
@@ -819,8 +831,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
             const dir = posix.dirname(post.image);
             const names = await readdir(join(dataDir, dir)).catch(() => []);
             if (names.some(name => /^\d+_[0-9a-f]{8}\./.test(name))) return;
-            const shots = names.filter(name => /^\d+\.(jpe?g|png|webp|gif|avif)$/i.test(name)).sort((a, b) => parseInt(a) - parseInt(b));
-            if (shots.length > 1) post.images = shots.slice(0, 10).map(name => `${dir}/${name}`);
+            const shots = names.filter(name => /^\d+\.(jpe?g|png|webp|gif|avif|mp4)$/i.test(name)).sort((a, b) => parseInt(a) - parseInt(b));
+            // 카드는 10장까지 보이고(web/feed-tab.js galleryOf), 크게 보기는 전체를 넘겨 본다.
+            if (shots.length > 1) post.images = shots.map(name => `${dir}/${name}`);
         }));
     }
     const pictured = async (result) => {
@@ -898,11 +911,13 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
 
     // 피드 이미지 파일. 다른 PC가 받아 이 PC에 파일이 없으면 원본 주소에서 다시 받는다.
     async function image(path) {
-        if (!/^feed\/[^\\]+\.(jpg|png|webp|gif)$/.test(path) || path.split('/').some(part => !part || part === '.' || part === '..')) return null;
+        if (!/^feed\/[^\\]+\.(jpg|png|webp|gif|mp4)$/.test(path) || path.split('/').some(part => !part || part === '.' || part === '..')) return null;
         const file = join(dataDir, path);
-        const type = `image/${path.split('.').pop().replace('jpg', 'jpeg')}`;
+        // 움짤(mp4)은 맥이 만든 파일만 있다(동기화로 받음). 원본 주소에서 다시 받지 않는다.
+        const type = path.endsWith('.mp4') ? 'video/mp4' : `image/${path.split('.').pop().replace('jpg', 'jpeg')}`;
         const bytes = await readFile(file).catch(() => null);
         if (bytes) return { type, bytes };
+        if (path.endsWith('.mp4')) return null;
         const [found] = await database()([['SELECT "원본 주소" FROM 이미지 WHERE 경로 = ? LIMIT 1', [path]]]);
         const [src] = values(found)[0] ?? [];
         const fresh = src && await download(src, new URL(src).origin + '/').catch(() => null);

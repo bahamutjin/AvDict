@@ -40,11 +40,15 @@ export function activeLabel({ from, to, back, text, retired }) {
 export const seenLabel = (seen) => (seen?.count >= 2 ? `확인 ${seen.count}회 · 최근 ${seen.last.slice(5, 16)}` : '');
 
 // 첨부 만료일. today는 'YYYY-MM-DD'. 지났으면 past, 오늘부터 3일 안이면 soon
-// 카드 갤러리 사진: 글 사진, 없으면 다룬 작품의 표지까지(겹치는 것 빼고 최대 10장)
-export function galleryOf(post, workBy = new Map()) {
+// 움짤(본문 동영상의 앞 6초 mp4, web/media.js). 사진 대신 소리 없이 반복 재생한다.
+export const isClip = (path) => /\.mp4$/i.test(path);
+// 카드 갤러리 사진: 글 사진, 없으면 다룬 작품의 표지까지(겹치는 것 빼고 최대 max장, 카드는 10장).
+// 움짤은 대표 사진 바로 뒤에 둔다(사진이 많아도 카드에 보이게). 크게 보기는 max 없이 전체를 넘겨 본다.
+export function galleryOf(post, workBy = new Map(), max = 10) {
     const covers = post.codes.map(code => workBy.get(code)?.cover).filter(Boolean);
     const own = post.images?.length ? post.images : post.image ? [post.image] : [];
-    return [...new Set([...own, ...(own.length > 1 ? [] : covers)])].slice(0, 10);
+    const ordered = [...own.slice(0, 1), ...own.slice(1).filter(isClip), ...own.slice(1).filter(path => !isClip(path))];
+    return [...new Set([...ordered, ...(own.length > 1 ? [] : covers)])].slice(0, max);
 }
 // 틀(3:2)과 비율이 가까우면 꽉 채우고, 세로로 길거나 아주 넓으면 잘리지 않게 전체를 보인다.
 // 글의 품번 중 다른 글이 가장 많은 품번과 그 글 수(이 글 빼고). 없으면 null. mentions는 전체 글 기준이다.
@@ -182,7 +186,9 @@ const button = (textContent, onclick, props, ...children) => make('button', { ty
 const link = (textContent, url, props) => (isWebUrl(url) ? make('a', { textContent, href: url, target: '_blank', rel: 'noopener', ...props }) : make('span', { textContent, ...props }));
 const count = (number) => number.toLocaleString('ko');
 const stats = ({ views, likes, comments = null }) => [[views, '조회'], [likes, '추천'], [comments, '댓글']].filter(([value]) => value !== null).map(([value, label]) => `${label} ${count(value)}`).join(' · ');
-const photo = (path, alt, onerror) => make('img', { loading: 'lazy', alt, onerror, src: imageUrl(path) });
+const photo = (path, alt, onerror) => (isClip(path)
+    ? make('video', { muted: true, defaultMuted: true, autoplay: true, loop: true, playsInline: true, preload: 'metadata', ariaLabel: alt, onerror, src: imageUrl(path) })
+    : make('img', { loading: 'lazy', alt, onerror, src: imageUrl(path) }));
 
 // viewer: 보기 전용 PC인지(Promise<boolean>). index.html이 페이지를 열 때 한 번 받아 넘긴다.
 export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }) {
@@ -352,13 +358,21 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
 
     function enlarge(paths, path, name) {
         photos = paths.map(src => ({ src, name }));
-        at = paths.indexOf(path);
+        at = Math.max(0, paths.indexOf(path));
         turn(0);
         $('feedViewer').showModal();
     }
     function turn(step) {
         at = (at + step + photos.length) % photos.length;
-        $('feedPhoto').src = imageUrl(photos[at].src);
+        // 움짤은 video, 사진은 img에 보인다(갤러리 안에서도 자동 재생).
+        const clip = isClip(photos[at].src);
+        $('feedPhoto').hidden = clip;
+        $('feedClip').hidden = !clip;
+        if (clip) $('feedClip').src = imageUrl(photos[at].src);
+        else {
+            $('feedClip').removeAttribute('src');
+            $('feedPhoto').src = imageUrl(photos[at].src);
+        }
         $('feedPhoto').alt = `${photos[at].name} 사진`;
         $('feedPhotoCount').textContent = `${photos[at].name} ${at + 1}/${photos.length}`;
         $('feedPrev').hidden = $('feedNext').hidden = photos.length < 2;
@@ -373,18 +387,22 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
         if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
         for (const box of turning) if (!box.isConnected) turning.delete(box); else if (!box.matches(':hover, :focus-within')) box.step(1);
     }, 4000);
-    function gallery(paths, name) {
+    // all: 크게 보기에서 넘겨 볼 전체 사진·움짤(카드에는 paths만 보인다)
+    function gallery(paths, name, all = paths) {
         if (!paths.length) return null;
         let index = 0;
+        const broken = new Set();
         const slides = paths.map((path) => {
-            const back = make('img', { className: 'back', alt: '', loading: 'lazy', src: imageUrl(path) });
-            const front = photo(path, '', () => { slide.remove(); box.drop(slide); });
-            front.addEventListener('load', () => slide.classList.toggle('fill', fillsFrame(front.naturalWidth, front.naturalHeight)));
+            const clip = isClip(path);
+            const back = !clip && make('img', { className: 'back', alt: '', loading: 'lazy', src: imageUrl(path) });
+            const front = photo(path, '', () => { broken.add(path); slide.remove(); box.drop(slide); });
+            if (clip) front.addEventListener('loadedmetadata', () => slide.classList.toggle('fill', fillsFrame(front.videoWidth, front.videoHeight)));
+            else front.addEventListener('load', () => slide.classList.toggle('fill', fillsFrame(front.naturalWidth, front.naturalHeight)));
             const slide = make('div', { className: 'slide' }, back, front);
             return slide;
         });
         const dots = make('span', { className: 'dots' });
-        const open = button('', () => enlarge(live(), live()[index], name), { className: 'open', ariaLabel: `${name} 사진 크게 보기` }, ...slides);
+        const open = button('', () => enlarge(all.filter(path => !broken.has(path)), live()[index], name), { className: 'open', ariaLabel: `${name} 사진 크게 보기` }, ...slides);
         const box = make('div', { className: 'photo' }, open);
         const live = () => slides.filter(slide => slide.isConnected).map(slide => paths[slides.indexOf(slide)]);
         const shown = () => slides.filter(slide => slide.isConnected);
@@ -432,7 +450,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
         card.append(...[
             tags([...post.actors.map(actorTag), ...post.codes.map(codeTag)], '배우·품번'),
             same && pager.filter?.code !== same.code && button(`같은 품번(${same.code}) 글 ${same.count}개 더`, () => home({ code: same.code }), { className: 'tag' }),
-            gallery(galleryOf(post, pager.workBy), name),
+            gallery(galleryOf(post, pager.workBy), name, galleryOf(post, pager.workBy, Infinity)),
             digested.length > 0 && make('ul', { className: 'digests', ariaLabel: '배우·품번 정리' }, ...digested.slice(0, TAGS).map(digestItem)),
             fold(`정리 ${digested.length - TAGS}건 더 보기`, digested.slice(TAGS), digestItem),
             footer(post),
@@ -573,6 +591,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
     $('feedPrev').onclick = () => turn(-1);
     $('feedNext').onclick = () => turn(1);
     $('feedViewerClose').onclick = () => $('feedViewer').close();
+    $('feedViewer').addEventListener('close', () => $('feedClip').removeAttribute('src'));
     $('feedViewer').onkeydown = ({ key }) => { if (key === 'ArrowLeft') turn(-1); else if (key === 'ArrowRight') turn(1); };
     return {
         show() {

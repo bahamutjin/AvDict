@@ -111,7 +111,40 @@ it('글의 제목·분류·날짜·작성자·수치·본문 사진을 읽고 �
         views: 771, likes: 23, comments: 10,
         text: '예지 인스타\n오늘 사진',
         images: [big('a'), big('b')],
+        videos: [],
+        works: [],
+        dropped: { images: 1, lines: 0 },
     });
+});
+
+it('본문의 동영상 주소를 찾고, 배너·작은 아이콘 주소는 사진에서 뺀다', () => {
+    const big = name => `${CDN}/static/media/r_board/2026/1217/${name}.jpg`;
+    const result = parseEtolandPost(post(`
+      <p><img class="image-content" data-src="${big('a')}"></p>
+      <p><video controls src="${CDN}/static/media/r_board/2026/1217/clip.mp4"></video></p>
+      <p><video><source src="/static/media/r_board/2026/1217/clip2.webm" type="video/webm"></video></p>
+      <p><iframe src="https://www.youtube.com/embed/xyz"></iframe></p>
+      <p><img src="${CDN}/static/media/banner/2026/top_banner.jpg"></p>
+      <p><img src="${CDN}/static/media/images/icon/level/lv3.gif"></p>`), 'https://etoland.co.kr/b/r_board/view/a-9667633');
+    expect(result.images).toEqual([big('a')]);
+    expect(result.videos).toEqual([`${CDN}/static/media/r_board/2026/1217/clip.mp4`, 'https://etoland.co.kr/static/media/r_board/2026/1217/clip2.webm']);
+    expect(result.dropped.images).toBe(2);
+});
+
+it('본문 글은 정보 줄만 남기고 다운로드·클라우드·비밀번호·인사 줄은 버린다. 출시일·제작사는 works로', () => {
+    const result = parseEtolandPost(post(`
+      <p>안녕하세요 오늘도 좋은 하루 되세요</p>
+      <p>품번: SNOS-517<br>배우: 아오이 스즈<br>출시일 : 2026.12.09<br>제작사: S1 NO.1 STYLE</p>
+      <p>청순한 얼굴에 몸매가 좋아서 추천할 만한 작품입니다</p>
+      <p>다운로드: <a href="https://mega.nz/file/abc">메가 링크</a></p>
+      <p>MEGA 비번 1234</p>
+      <p>pw: etoland</p>
+      <p>감사합니다 ^^</p>
+      <p>ㅎㅎ ^^;;</p>`).replace('ITZY (있지) 예지', 'SNOS-517 아오이 스즈'), 'https://etoland.co.kr/b/r_board/view/snos-517-9667819');
+    expect(result.text).toBe('품번: SNOS-517\n배우: 아오이 스즈\n출시일 : 2026.12.09\n제작사: S1 NO.1 STYLE\n청순한 얼굴에 몸매가 좋아서 추천할 만한 작품입니다');
+    expect(result.text).not.toMatch(/mega|비번|pw|1234/i);
+    expect(result.works).toEqual([{ code: 'SNOS-517', actors: [], date: '2026-12-09', maker: 'S1 NO.1 STYLE' }]);
+    expect(result.dropped.lines).toBe(6);
 });
 
 it('본문이 없으면 오류를 내고, 로그인 화면이면 로그인이 필요하다고 알린다', () => {

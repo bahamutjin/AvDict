@@ -31,7 +31,10 @@ const STYLE = `
 #feed .op-face{width:calc(40px*var(--card-scale,1));height:calc(40px*var(--card-scale,1));border-radius:50%;object-fit:cover;background:var(--field);flex:none}
 #feed .op-face.big{width:96px;height:96px}
 #feed .op-card small,#feed .op-card .op-score{padding:0 8px}
-#feed .op-bust{color:var(--soft);font-weight:400}#feed .op-card .op-bust{padding:0 0 0 4px}
+#feed .op-bust{color:var(--soft);font-weight:400;white-space:nowrap}#feed .op-card .op-bust{padding:0 0 0 4px;flex:none}
+#feed .op-card .op-who > span{min-width:0}
+#feed .op-card .op-line{display:flex;align-items:baseline;min-width:0}
+#feed .op-card .op-line strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #feed .op-progress{color:var(--soft);font-weight:400;font-size:14px}
 #feed .op-score{color:var(--main);font-weight:600}
 #feed .op-tags{display:flex;flex-wrap:wrap;gap:4px;padding:0 8px}
@@ -109,7 +112,8 @@ export function mountOppai(section, ctx) {
         return button('', () => open(a.ja), { className: 'op-card', title: `${nameOf(a)} 자세히 보기` },
             img(a.chest && imageUrl(a.chest), 'op-chest'),
             make('span', { className: 'op-who' }, img(a.face && imageUrl(a.face), 'op-face'),
-                make('span', {}, make('strong', { textContent: nameOf(a) }), guess(a), bust(a), make('br'), make('small', { textContent: a.ko ? a.ja : a.kana }))),
+                make('span', {}, make('span', { className: 'op-line' }, make('strong', { textContent: nameOf(a), title: nameOf(a) }), guess(a), bust(a)),
+                    make('small', { textContent: a.ko ? a.ja : a.kana }))),
             make('span', { className: 'op-score', textContent: `종합 ${stars(a.score)}` }),
             tags(a),
             make('small', { textContent: `즐겨찾기 ${a.favorites} · 천연 ${a.naturalRatio === null ? '-' : `${Math.round(a.naturalRatio * 100)}%`}` }));

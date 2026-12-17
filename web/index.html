@@ -159,9 +159,9 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #feed .photo{position:relative;width:100%;aspect-ratio:3/2;border-radius:var(--radius);background:var(--field);overflow:hidden}
 #feed .photo .open{display:block;width:100%;height:100%;min-height:0;padding:0;background:none;border:0;border-radius:0}
 #feed .photo .slide{position:relative;width:100%;height:100%;overflow:hidden}
-#feed .photo .slide img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain}
+#feed .photo .slide img,#feed .photo .slide video{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain}
 #feed .photo .slide .back{object-fit:cover;filter:blur(24px) brightness(.7);transform:scale(1.15)}
-#feed .photo .slide.fill img:not(.back){object-fit:cover}#feed .photo .slide.fill .back{display:none}
+#feed .photo .slide.fill img:not(.back),#feed .photo .slide.fill video{object-fit:cover}#feed .photo .slide.fill .back{display:none}
 #feed .photo .nav{position:absolute;top:50%;transform:translateY(-50%);min-height:0;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:rgb(0 0 0/.45);color:#fff;font-size:22px;line-height:1;opacity:0;transition:opacity .2s}
 #feed .photo .prev{left:8px}#feed .photo .next{right:8px}#feed .photo:hover .nav,#feed .photo .nav:focus-visible{opacity:1}
 #feed .photo .dots{position:absolute;right:10px;bottom:8px;padding:2px 8px;border-radius:999px;background:rgb(0 0 0/.5);color:#fff;font-size:12px}
@@ -191,7 +191,8 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #feed #feedColumns .chips i{width:9px;background:var(--soft);border-radius:2px}
 #feedViewer{width:min(1100px,94vw);padding:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px}
 #feedViewer::backdrop{background:rgb(0 0 0/.7)}
-#feedViewer img{display:block;width:100%;height:min(76vh,900px);object-fit:contain}
+#feedViewer img,#feedViewer video{display:block;width:100%;height:min(76vh,900px);object-fit:contain}
+#feedViewer [hidden]{display:none}
 #feedViewer .bar{justify-content:center;margin:12px 0 0}
 @media(max-width:1100px){#feed .portal{grid-template-columns:150px minmax(0,1fr)}#feedTrending{display:none}}
 /* 3열이 좁아지면 2열로 */
@@ -336,6 +337,7 @@ li{overflow-wrap:anywhere}
   </div>
   <dialog id="feedViewer" aria-label="사진 크게 보기">
     <img id="feedPhoto" alt="">
+    <video id="feedClip" muted autoplay loop playsinline hidden aria-label="움짤"></video>
     <div class="bar"><button type="button" id="feedPrev">이전</button><span id="feedPhotoCount"></span><button type="button" id="feedNext">다음</button><button type="button" id="feedViewerClose">닫기</button></div>
   </dialog>
 </div>

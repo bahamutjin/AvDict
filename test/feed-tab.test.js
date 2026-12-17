@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, fillsFrame, samePosts, bodyTags, roleTexts } from '../web/feed-tab.js';
+import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, isClip, fillsFrame, samePosts, bodyTags, roleTexts } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
 const index = indexFeed({
@@ -151,6 +151,12 @@ it('카드 갤러리 사진과 꽉 채울 비율', () => {
     expect(galleryOf({ image: 'p/1.jpg', images: ['p/1.jpg', 'p/2.jpg'], codes: ['A-1'] }, works)).toEqual(['p/1.jpg', 'p/2.jpg']);
     expect(galleryOf({ image: 'p/1.jpg', codes: ['A-1'] }, works)).toEqual(['p/1.jpg', 'feed/works/A-1/c.jpg']);
     expect(galleryOf({ image: '', codes: ['B-2'] }, works)).toEqual([]);
+    // 카드는 10장까지, 크게 보기는 전체(움짤 포함)
+    const many = Array.from({ length: 14 }, (_, i) => `p/${i + 1}.${i === 13 ? 'mp4' : 'jpg'}`);
+    expect(galleryOf({ image: 'p/1.jpg', images: many, codes: [] })).toHaveLength(10);
+    expect(galleryOf({ image: 'p/1.jpg', images: many, codes: [] })[1]).toBe('p/14.mp4');
+    expect(galleryOf({ image: 'p/1.jpg', images: many, codes: [] }, new Map(), Infinity)).toEqual([many[0], many[13], ...many.slice(1, 13)]);
+    expect([isClip('p/14.mp4'), isClip('p/1.jpg')]).toEqual([true, false]);
     expect([fillsFrame(800, 538), fillsFrame(600, 900), fillsFrame(1200, 400), fillsFrame(1, 0)]).toEqual([true, false, false, false]);
 });
 

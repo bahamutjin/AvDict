@@ -39,7 +39,3 @@ Test-Path -LiteralPath ('data' + [uri]::UnescapeDataString($u).Replace('/', '\')
 
 - 때: 윈도우가 보기 전용으로 바꾼 날(2026-12-17)부터 며칠 써 본 뒤
 - 내용과 먼저 할 일: `docs/turso-migration-plan.md` 6장 표의 I
-
-### 2. 가슴 카드의 `F컵`이 3열에서 줄바꿈됨
-
-윈도우에서 새 화면(3열, 쓰리사이즈, 가슴 진행)이 모두 나오는 것을 확인했습니다(2026-12-18). 하나만 고칩니다. 3열(창 폭 1400px)에서 가슴 카드 이름 옆 크기가 `90cm F` / `컵`으로 나뉘어 두 줄이 됩니다(예: 사츠키 나오). `web/feed-oppai.js`의 `bust`가 그리는 `.op-bust`에 `white-space: nowrap`을 주는 정도면 됩니다.

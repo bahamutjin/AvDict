@@ -8,8 +8,12 @@
 //
 // 본문 선택자: .view-content
 // 뺀 영역: 주소 복사 줄(.link-copy), 앱 설치 안내, 반응 버튼(좋아요 등), 추천 버튼, 댓글(#comment-section),
-//   작성자 등급 아이콘(.member-icon), 사이트 아이콘·이모티콘, 다른 주소로 가는 링크 사진, 동영상
+//   작성자 등급 아이콘(.member-icon), 사이트 아이콘·이모티콘·배너(web/media.js isDecor), 다른 주소로 가는 링크 사진
+// 동영상: 본문의 <video>·mp4 주소는 videos로 돌려준다(수집에서 앞 6초 움짤로 만든다. web/media.js).
+// 본문 글: 정보가 있는 줄만 남긴다. 다운로드·클라우드·비밀번호·주소가 있는 줄, 인사·감사·광고 줄은 버린다
+//   (다운로드 링크·클라우드 이름·비밀번호는 저장하지 않는다는 사용자 규칙). 품번이 하나인 글의 출시일·제작사는 works로 돌려준다.
 import { load } from 'cheerio';
+import { splitImages, videoUrls } from './media.js';
 
 const ORIGIN = 'https://etoland.co.kr';
 const POST = /^\/b\/([\w-]+)\/view\/([^/?#]*-\d+)$/;
@@ -94,7 +98,37 @@ function imageUrl(src) {
     return original || value;
 }
 
-// 글 하나: { title, date, author, category, views, likes, comments, text, images }
+// 다운로드·클라우드·비밀번호·주소가 적힌 줄
+const SECRET = /https?:\/\/|www\.|\b[\w-]+\.(?:com|net|org|io|me|to|cc|co|kr|jp)\b|다운|받기|링크|클라우드|드라이브|mega|mediafire|pixeldrain|gofile|k2s|keep2share|rapidgator|tezfiles|fboom|katfile|nitroflare|filejoker|파일조|토렌트|torrent|magnet|웹하드|mybox|텔레그램|telegram|비번|비밀번호|암호|password|passwd|\bpw\b|압축|분할|\.(?:zip|rar|7z)\b|용량/i;
+// 인사·감사·광고 줄
+const CHATTER = /안녕|반갑|감사|고맙|즐감|즐거운|좋은\s*(?:하루|밤|주말|시간)|추천\s*(?:부탁|좀|꾹)|댓글|구독|퍼옴|펌|출처|광고|홍보|카톡|문의|가입|이벤트|쿠폰|바로가기|이용\s*안내/;
+const CODE = /(?<![A-Za-z0-9-])[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
+const RELEASE = /(?:발매일?|출시일?|release(?:\s*date)?|発売日|配信開始日)\s*[:：]?\s*(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/i;
+const MAKER = /(?:제작사|메이커|maker|studio|스튜디오|레이블|label|メーカー|レーベル)\s*[:：]\s*([^\n|/]+)/i;
+
+// 본문 줄에서 정보가 있는 줄만 남긴다('ㅎㅎ ^^'처럼 낱자·기호뿐인 줄도 버린다). { lines, dropped }
+export function keepInfoLines(lines) {
+    const kept = [];
+    let dropped = 0;
+    for (const line of lines) {
+        if (!/[가-힣A-Za-z0-9\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(line) || SECRET.test(line) || CHATTER.test(line)) dropped++;
+        else kept.push(line);
+    }
+    return { lines: kept, dropped };
+}
+
+// 품번이 하나뿐인 글의 출시일·제작사: [{ code, actors: [], date, maker }]. 둘 다 없거나 품번이 여럿이면 []
+export function releaseInfo(title, text) {
+    const codes = [...new Set(`${title}\n${text}`.normalize('NFKC').toUpperCase().match(CODE) || [])];
+    if (codes.length !== 1) return [];
+    const d = text.match(RELEASE);
+    const date = d ? `${d[1]}-${pad(d[2])}-${pad(d[3])}` : '';
+    const maker = clean(text.match(MAKER)?.[1] || '');
+    return date || maker ? [{ code: codes[0], actors: [], date, maker }] : [];
+}
+
+// 글 하나: { title, date, author, category, views, likes, comments, text, images, videos, works, dropped }
+// dropped: { images(꾸밈 이미지로 뺀 수), lines(버린 줄 수) }
 export function parseEtolandPost(html, url) {
     const $ = load(html);
     const body = $('.view-content').first();
@@ -111,22 +145,27 @@ export function parseEtolandPost(html, url) {
     const meta = clean(head.text());
     const date = meta.match(/(\d{4}-\d{2}-\d{2})\s*(?:\([^)]*\))?\s*(\d{2}:\d{2})?/);
 
-    body.find('script, style, iframe, video, .link-copy').remove();
-    const images = [...new Set(body.find('img').filter((_, img) => {
+    body.find('script, style, .link-copy').remove();
+    const videos = videoUrls($, body, url || ORIGIN);
+    body.find('iframe, video').remove();
+    const found = [...new Set(body.find('img').filter((_, img) => {
         const href = $(img).closest('a').attr('href') || '';
         return !href || /\.(?:jpe?g|png|webp|gif)(?:\?|$)/i.test(href);
     }).map((_, img) => imageUrl($(img).attr('data-src') || $(img).attr('src'))).get()
-        .filter(src => /^https?:\/\//.test(src) && !/\/icon\/|emoticon|emoji|member-icon|\/rank\//i.test(src)))];
+        .filter(src => /^https?:\/\//.test(src)))];
+    const { kept: images, dropped: decor } = splitImages(found);
 
     // 본문 글자: 링크 주소만 쓴 링크는 읽지 않는다.
     const copy = body.clone();
     copy.find('a').each((_, a) => { if (/^https?:\/\//.test(clean($(a).text()))) $(a).remove(); });
     copy.find('br').replaceWith('\n');
     copy.find('div, p, li').each((_, el) => { $(el).append('\n'); });
-    const text = copy.text().split('\n').map(clean).filter(Boolean).join('\n');
+    const { lines, dropped } = keepInfoLines(copy.text().split('\n').map(clean).filter(Boolean));
+    const text = lines.join('\n');
+    const title = clean(h1.text());
 
     return {
-        title: clean(h1.text()),
+        title,
         date: date ? (date[2] ? `${date[1]} ${date[2]}` : date[1]) : '',
         author: clean(head.find('.nickname').first().text()),
         category: clean(h1.prev('span').text()).replace(/^\[|\]$/g, ''),
@@ -135,5 +174,8 @@ export function parseEtolandPost(html, url) {
         comments: num(meta.match(/댓글수\s*\(\s*([\d,]+)\s*\)/)?.[1]),
         text,
         images,
+        videos,
+        works: releaseInfo(title, text),
+        dropped: { images: decor.length, lines: dropped },
     };
 }
