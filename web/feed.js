@@ -824,20 +824,26 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
                     ['SELECT ja, 원문 FROM 배우_SNS글 WHERE "출처 주소" = ? LIMIT 20', [url]],
                 ])).map(values);
                 const said = tweets.map(([ja, text]) => ({ ja, text }));
-                const items = tags.map(([kind, value, context, name]) => ({
+                // 그 항목을 다룬 부분: 태그 내용, 배우는 그 배우의 게시물, 품번은 품번이 나온 게시물. 없으면 AI에 묻지 않는다(지어내지 않게).
+                const all = tags.map(([kind, value, context, name]) => ({
                     kind, value, name,
-                    context: [context, ...said.filter(tweet => tweet.ja === value).map(tweet => tweet.text)].filter(Boolean).join('\n'),
+                    context: [context, ...said.filter(tweet => (kind === '배우' ? tweet.ja === value : tweet.text.includes(value))).map(tweet => tweet.text)]
+                        .filter(Boolean).join('\n'),
                 }));
+                const items = all.filter(item => item.context);
+                const today = koreaToday();
+                // 다룬 부분이 없는 항목은 정리한 날만 적어 다시 고르지 않는다.
+                const skip = all.filter(item => !item.context).map(item => [`INSERT INTO 게시글_정리 ("게시글 주소", 종류, 값, "정리한 날") VALUES (?, ?, ?, ?)
+                    ON CONFLICT DO UPDATE SET "정리한 날" = excluded."정리한 날"`, [url, item.kind, item.value, today]]);
+                if (!items.length) { if (skip.length) await run(skip); continue; }
                 const text = [summary, ...items.map(item => item.context)].filter(Boolean).join('\n');
-                if (!text) continue;
                 const found = await notes({ title, category, text, items });
                 if (!found) throw new Error('AI 정리 실패(agy, Claude)');
-                const today = koreaToday();
-                await run(found.items.map(({ at, memo, summary: about, tags: words }) => [
+                await run([...skip, ...found.items.map(({ at, memo, summary: about, tags: words }) => [
                     `INSERT INTO 게시글_정리 ("게시글 주소", 종류, 값, "세부 분류", 메모, 요약, "평가 태그", "정리한 곳", "정리한 날")
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET "세부 분류" = excluded."세부 분류", 메모 = excluded.메모,
                         요약 = excluded.요약, "평가 태그" = excluded."평가 태그", "정리한 곳" = excluded."정리한 곳", "정리한 날" = excluded."정리한 날"`,
-                    [url, items[at].kind, items[at].value, found.category, memo, about, words.join(', '), found.by || '', today]]));
+                    [url, items[at].kind, items[at].value, found.category, memo, about, words.join(', '), found.by || '', today]])]);
                 result.posts++;
                 result.items += found.items.length;
             } catch (err) {
