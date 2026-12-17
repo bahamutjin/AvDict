@@ -61,7 +61,8 @@ function matchActors(title, names) {
 }
 
 // '3,778' → 3778
-const count = text => (/^[\d,]+$/.test(text ?? '') ? Number(text.replaceAll(',', '')) : null);
+// 숫자가 아니면 ''. Turso로는 모든 값이 글자로 가서 null이 'null'로 저장되므로 SQL에서 NULLIF로 비운다.
+const count = text => (/^[\d,]+$/.test(text ?? '') ? Number(text.replaceAll(',', '')) : '');
 
 function addPost(statements, post, source, actors) {
     const today = koreaToday();
@@ -70,7 +71,7 @@ function addPost(statements, post, source, actors) {
     statements.push([`INSERT OR IGNORE INTO 게시글
         (주소, 도메인, "글 ID", "출처 주소", 분류, 제목, "정규화 제목", 작성자,
          "글 날짜", "시간 원문", 조회, 추천, 댓글, LTX, "찾은 날")
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING 주소`, [
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, ?) RETURNING 주소`, [
         post.url, 'kone.gg', post.id, source, post.category, post.title, normalized, post.author,
         post.date, post.time, count(post.views), count(post.likes), count(post.comments), post.ltx ? 'LTX' : '', today,
     ]]);
