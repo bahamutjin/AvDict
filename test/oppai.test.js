@@ -17,7 +17,7 @@ describe('おっぱい名鑑 파서', () => {
 
     it('배우 페이지에서 특징·투표·갤러리·댓글·작품을 읽는다', () => {
         const html = `<article class="oppai" data-om-id="10304"><header class="ohead">
-            <span class="ohead__real"><img src="https://x/chest.jpg" alt="胸写真"></span>
+            <div><span class="ohead__real"><span class="slide"><img src="https://x/chest.jpg"><img src="https://x/chest2.jpg"></span></span> </div>
             <span class="ohead__face"> <img width="125" src="https://x/face.jpg" /></span>
             <h1 class="ohead__name">彩月七緒</h1><span class="ohead__kana">さつきなお</span>
             <span class="ohead__debut"> 2024.01.23 デビュー </span><b data-om-favn>61</b></header>
@@ -38,7 +38,7 @@ describe('おっぱい名鑑 파서', () => {
             <a class="ocard ocard--mine" href="#"><span class="ocard__hinban">HMN-935</span><span class="ocard__star" title="評価 4.5（3件）"></span></a></section>`;
         const o = parseOppai(html, 'https://oppaimeikan.com/oppai/satsukinao/');
         expect(o).toMatchObject({ id: 10304, slug: 'satsukinao', name: '彩月七緒', kana: 'さつきなお', debut: '2024-01-23', favorites: 61,
-            chest: 'https://x/chest.jpg', face: 'https://x/face.jpg', natural: { yes: 139, no: 72 } });
+            chests: ['https://x/chest.jpg', 'https://x/chest2.jpg'], face: 'https://x/face.jpg', natural: { yes: 139, no: 72 } });
         expect(o.spec.bust_size).toMatchObject({ slug: 'huge', ko: '폭유', rating: 5 });
         expect(o.spec.bust_type).toMatchObject({ slug: 'relaxed,side-set', ko: '처짐, 벌어짐', rating: null });
         expect(o.spec.areola_color).toMatchObject({ ko: '갈색', color: '#aa6158' });
@@ -47,5 +47,25 @@ describe('おっぱい名鑑 파서', () => {
         expect(o.gallery).toEqual([{ play: 'パイズリ', order: 1, url: 'https://pics.dmm.co.jp/digital/video/jufe00618/jufe00618jp-9.jpg', code: 'JUFE-618' }]);
         expect(o.works).toEqual([{ code: 'HMN-935', title: '제목', release: '2026-12-11', plays: ['パイズリ'], rating: 4.5, reviews: 3,
             article: 'https://oppaimeikan.com/work/hmn-935/', image: 'https://x/w.jpg' }]);
+    });
+});
+
+describe('가슴 종합 평점과 목록', async () => {
+    const { oppaiScore } = await import('../web/oppai.js');
+    it('항목 점수를 가중 평균하고, 표·평가가 적으면 가운데로 당긴다', () => {
+        const full = oppaiScore({ sizeRating: 5, natural: 139, fake: 72, shape: 'normal-type', nippleType: 'nipple-normaltype', favorites: 61, works: [{ rating: 5, reviews: 7 }] }, 61);
+        expect(full.parts).toEqual({ size: 5, natural: 3.3, shape: 4, popular: 5, works: 4.6 });
+        expect(full.score).toBe(4.3);
+        const empty = oppaiScore({ sizeRating: 1, shape: 'fake', nippleType: 'nipple-kanbotsu' }, 0);
+        expect(empty.parts).toEqual({ size: 1, natural: 2.5, shape: 1, popular: 2.5, works: 3.5 });
+    });
+    it('크기로 거르고 고른 기준으로 정렬한다', async () => {
+        const { pickOppai, stars, picture } = await import('../web/feed-oppai.js');
+        const actors = [{ ja: 'a', sizeCode: 'huge', score: 3, favorites: 1 }, { ja: 'b', sizeCode: 'big,huge', score: 4, favorites: 0 }, { ja: 'c', sizeCode: 'small', score: 2, favorites: 9 }];
+        expect(pickOppai(actors, { size: 'huge' }).map(a => a.ja)).toEqual(['b', 'a']);
+        expect(pickOppai(actors, { sort: 'favorites' }).map(a => a.ja)).toEqual(['c', 'a', 'b']);
+        expect(stars(3.3)).toBe('★★★☆☆ 3.3');
+        expect(picture({ path: 'feed/oppai/x/a.jpg', url: 'https://u' })).toBe('/feed/oppai/x/a.jpg');
+        expect(picture({ path: '', url: 'https://u' })).toBe('https://u');
     });
 });

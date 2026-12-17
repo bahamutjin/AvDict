@@ -1,5 +1,6 @@
 // 피드 탭에 보여 줄 자료: 글, 글이나 순위에 나온 배우와 품번
 import { bodyTags } from './body-tags.js';
+import { oppaiScore, SCORE_PARTS } from './oppai.js';
 const values = result => result.rows.map(row => row.map(cell => cell.value ?? ''));
 const number = text => (text === '' ? null : Number(text));
 export const SNS_POSTS = 'SNS 모음';   // 15분마다 자동으로 올라오는 글이라 🔥에는 세지 않는다.
@@ -358,5 +359,58 @@ export async function readConflicts(run) {
     return {
         births: births.map(([ja, ko, master, post, url]) => ({ ja, ko, master, post, url })),
         dates: dates.map(([code, saved, post, url]) => ({ code, saved, post, url })),
+    };
+}
+
+// 가슴(おっぱい名鑑) 화면. 종합 평점은 저장한 배우 중 즐겨찾기 최대값과 견주므로 읽을 때 계산한다.
+const objects = result => result.rows.map(row => Object.fromEntries(result.cols.map((col, i) => [col.name, row[i].value ?? ''])));
+const OPPAI = `SELECT g.*, m.ko FROM 가슴 g LEFT JOIN 배우정보 m ON m.ja = g.ja`;
+function oppaiActor(row, works, maxFavorites) {
+    const num = (key) => (row[key] === '' || row[key] === null ? null : Number(row[key]));
+    const actor = {
+        ja: row.ja, ko: row.ko ?? '', name: row['사이트 이름'], kana: row.읽기, url: row.주소, debut: row.데뷔일, favorites: num('즐겨찾기') ?? 0,
+        size: row.크기, sizeCode: row['크기 코드'], sizeRating: num('크기 평점'), shape: row.모양, shapeCode: row['모양 코드'],
+        areolaSize: row['유륜 크기'], areolaSizeRating: num('유륜 크기 평점'), areolaColor: row['유륜 색'], areolaColorCode: row['유륜 색 코드'], areolaColorValue: row['유륜 색 값'],
+        nippleSize: row['유두 크기'], nippleSizeRating: num('유두 크기 평점'), nippleType: row['유두 모양'], nippleTypeCode: row['유두 모양 코드'],
+        natural: num('천연 표') ?? 0, fake: num('인공 표') ?? 0, naturalRatio: num('천연 비율'),
+        similarKey: row['닮은 기준'], similar: row['닮은 배우'] ? row['닮은 배우'].split(', ') : [],
+        chest: row['가슴 사진'], face: row['얼굴 사진'], readAt: row['읽은 날'],
+    };
+    return { ...actor, ...oppaiScore({ ...actor, shape: actor.shapeCode, nippleType: actor.nippleTypeCode, works }, maxFavorites) };
+}
+async function oppaiRows(run, where = '', args = []) {
+    const [rows, works, max] = await run([
+        [`${OPPAI} ${where}`, args],
+        [`SELECT ja, 평점, "평가 수" FROM 가슴_작품 WHERE 평점 IS NOT NULL ${where ? 'AND ja = ?' : ''}`, args],
+        ['SELECT MAX(즐겨찾기) FROM 가슴'],
+    ]);
+    const worksBy = new Map();
+    for (const [ja, rating, reviews] of values(works)) worksBy.set(ja, [...(worksBy.get(ja) ?? []), { rating: Number(rating), reviews: Number(reviews) }]);
+    const maxFavorites = Number(values(max)[0]?.[0] || 0);
+    return objects(rows).map(row => oppaiActor(row, worksBy.get(row.ja) ?? [], maxFavorites));
+}
+export async function readOppaiList(run) {
+    const actors = await oppaiRows(run);
+    return { actors: actors.sort((a, b) => b.score - a.score || b.favorites - a.favorites), parts: SCORE_PARTS };
+}
+export async function readOppaiDetail(run, { ja }) {
+    const [actor] = await oppaiRows(run, 'WHERE g.ja = ?', [ja]);
+    if (!actor) throw new Error('가슴 정보가 없는 배우입니다.');
+    const [images, plays, comments, works, known] = await run([
+        ['SELECT 종류, 분류, 순서, "원본 주소", 품번, 경로 FROM 가슴_이미지 WHERE ja = ? ORDER BY rowid', [ja]],
+        ['SELECT 코드, 플레이, "작품 수" FROM 가슴_플레이 WHERE ja = ? ORDER BY "작품 수" DESC, rowid', [ja]],
+        ['SELECT 번호, 작성자, 날짜, 내용 FROM 가슴_댓글 WHERE ja = ? ORDER BY 날짜, 번호', [ja]],
+        ['SELECT 품번, 제목, 발매일, 플레이, 평점, "평가 수", "기사 주소", 이미지 FROM 가슴_작품 WHERE ja = ? ORDER BY 발매일 DESC, 품번', [ja]],
+        [`SELECT "사이트 이름", ja FROM 가슴 WHERE "사이트 이름" IN (${actor.similar.map(() => '?').join(',') || "''"})`, actor.similar],
+    ]);
+    const knownBy = new Map(values(known));
+    return {
+        actor: { ...actor, similar: actor.similar.map(name => ({ name, ja: knownBy.get(name) ?? '' })) },
+        parts: SCORE_PARTS,
+        images: values(images).map(([kind, group, order, url, code, path]) => ({ kind, group, order: Number(order), url, code, path })),
+        plays: values(plays).map(([code, name, works]) => ({ code, name, works: Number(works) })),
+        comments: values(comments).map(([id, who, date, text]) => ({ id: Number(id), who, date, text })),
+        works: values(works).map(([code, title, date, plays, rating, reviews, article, image]) => ({
+            code, title, date, plays: plays ? plays.split(', ') : [], rating: number(rating), reviews: Number(reviews), article, image })),
     };
 }

@@ -5,6 +5,7 @@ import { bodyTags } from './body-tags.js';
 
 export { bodyTags };
 import { mountPeople, mountSaved, openActor, showBodyTag } from './feed-people.js';
+import { mountOppai } from './feed-oppai.js';
 
 // 띄어쓰기, 대소문자, 품번의 -는 무시하고 찾는다.
 export const searchKey = (text) => text.normalize('NFC').toLowerCase().replace(/[\s-]+/g, '');
@@ -159,7 +160,7 @@ export function createPager(api, limit = 20) {
 const TAGS = 12;
 const MARKS = 5;   // 정리 한 줄에 보이는 평가 태그 수   // 글 하나에 배우가 수십 명인 순위 글이 있어 처음에는 이만큼만 보인다.
 const TRENDING = 10;   // 오른쪽에 보이는 배우 수
-const PANES = [['feedHome', '홈 피드'], ['feedExplore', '탐색'], ['feedActors', '배우'], ['feedSaved', '저장'], ['feedAdmin', '수집 관리']];
+const PANES = [['feedHome', '홈 피드'], ['feedExplore', '탐색'], ['feedActors', '배우'], ['feedOppai', '가슴'], ['feedSaved', '저장'], ['feedAdmin', '수집 관리']];
 const $ = (id) => document.getElementById(id);
 const make = (tag, props, ...children) => {
     const node = Object.assign(document.createElement(tag), props);
@@ -212,6 +213,7 @@ export function createFeedTab({ api, say, job }) {
         }
         if (pane === 'feedActors' && mount) mountPeople($('feedActors'), people);
         if (pane === 'feedSaved') mountSaved($('feedSaved'), people);
+        if (pane === 'feedOppai') mountOppai($('feedOppai'), { api: (path, body) => api(path.replace(/^\/api\//, ''), body), openActor: openProfile });
     }
 
     // 홈 피드를 처음부터. filter: { actor } 또는 { code }

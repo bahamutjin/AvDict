@@ -14,7 +14,7 @@ import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema } from './feed-schema.js';
 import { nameCandidates } from './stage-names.js';
-import { readActor, readActorPage, readConflicts, readFeed, readFeedPage, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
+import { readActor, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
 import { createRawStore } from './feed-raw.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
 import { parseEenukiList, parseEenukiPost } from './eenuki.js';
@@ -792,6 +792,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
     const search = async ({ q }) => pictured(await readSearch(await ready(), { q }));
     const postDetail = async ({ url }) => pictured(await readPostDetail(await ready(), { url }));
     const actor = async ({ ja }) => pictured(await readActor(await ready(), { ja }));
+    const oppaiList = async () => readOppaiList(await ready());
+    const oppaiDetail = async ({ ja }) => readOppaiDetail(await ready(), { ja });
     // 배우 목록은 언급 수를 표 전체에서 세야 해서 10분 동안 같은 순서를 쓴다(팔로우 표시는 매번 새로).
     let ranking = null;
     async function actorList({ before, limit, sort, body }) {
@@ -1053,7 +1055,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(homed
         return kinds.size;
     }
 
-    return { show, posts, trending, admin, savePost, follow, search, postDetail, actor, actorList, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
+    return { show, posts, trending, admin, savePost, follow, search, postDetail, actor, actorList, oppaiList, oppaiDetail, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, saveSites, updateReactions, decideName, workTodo, fillWork };
 }
 
 // 목록의 2쪽부터 last쪽까지 읽어 first 뒤에 붙인다. 한 쪽의 글이 모두 이미 읽은 글이면(isNew가 모두 false)

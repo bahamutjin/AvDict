@@ -105,7 +105,8 @@ export function parseOppai(html, url = '') {
         kana: text(first(head, /<span class="ohead__kana">([\s\S]*?)<\/span>/)),
         debut: date(first(head, /<span class="ohead__debut">\s*([\d.]+)/)),
         favorites: Number(first(head, /data-om-favn>(\d+)/) || 0),
-        chest: first(head, /<span class="ohead__real"><img src="([^"]+)"/),
+        // 가슴 사진은 한 장이거나 여러 장(슬라이드)이다.
+        chests: [...first(head, /<span class="ohead__real">([\s\S]*?)<\/span>\s*<\/div>/).matchAll(/<img src="([^"]+)"/g)].map(([, src]) => src),
         face: first(head, /<span class="ohead__face">\s*<img[^>]*src="([^"]+)"/),
         spec,
         natural: { yes: count(/data-om-yesn>([^<]+)/), no: count(/data-om-non>([^<]+)/) },
@@ -116,4 +117,28 @@ export function parseOppai(html, url = '') {
         similarKey: text(first(section(html, '似ているおっぱい'), /<span class="osim__key">([\s\S]*?)<\/span>/)),
         similar,
     };
+}
+
+// 종합 평점(5점 만점). 항목마다 0~5점을 매기고 가중 평균한다. 근거는 docs/feed-portal-spec.md의 가슴 절.
+// - 크기 25%: 크기 별점 그대로(폭유 5 … 빈유 1)
+// - 천연 25%: 천연 표 비율. 표가 적으면 50%에 가깝게 본다(가상 표 10개를 반반 더함)
+// - 모양 20%: 로켓 5, 보통 4, 벌어짐 3, 처짐 2.5, 무거운 처짐 2.5, 인공 1.5(여러 개면 평균), 함몰 유두는 -0.5
+// - 인기 15%: 즐겨찾기 수를 지금 저장한 배우 중 가장 많은 수와 로그로 견줌
+// - 작품 15%: 출연작 평점을 평가 수로 가중 평균. 평가가 적으면 3.5에 가깝게(가상 평가 3개)
+const SHAPE = { rocket: 5, 'normal-type': 4, 'side-set': 3, relaxed: 2.5, heavy: 2.5, fake: 1.5 };
+export const SCORE_PARTS = [['size', '크기', 0.25], ['natural', '천연', 0.25], ['shape', '모양', 0.2], ['popular', '인기', 0.15], ['works', '작품', 0.15]];
+const round = (value) => Math.round(value * 10) / 10;
+export function oppaiScore({ sizeRating, natural = 0, fake = 0, shape = '', nippleType = '', favorites = 0, works = [] }, maxFavorites = 0) {
+    const shapes = shape.split(',').map(slug => SHAPE[slug]).filter(Boolean);
+    const reviews = works.reduce((sum, w) => sum + (w.rating ? w.reviews : 0), 0);
+    const points = works.reduce((sum, w) => sum + (w.rating ? w.rating * w.reviews : 0), 0);
+    const parts = {
+        size: sizeRating ?? 3,
+        natural: ((natural + 5) / (natural + fake + 10)) * 5,
+        shape: Math.max(0, (shapes.length ? shapes.reduce((a, b) => a + b) / shapes.length : 4) - (nippleType.includes('kanbotsu') ? 0.5 : 0)),
+        popular: maxFavorites > 0 ? (Math.log1p(favorites) / Math.log1p(maxFavorites)) * 5 : 2.5,
+        works: (points + 3.5 * 3) / (reviews + 3),
+    };
+    const score = SCORE_PARTS.reduce((sum, [key, , weight]) => sum + parts[key] * weight, 0);
+    return { score: round(score), parts: Object.fromEntries(Object.entries(parts).map(([key, value]) => [key, round(value)])) };
 }
