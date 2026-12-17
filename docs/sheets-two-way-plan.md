@@ -3,9 +3,9 @@
 `배우 정보` 시트를 두 PC(맥, 윈도우)와 뮤즈가 함께 고치도록, 시트와 배우 CSV를 양방향으로 맞춥니다.
 작업 이력과 작품 목록은 지금처럼(`VERSION = 3`, 바뀐 묶음만 보내기) AvDict → 시트 한 방향입니다.
 
-> **2026-12-16 바뀜**: 맥도 Node 코드로 바꾸기로 해서, 이 작업은 두 브랜치와 cherry-pick이 아니라 공통 브랜치 `main`에서 한 번만 합니다. 순서는 `docs/platform-split-analysis.md` 8장의 6단계입니다. 맥의 folder-renamer가 할 일은 `docs/sheets-two-way-mac.md`에 있습니다.
+> **2026-12-16 바뀜**: 맥도 Node 코드로 바꾸기로 해서, 이 작업은 두 브랜치와 cherry-pick이 아니라 공통 브랜치 `main`에서 한 번만 합니다. 순서는 `docs/archive/platform-split-analysis.md` 8장의 6단계입니다. 맥의 folder-renamer가 할 일은 `docs/archive/sheets-two-way-mac.md`에 있습니다.
 
-> **진행 상태(2026-12-16)**: 1~5는 `main`에 구현했습니다(`170802e` 공통 코드와 `people.js`, `36875ea` 서버와 화면 연결). 남은 것은 6장의 3~5번(맥 folder-renamer, Apps Script 재배포, 첫 동기화)입니다. 실제 구현은 아래 `## 인터페이스`에 있습니다.
+> **끝남**: 구현, Apps Script 재배포, 맥·윈도우 첫 동기화를 마쳤습니다. 지금은 합치기 규칙(2장)과 `## 인터페이스`를 찾아볼 때 씁니다. 원격을 Turso로 바꾸는 일은 `docs/turso-migration-plan.md`에 있습니다.
 
 ## 전제
 
@@ -80,7 +80,7 @@
 ### CSV 쓰기
 
 `createSheetSync`의 배우 정보 설정에 쓰기 함수를 넘긴다. 두 PC 모두 `people.js`가 `backup/`에 하루 하나 남기고 저장한다. 읽기부터 쓰기까지 기다리지 않고 한 번에 한다.
-맥은 배우 CSV 위치가 folder-renamer의 `actress_sizes.csv`다(`docs/platform-split-analysis.md` 8장).
+맥은 배우 CSV 위치가 folder-renamer의 `actress_sizes.csv`다(`docs/archive/platform-split-analysis.md` 8장).
 
 ## 3. Apps Script (`web/sheets.gs`)
 
@@ -108,14 +108,14 @@
 | 폴더 선택 | 시트가 응답하지 않아도 15초 안에 폴더 목록이 열리는지 |
 | 시험 서버 | 실제 자료 복사본으로 켠다. 실제 시트에는 보내지 않는다. |
 
-문서: `README_kr.md`, `docs/feature-spec.md` 11장, `docs/sheets-redeploy.md`, `.claude/ARCHITECTURE_MAP.md`
+문서: `README_kr.md`, `docs/feature-spec.md` 11장, `docs/archive/sheets-redeploy.md`, `.claude/ARCHITECTURE_MAP.md`
 
 ## 6. 순서
 
-1. `main`이 생기고 두 PC가 `main`으로 옮긴 뒤 시작한다(`docs/platform-split-analysis.md` 8장 1~5단계).
+1. `main`이 생기고 두 PC가 `main`으로 옮긴 뒤 시작한다(`docs/archive/platform-split-analysis.md` 8장 1~5단계).
 2. `main`에서 1~5를 만들어 커밋·푸시한다. **구현 완료**(`170802e`, `36875ea`). 푸시는 아직이다.
-3. 맥: folder-renamer를 `docs/sheets-two-way-mac.md`대로 고친다. **고친 코드가 folder-renamer 작업 폴더에 있다(커밋 전)**.
-4. 두 PC가 `main`을 받은 뒤 Apps Script를 한 번 재배포한다(`docs/sheets-redeploy.md`).
+3. 맥: folder-renamer를 `docs/archive/sheets-two-way-mac.md`대로 고친다. **끝남**(folder-renamer `b373cc6`).
+4. 두 PC가 `main`을 받은 뒤 Apps Script를 한 번 재배포한다(`docs/archive/sheets-redeploy.md`).
 5. 배우 자료가 더 최신인 PC부터 첫 동기화를 하고, 동기화 창의 "값이 다른 칸" 목록을 확인한다.
 
 ## 인터페이스

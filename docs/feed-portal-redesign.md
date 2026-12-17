@@ -1,4 +1,6 @@
-# 피드 포털 화면 개편 계획 (초안)
+# 피드 포털 화면 개편 계획
+
+> **0~3단계 끝남**(2026-12-17, `445eb3d`~`54d4189`). 자료 읽기 방식(3장)을 찾아볼 때 씁니다.
 
 > 2026-12-17 작성. 사용자가 받아 둔 [react-social-media-app(Snapgram)](https://github.com/bahamutjin/react-social-media-app)의 화면 구성을 참고해 피드 탭을 소셜 피드처럼 바꾼다. 자료 구조는 `docs/feed-portal-spec.md`를 따른다.
 
@@ -46,7 +48,7 @@
 
 ## 4. 단계와 맡기기
 
-에이전트 규칙은 `~/.claude/MULTI_AGENT.md`(지금 최대 4개). 화면 파일이 겹치므로 1단계를 먼저 끝내고 2·3단계를 함께 돌린다. DB 연결(`web/feed.js`, `web/feed-schema.js`, `web/server.js`)은 PM이 한다.
+에이전트 규칙은 `~/.claude/MULTI_AGENT.md`. 화면 파일이 겹치므로 1단계를 먼저 끝내고 2·3단계를 함께 돌린다. DB 연결(`web/feed.js`, `web/feed-schema.js`, `web/server.js`)은 PM이 한다.
 
 | 단계 | 내용 | 맡는 쪽 | 고치는 파일 |
 |---|---|---|---|

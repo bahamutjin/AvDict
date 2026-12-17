@@ -1,7 +1,7 @@
 # AvDict 기능 스펙
 
 AvDict(Windows)가 해야 하는 동작을 번호로 적은 문서입니다. 번호마다 기능 시험(`npm run test:features`)이 하나씩 있습니다.
-동작을 바꾸면 이 문서와 시험을 함께 고칩니다. 이식 계획은 [windows-port-spec.md](windows-port-spec.md)에 있습니다.
+동작을 바꾸면 이 문서와 시험을 함께 고칩니다. 이식 계획은 [archive/windows-port-spec.md](archive/windows-port-spec.md)에 있습니다.
 
 ## 시험 방법
 

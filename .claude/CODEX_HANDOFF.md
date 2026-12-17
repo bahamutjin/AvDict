@@ -1,20 +1,15 @@
 # Codex에 일 맡기기
 
-에이전트가 Codex에 일을 맡길 때 따르는 이 프로젝트의 절차입니다. 구조는 누가 잡는지, 남은 사용량에 따라 일을 어떻게 나누는지, Gemini·Grok이 실패하면 누가 받는지 같은 공통 원칙은 `~/.claude/MULTI_AGENT.md`(멀티 에이전트 대전제)를 따릅니다. 이 문서와 다르면 이 문서를 따릅니다.
+이 프로젝트에서 Codex를 부르는 절차입니다. 누구에게 맡길지, 사용량, 실패했을 때 누가 이어받는지는 `~/.claude/MULTI_AGENT.md`(대전제)를 따릅니다.
 
-- 코딩·문서 담당 에이전트: Codex가 파일을 고칩니다(`--write`). 아래 "순서"를 따릅니다.
-- 분석 담당(platform-analyst): Codex는 읽기만 합니다. 아래 "읽기만 맡길 때"를 따릅니다.
-
-코딩 에이전트의 나눔:
-
-- **에이전트(Claude)**: 읽기, 테스트 작성, Codex에 줄 프롬프트 작성, diff 검토, 테스트 실행, 보고
-- **Codex(GPT)**: 테스트를 통과시키는 구현 코드 작성
+- **맡기는 쪽(Claude)**: 테스트 작성, 프롬프트 작성, diff 검토, 테스트 실행, 보고
+- **Codex**: 테스트를 통과시키는 구현 코드 작성(`--write`, 아래 "순서"), 또는 근거 조사와 검토("읽기만 맡길 때")
 
 ## 순서
 
-1. (코딩 에이전트만) 할 일에 맞는 테스트를 먼저 쓰고, 실패하는 것을 확인합니다.
-2. 프롬프트를 저장소 밖 임시 파일에 씁니다(예: `${TEMP:-$TMPDIR}/codex-<에이전트>.md`, 윈도우는 `$TEMP`, 맥은 `$TMPDIR`). Codex는 이 대화를 모르므로 아래를 모두 적습니다.
-   - 목표와 지켜야 할 규칙(에이전트 정의의 "할 일", 계획 문서의 해당 절)
+1. 할 일에 맞는 테스트를 먼저 쓰고, 실패하는 것을 확인합니다.
+2. 프롬프트를 저장소 밖 임시 파일에 씁니다(예: `${TEMP:-$TMPDIR}/codex-<할일>.md`, 윈도우는 `$TEMP`, 맥은 `$TMPDIR`). Codex는 이 대화를 모르므로 아래를 모두 적습니다.
+   - 목표와 지켜야 할 규칙(계획 문서의 해당 절)
    - **고쳐도 되는 파일**(테스트 파일은 빼고 구현 파일만)과 "다른 파일은 고치지 말 것"
    - 통과시킬 테스트와 실행 명령: `set -e -o pipefail; npx vitest run <테스트 파일>`
    - "`data/`, `.env`를 읽거나 바꾸지 말 것. 커밋하지 말 것."
@@ -23,7 +18,7 @@
 
    ```bash
    CODEX="$(ls -d ~/.claude/plugins/cache/openai-codex/codex/*/scripts/codex-companion.mjs | sort -V | tail -1)"
-   node "$CODEX" task --background --write --prompt-file "${TEMP:-$TMPDIR}/codex-<에이전트>.md"
+   node "$CODEX" task --background --write --prompt-file "${TEMP:-$TMPDIR}/codex-<할일>.md"
    ```
 
 4. 끝날 때까지 기다린 뒤 결과를 받습니다. `status`가 끝나지 않은 채 돌아오면 다시 실행합니다(Bash `timeout`은 600000).
