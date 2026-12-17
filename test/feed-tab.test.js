@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activeLabel, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, sumPosts } from '../web/feed-tab.js';
+import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
 const index = indexFeed({
@@ -56,4 +56,89 @@ it('conflicts가 없으면 빈 목록으로 둔다', () => {
     expect(index.conflicts).toEqual({ births: [], dates: [] });
     const conflicts = { births: [{ ja: 'a' }], dates: [] };
     expect(indexFeed({ posts: [], actors: [], works: [], conflicts }).conflicts).toBe(conflicts);
+});
+
+it('글 날짜를 N분·N시간·N일 전으로', () => {
+    const now = new Date(2026, 11, 17, 12, 0);
+    const at = (...parts) => { const d = new Date(2026, ...parts); const pad = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+    expect(timeAgo('2026-12-17 11:59:40', now)).toBe('방금');
+    expect(timeAgo(at(11, 17, 11, 15), now)).toBe('45분 전');
+    expect(timeAgo(at(11, 17, 9, 0), now)).toBe('3시간 전');
+    expect(timeAgo(at(11, 15, 9, 0), now)).toBe('2일 전');
+    expect(timeAgo('2026-10-01 09:00', now)).toBe('2026-10-01');
+    expect(timeAgo('2026-12-17', now)).toBe('오늘');
+    expect(timeAgo('2026-12-16', now)).toBe('어제');
+    expect(timeAgo('2026-12-10', now)).toBe('7일 전');
+    expect(timeAgo('2025-01-02', now)).toBe('2025-01-02');
+    expect(timeAgo('', now)).toBe('');
+});
+
+it('테마와 열은 기억한 값, 없거나 모르는 값이면 첫 값', () => {
+    const storage = (saved) => ({ getItem: (key) => saved[key] ?? null });
+    expect(THEMES.map(([value]) => value)).toEqual(['default', 'dark', 'sexy', 'modern', 'cute']);
+    expect(readChoice(storage({ feedTheme: 'cute' }), 'feedTheme', THEMES)).toBe('cute');
+    expect(readChoice(storage({ feedTheme: 'neon' }), 'feedTheme', THEMES)).toBe('default');
+    expect(readChoice(storage({}), 'feedColumns', COLUMNS)).toBe('1');
+    expect(readChoice(storage({ feedColumns: '2' }), 'feedColumns', COLUMNS)).toBe('2');
+});
+
+// 가짜 /api/feed-posts: before가 없으면 첫 묶음
+const post = (url) => ({ url, site: '코네', actors: [], codes: [], saved: false });
+function fakeApi(pages) {
+    const calls = [];
+    const api = async (name, body) => {
+        calls.push([name, body]);
+        return pages[body.before ?? 'first'];
+    };
+    return { api, calls };
+}
+
+it('홈 피드는 next를 before로 넘겨 끝(null)까지 읽는다', async () => {
+    const { api, calls } = fakeApi({
+        first: { posts: [post('p1'), post('p2')], actors: [{ ja: '新人', ko: '신인' }], works: [{ code: 'ABC-001', ltx: true }], next: 'c1' },
+        c1: { posts: [post('p3')], actors: [], works: [], next: null },
+    });
+    const pager = createPager(api);
+    pager.reset({ actor: '新人' });
+    expect((await pager.more()).map(p => p.url)).toEqual(['p1', 'p2']);
+    expect(pager.done()).toBe(false);
+    expect((await pager.more()).map(p => p.url)).toEqual(['p3']);
+    expect(pager.done()).toBe(true);
+    expect(await pager.more()).toBeNull();
+    expect(calls).toEqual([
+        ['feed-posts', { before: null, limit: 20, filter: { actor: '新人' } }],
+        ['feed-posts', { before: 'c1', limit: 20, filter: { actor: '新人' } }],
+    ]);
+    expect(pager.posts).toHaveLength(3);
+    expect(pager.actorBy.get('新人').ko).toBe('신인');
+    expect(pager.workBy.get('ABC-001').ltx).toBe(true);
+});
+
+it('읽는 중에는 다시 부르지 않고, 거르기를 바꾸면 늦게 온 옛 응답은 버린다', async () => {
+    let release;
+    const calls = [];
+    const api = (name, body) => {
+        calls.push(body.filter);
+        return body.filter.code ? Promise.resolve({ posts: [post('new')], next: null }) : new Promise((resolve) => { release = () => resolve({ posts: [post('old')], next: 'x' }); });
+    };
+    const pager = createPager(api);
+    pager.reset();
+    const slow = pager.more();
+    expect(await pager.more()).toBeNull();
+    pager.reset({ code: 'ABC-001' });
+    expect((await pager.more()).map(p => p.url)).toEqual(['new']);
+    release();
+    expect(await slow).toBeNull();
+    expect(pager.posts.map(p => p.url)).toEqual(['new']);
+    expect(pager.done()).toBe(true);
+    expect(calls).toEqual([{}, { code: 'ABC-001' }]);
+});
+
+it('읽기에 실패하면 같은 자리에서 다시 읽을 수 있다', async () => {
+    let fail = true;
+    const pager = createPager(async () => { if (fail) throw new Error('꺼짐'); return { posts: [post('p1')], next: null }; });
+    pager.reset();
+    await expect(pager.more()).rejects.toThrow('꺼짐');
+    fail = false;
+    expect((await pager.more()).map(p => p.url)).toEqual(['p1']);
 });

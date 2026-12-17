@@ -113,40 +113,68 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #history td:nth-child(-n+3){white-space:nowrap}#history th:nth-child(4){width:16%}
 #history .scroll{max-height:420px;overflow:auto;color:var(--ink)}
 #form[hidden],#feed [hidden]{display:none!important}
+/* 피드 테마: 버튼(견본)에도 같은 속성을 달아 그 테마 색으로 칠한다. 기본 = :root 색 */
+[data-feed-theme=default]{color-scheme:light dark;--bg:light-dark(#fff,#161618);--ink:light-dark(#17171a,#ececee);--soft:light-dark(#66666e,#a2a2ab);--line:light-dark(#dcdce0,#36363b);--field:light-dark(#f4f4f5,#222226);--main:light-dark(#b3174d,#ff7ba5);--on:light-dark(#fff,#2a0714);--ok:light-dark(#17703a,#6fd394);--bad:light-dark(#b42318,#ff9489);--radius:10px;--pill:99px}
+[data-feed-theme=dark]{color-scheme:dark;--bg:#000;--ink:#fff;--soft:#a3a3b8;--line:#2c2c33;--field:#101012;--main:#877eff;--on:#000;--ok:#6fd394;--bad:#ff9489;--radius:12px;--pill:99px}
+[data-feed-theme=sexy]{color-scheme:dark;--bg:#14070b;--ink:#f8e9ed;--soft:#d4a9b4;--line:#5a2433;--field:#2a0f18;--main:#ff4d6a;--on:#14070b;--ok:#6fd394;--bad:#ffb199;--radius:8px;--pill:99px}
+[data-feed-theme=modern]{color-scheme:light;--bg:#fff;--ink:#111;--soft:#555;--line:#d4d4d4;--field:#f2f2f2;--main:#111;--on:#fff;--ok:#17703a;--bad:#b42318;--radius:0;--pill:0}
+[data-feed-theme=cute]{color-scheme:light;--bg:#fff5f8;--ink:#3a2a33;--soft:#6e5563;--line:#f3c4d4;--field:#e6f3fc;--main:#c2255c;--on:#fff;--ok:#17703a;--bad:#b42318;--radius:20px;--pill:99px}
+#feed{padding:16px;background:var(--bg);color:var(--ink);border-radius:var(--radius)}
+#feed button,#feed input{border-radius:var(--radius)}
+#feed .portal{display:grid;grid-template-columns:170px minmax(0,1fr) 250px;gap:24px;align-items:start}
+#feed .menu{position:sticky;top:12px;display:flex;flex-direction:column;gap:4px}
+#feed .menu button{text-align:left;background:none;border-color:transparent}
+#feed .menu button[aria-current=page]{background:var(--main);border-color:var(--main);color:var(--on);font-weight:600}
+#feed section>h2,#feedTrending h2{margin:0 0 12px;font-size:18px}
+#feedHome>.bar{justify-content:flex-end;margin-bottom:8px}#feedFilter{flex:1;margin:0;font-weight:600}
+#feedAdmin>.bar{margin-bottom:12px}#feedSources{color:var(--soft)}
+#feedTrending{position:sticky;top:12px}#feedTrending ol{margin:0;padding:0;list-style:none}#feed #feedTrending li{padding:0;border:0}
+#feedTrending .who{display:flex;gap:10px;align-items:center;width:100%;min-height:0;padding:6px;text-align:left;background:none;border-color:transparent}
+#feedTrending .who img,#feedTrending .blank{flex:none;width:44px;height:44px;border-radius:var(--pill);object-fit:cover;background:var(--field)}
+#feedTrending .blank{display:grid;place-items:center;color:var(--soft)}#feedTrending .who small{display:block;color:var(--soft);font-size:13px}
 #feedCount{margin:0 0 12px;color:var(--soft)}
-#feed .views{display:flex;gap:4px}#feed .views button[aria-pressed=true]{border-color:var(--main);color:var(--main);font-weight:600}
 #feedCards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
-#feedMore{display:block;margin:16px auto 0}
-#feed .card{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--line);border-radius:10px;font-size:15px;overflow-wrap:anywhere}
-#feed h2{margin:0;font-size:17px;line-height:1.35}#feed h2 .badge{margin-left:6px}
+#feed[data-columns="1"] #feedCards{grid-template-columns:minmax(0,1fr);max-width:640px;margin:0 auto}
+#feedEnd{height:1px}
+#feed .card{display:flex;flex-direction:column;gap:8px;padding:14px;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);font-size:15px;overflow-wrap:anywhere}
+#feed h2{margin:0;font-size:17px;line-height:1.35}
 #feed .card p{margin:0;white-space:pre-line}#feed .card small{display:block;color:var(--soft)}#feed .card small:empty{display:none}
 #feed .card a{color:inherit}
-#feed .person{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px}
-#feed .photo{display:block;width:100%;min-height:0;padding:0;aspect-ratio:3/2;border:0;border-radius:8px;background:var(--field);overflow:hidden}
-#feed .person .photo{align-self:start;aspect-ratio:3/4}#feed .blank{display:grid;place-items:center;color:var(--soft);font-size:14px}#feed .card>.blank{aspect-ratio:auto;height:44px}
-#feed .photo img,#feed .thumb img{display:block;width:100%;height:100%;object-fit:contain}#feed .person .photo img,#feed .thumb img{object-fit:cover}
-#feed .strip{display:flex;gap:6px;padding:3px 3px 6px;overflow-x:auto}
-#feed .thumb{flex:none;width:84px;height:84px;min-height:0;padding:0;border-radius:6px;overflow:hidden}
-#feed dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 8px;margin:4px 0 0;font-size:14px}#feed dt{color:var(--soft)}#feed dd{margin:0}
+#feed .post header{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}#feed .post header small{display:inline}
+#feed .lead{font-weight:600}
+#feed .photo{width:100%;aspect-ratio:4/3;border-radius:var(--radius);background:var(--field);overflow:hidden}#feed[data-columns="1"] .photo{aspect-ratio:1/1}
+#feed .photo button{display:block;width:100%;height:100%;min-height:0;padding:0;background:none;border:0;border-radius:0}
+#feed .photo img{display:block;width:100%;height:100%;object-fit:contain}
+#feed .post footer{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding-top:8px;border-top:1px solid var(--line)}#feed .post footer small{flex:1 1 auto}
+#feed .save{min-height:32px;padding:0 12px;font-size:14px;border-radius:var(--pill)}#feed .save[aria-pressed=true]{border-color:var(--main);color:var(--main);font-weight:600}
 #feed .tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px}#feed .pair{display:inline-flex;align-items:center;gap:4px}
-#feed .tag,#feed .badge{display:inline-block;min-height:0;padding:2px 10px;font-size:14px;font-weight:400;line-height:1.5;background:var(--field);border:1px solid var(--line);border-radius:99px;text-decoration:none}
+#feed .hash{min-height:30px;padding:0 2px;font-size:15px;color:var(--main);background:none;border:0}
+#feed .tag,#feed .badge{display:inline-block;min-height:0;padding:2px 10px;font-size:14px;font-weight:400;line-height:1.5;background:var(--field);border:1px solid var(--line);border-radius:var(--pill);text-decoration:none}
 #feed button.tag{align-self:start;min-height:30px}#feed .badge{font-size:13px;padding:1px 8px}#feed .ltx{border-color:var(--ok);color:var(--ok);font-weight:600}
-#feed .sns{border-color:currentColor}#feed .sns[data-kind=Instagram]{color:light-dark(#b02a7c,#ff8fcb)}#feed .sns[data-kind=TikTok]{color:light-dark(#00707a,#5fdbe4)}#feed .sns[data-kind=YouTube]{color:light-dark(#b3201a,#ff9088)}#feed .sns[data-kind=TwitCasting]{color:light-dark(#1b62b5,#8abfff)}#feed .sns[data-kind=블로그]{color:light-dark(#17703a,#6fd394)}
 #feed .card ul.digests{max-height:none;overflow:visible;margin:0}#feed .digests li{display:flex;flex-direction:column;gap:4px}
 #feed .memo{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 #feed .mark{font-size:12px;padding:0 7px;color:var(--soft)}
 #feed .expiry.soon{border-color:var(--bad);color:var(--bad);font-weight:600}#feed .expiry.past{opacity:.5}
 #feed .clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
-#feed .reaction{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:8px;background:var(--field)}#feed h3{margin:0;font-size:14px;color:var(--soft)}
-#feed .names{font-size:14px;color:var(--soft)}#feedNames ul,#feedEmpty ul{margin:8px 0;padding:0;list-style:none}
-#feedConflicts table{min-width:0;margin:8px 0;font-size:14px}#feedEmpty li{overflow-wrap:anywhere}
-#feed details{margin:0}#feed summary{cursor:pointer}#feed .card ul{max-height:360px;overflow:auto;margin:8px 0 0;padding:0;list-style:none;color:var(--ink)}#feed li{padding:8px 0;border-top:1px solid var(--line)}
+#feedNames ul,#feedEmpty ul{margin:8px 0;padding:0;list-style:none}
+#feedConflicts table{min-width:0;margin:8px 0;font-size:14px}#feedEmpty li{overflow-wrap:anywhere}#feedEmpty small{display:block}
+#feed details{margin:0;color:var(--soft)}#feed summary{cursor:pointer}#feed .card ul{max-height:360px;overflow:auto;margin:8px 0 0;padding:0;list-style:none;color:var(--ink)}#feed li{padding:8px 0;border-top:1px solid var(--line)}
+#feed .looks{position:sticky;bottom:0;z-index:4;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 16px;margin-top:16px;padding:10px 0;background:var(--bg);border-top:1px solid var(--line)}
+#feed .looks>div{display:flex;gap:6px}
+#feed .swatch{display:inline-flex;flex-direction:column;align-items:center;gap:2px;min-height:0;padding:6px 8px;font-size:12px;background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+#feed .swatch[aria-pressed=true]{border:2px solid var(--main);font-weight:700}
+#feed .chips{display:flex;gap:2px}#feed .chips i{width:12px;height:12px;border:1px solid var(--soft);border-radius:var(--pill)}
+#feed .chips i:nth-child(1){background:var(--bg)}#feed .chips i:nth-child(2){background:var(--main)}#feed .chips i:nth-child(3){background:var(--field)}
+#feed #feedColumns .chips i{width:9px;background:var(--soft);border-radius:2px}
 #feedViewer{width:min(1100px,94vw);padding:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px}
 #feedViewer::backdrop{background:rgb(0 0 0/.7)}
 #feedViewer img{display:block;width:100%;height:min(76vh,900px);object-fit:contain}
 #feedViewer .bar{justify-content:center;margin:12px 0 0}
-@media(min-width:1200px){#feedCards{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:640px){#feedCards{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1100px){#feed .portal{grid-template-columns:150px minmax(0,1fr)}#feedTrending{display:none}}
+/* 좁은 화면: 메뉴는 아래 막대, 카드는 1열 */
+@media(max-width:720px){#feed{padding:8px 8px 72px}#feed .portal{grid-template-columns:minmax(0,1fr)}
+#feed .menu{position:fixed;inset:auto 0 0 0;z-index:5;flex-direction:row;padding:4px;background:var(--bg);border-top:1px solid var(--line)}
+#feed .menu button{flex:1;padding:0 4px;font-size:13px;text-align:center}#feed .looks{bottom:56px}#feed[data-columns] #feedCards{grid-template-columns:minmax(0,1fr)}}
 td button{white-space:nowrap;min-height:32px;padding:0 10px;font-size:14px}
 details{margin-top:20px;color:var(--soft)}
 li{overflow-wrap:anywhere}
@@ -242,27 +270,39 @@ li{overflow-wrap:anywhere}
   </section>
 </div>
 <div id="feed" role="tabpanel" aria-labelledby="tabFeed" hidden>
-  <div class="bar">
-    <div class="views" role="group" aria-label="보기">
-      <button type="button" id="feedActors" aria-pressed="true">배우</button>
-      <button type="button" id="feedWorks" aria-pressed="false">품번</button>
-      <button type="button" id="feedPosts" aria-pressed="false">글</button>
+  <div class="portal">
+    <nav id="feedMenu" class="menu" aria-label="피드 메뉴"></nav>
+    <div class="center">
+      <section id="feedHome" aria-label="홈 피드">
+        <div class="bar">
+          <p id="feedFilter" hidden><span></span> <button type="button" id="feedFilterClear" class="tag">전체 보기</button></p>
+          <button type="button" id="feedReload" title="저장된 자료를 다시 읽습니다">새로고침</button>
+        </div>
+        <p id="feedCount" role="status"></p>
+        <div id="feedCards"></div>
+        <div id="feedEnd"></div>
+      </section>
+      <section id="feedExplore" aria-label="탐색" hidden><h2>탐색</h2><p>준비 중입니다.</p></section>
+      <section id="feedActors" aria-label="배우" hidden><h2>배우</h2><p>준비 중입니다.</p></section>
+      <section id="feedSaved" aria-label="저장" hidden><h2>저장</h2><p>준비 중입니다.</p></section>
+      <section id="feedAdmin" aria-label="수집 관리" hidden>
+        <h2>수집 관리</h2>
+        <div class="bar">
+          <button type="button" id="feedCollect" class="main" title="등록한 사이트의 목록에서 새 글을 가져옵니다. 코네(kone.gg)는 이번에는 제외합니다">새 글 가져오기</button>
+          <button type="button" id="feedStop" disabled>중지</button>
+          <span id="feedSources"></span>
+        </div>
+        <details id="feedNames" hidden><summary></summary><ul></ul></details>
+        <details id="feedConflicts" hidden><summary></summary><table><thead><tr><th>이름/품번</th><th>저장된 값</th><th>글의 값</th><th>출처</th></tr></thead><tbody></tbody></table></details>
+        <details id="feedEmpty" hidden><summary></summary><ul></ul></details>
+      </section>
     </div>
-    <input type="search" id="feedSearch" aria-label="찾기" placeholder="배우, 품번, 제목으로 찾기" autocomplete="off">
-    <select id="feedSite" aria-label="사이트" hidden><option value="">사이트 전체</option></select>
-    <label><input type="checkbox" id="feedLtx">LTX만</label>
-    <label><input type="checkbox" id="feedHot">🔥만</label>
-    <label><input type="checkbox" id="feedRanked">순위 있는 배우만</label>
-    <button type="button" id="feedCollect" class="main" title="등록한 사이트의 목록에서 새 글을 가져옵니다. 코네(kone.gg)는 이번에는 제외합니다">새 글 가져오기</button>
-    <button type="button" id="feedStop" disabled>중지</button>
-    <button type="button" id="feedReload" title="저장된 자료를 다시 읽습니다">새로고침</button>
+    <aside id="feedTrending" aria-label="요즘 뜨는 배우"><h2>요즘 뜨는 배우</h2><ol id="feedTrendingList"></ol></aside>
   </div>
-  <details id="feedNames" hidden><summary></summary><ul></ul></details>
-  <details id="feedConflicts" hidden><summary></summary><table><thead><tr><th>이름/품번</th><th>저장된 값</th><th>글의 값</th><th>출처</th></tr></thead><tbody></tbody></table></details>
-  <details id="feedEmpty" hidden><summary></summary><ul></ul></details>
-  <p id="feedCount" role="status"></p>
-  <div id="feedCards"></div>
-  <button type="button" id="feedMore" hidden>더 보기</button>
+  <div class="looks">
+    <div id="feedThemes" role="group" aria-label="테마"></div>
+    <div id="feedColumns" role="group" aria-label="홈 카드 열"></div>
+  </div>
   <dialog id="feedViewer" aria-label="사진 크게 보기">
     <img id="feedPhoto" alt="">
     <div class="bar"><button type="button" id="feedPrev">이전</button><span id="feedPhotoCount"></span><button type="button" id="feedNext">다음</button><button type="button" id="feedViewerClose">닫기</button></div>
@@ -1080,7 +1120,7 @@ function showTab(id) {
         feedTab.show();
     }
     if (onGatherTab() && !running) gather.show();   // 다른 탭에서 바꾼 이름과 배우 자료를 반영한다.
-    if (!running) say(onFeedTab() ? '모은 글과 순위를 배우·품번·글로 나눠 보여 줍니다. 배우나 품번을 누르면 그 카드로 갑니다.' : onGatherTab() ? '폴더 이름에서 배우를 읽어 어느 드라이브에 있는지 보여 줍니다. 모든 드라이브를 읽거나, 폴더 하나만 골라 추가하세요.' : onCheckTab() ? '이미 정리한 폴더를 선택하면 이름에 빠진 배우명·쓰리사이즈와 사진이 없는 폴더를 찾습니다.' : '폴더를 선택하면 하위 폴더 이름에서 품번을 찾습니다.');
+    if (!running) say(onFeedTab() ? '모은 글을 최근 순으로 보여 줍니다. #배우명이나 #품번을 누르면 그 글만 봅니다. 새 글 가져오기는 수집 관리에 있습니다.' : onGatherTab() ? '폴더 이름에서 배우를 읽어 어느 드라이브에 있는지 보여 줍니다. 모든 드라이브를 읽거나, 폴더 하나만 골라 추가하세요.' : onCheckTab() ? '이미 정리한 폴더를 선택하면 이름에 빠진 배우명·쓰리사이즈와 사진이 없는 폴더를 찾습니다.' : '폴더를 선택하면 하위 폴더 이름에서 품번을 찾습니다.');
 }
 $('tabWork').onclick = () => showTab('tabWork');
 $('tabCheck').onclick = () => showTab('tabCheck');
