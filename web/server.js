@@ -22,7 +22,7 @@ import { checkWritable, replaceFile } from './save.js';
 import { createActresses } from './actresses.js';
 import { createPeople } from './people.js';
 import { claudeCli, notesWithClaude, reactionsWithClaude, summarizeNotes, summarizeReactions } from './claude.js';
-import { BOARD_HEADER, WORK_HEADER, boardRows, sheetChanges, workRows } from './muse-sheet.js';
+import { BOARD_HEADER, WORK_HEADER, boardRows, museChanges, workRows } from './muse-sheet.js';
 import { mirrorSheets } from './sheet-mirror.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
 import { agyCli, ask as askAgy, koreanNameWithAgy, notesWithAgy, reactionsWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
@@ -517,7 +517,8 @@ const feed = createFeed({
     }),
 });
 
-// 피드 정리를 「뮤즈-게시판」「뮤즈-작품」에 합친다. 같은 키는 우리 값으로 덮어쓰고(빈 값은 두고) 없으면 새 줄.
+// 피드 정리를 「뮤즈-게시판」「뮤즈-작품」에 합친다(뮤즈-지침). 없는 키는 새 줄, 있는 줄은 빈 칸만 채우고
+// 수집 횟수는 더 클 때, 최종 수집일은 더 늦을 때만 고친다(museChanges). 시트에만 있는 줄은 그대로 둔다.
 // dry: 시트를 바꾸지 않고 새 줄·바뀔 줄 수만 센다.
 async function syncMuse({ dry = true } = {}) {
     const board = await readSheet('뮤즈-게시판');
@@ -526,15 +527,8 @@ async function syncMuse({ dry = true } = {}) {
     const result = {};
     for (const [name, header, made, current] of [['뮤즈-게시판', BOARD_HEADER, boardRows(rows), board],
         ['뮤즈-작품', WORK_HEADER, workRows(rows), await readSheet('뮤즈-작품')]]) {
-        const [top = [], ...data] = current;
-        const existing = new Map(data.map(row => [String(row[top.indexOf('키')] ?? '').trim().normalize('NFC'), row]));
-        const { changes } = sheetChanges(name, header, made);
-        const changed = changes.filter(({ id, values }) => {
-            const row = existing.get(id.split('\u0001')[0]);
-            return !row || Object.entries(values).some(([title, value]) => String(row[top.indexOf(title)] ?? '') !== value);
-        });
-        const added = changed.filter(({ id }) => !existing.has(id.split('\u0001')[0])).length;
-        result[name] = { rows: made.length, added, updated: changed.length - added, same: made.length - changed.length };
+        const { changes: changed, added, updated, same } = museChanges(name, header, made, current);
+        result[name] = { rows: made.length, added, updated, same };
         if (dry) continue;
         const target = parseEnv(readFileSync(ENV_FILE, 'utf-8')).SHEETS_URL;
         for (let i = 0; i < changed.length; i += 500) {
