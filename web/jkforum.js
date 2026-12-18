@@ -56,8 +56,8 @@ export function jkforumDate(text, now = new Date()) {
     return /^剛剛$/.test(value) ? day(0) : '';
 }
 
-// 미성년자 관련 말(중국어). 일본어·영문은 web/forum-sites.js의 MINOR가 본다. 학생 역할 작품도 함께 빠진다.
-export const JK_MINOR = /未成年|未滿 ?(?:18|十八)|高中生|女高中|高中女|國中生|女國中|國中女|小學生|中學生|初中生|(?<!大)學生妹|女學生|女子?校生|修學旅行|蘿莉|正太|幼女|外甥|童貞少年/;
+// 미성년자 관련 말(중국어). 일본어·영문은 web/forum-sites.js의 MINOR가 본다. 학생 역할과 동아리(社團·部活·集訓·球隊經理) 설정 작품도 함께 빠진다. 회사의 經理는 걸리지 않는다.
+export const JK_MINOR = /未成年|未滿 ?(?:18|十八)|高中生|女高中|高中女|國中生|女國中|國中女|小學生|中學生|初中生|(?<!大)學生妹|女學生|女子?校生|修學旅行|蘿莉|正太|幼女|外甥|童貞少年|社團|部活|集訓|球隊(?:女子?)?經理/;
 
 // 저장하지 않을 줄: 다운로드·비밀번호·주소, 사이트 광고와 작품 목록·SNS 링크('羽月乃蒼：X'), 글쓴이 줄
 const SECRET = /https?:\/\/|www\.|下載|載點|網盤|雲端硬?碟|解壓|密碼|磁力|BT種子|torrent|magnet|\bmega\b|mediafire|pikpak|gofile|k2s|rapidgator|password|\bpw\b|\.(?:zip|rar|7z)\b/i;

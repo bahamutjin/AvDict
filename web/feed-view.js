@@ -11,7 +11,7 @@ const HOT = 2;   // 최근 30일에 이만큼 언급되면 🔥
 
 // 전체를 읽는 쿼리(예전 /api/feed). 글이 늘면 읽은 행이 많아지므로 화면은 readFeedPage를 쓴다.
 const fullQueries = () => [
-        [`SELECT g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지", g.만료일
+        [`SELECT g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지", g.만료일, g."이미지 수"
             FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인 WHERE g.상태 = '읽음' ORDER BY g."글 날짜" DESC, g."찾은 날" DESC`],
         ['SELECT "게시글 주소", 종류, 값, 내용 FROM 게시글_태그'],
         ['SELECT 종류, 값, 출처, 기간, 순위, 코멘트, "출처 주소" FROM 순위_기록 ORDER BY 기간 DESC, 순위'],
@@ -96,8 +96,8 @@ export async function readFeed(run, scope) {
         return map.get(value);
     };
 
-    const feed = new Map(posts.map(([url, site, category, title, author, date, views, likes, comments, isLtx, summary, image, expires]) => [url, {
-        url, site, category, title, author, date, views: number(views), likes: number(likes), comments: number(comments), ltx: Boolean(isLtx), summary: summary.replaceAll('**', ''), image,
+    const feed = new Map(posts.map(([url, site, category, title, author, date, views, likes, comments, isLtx, summary, image, expires, shots]) => [url, {
+        url, site, category, title, author, date, views: number(views), likes: number(likes), comments: number(comments), ltx: Boolean(isLtx), summary: summary.replaceAll('**', ''), image, shots: Number(shots),
         expires, request: isKoneRequest(URL.canParse(url) ? new URL(url).hostname : '', title), seen: null, digests: [], codes: [], actors: [],
     }]));
     // 글 × 배우·품번 정리와 확인 횟수. 읽은 행이 늘지 않게 보여 줄 글의 주소로만 찾는다(키 검색).
@@ -239,7 +239,7 @@ export async function readFeedPage(run, { before = '', limit = 20, filter = {} }
     if (filter.followed) where.push(`(g.도메인 IN (SELECT 값 FROM 팔로우 WHERE 종류 = '사이트')
         OR g.주소 IN (SELECT t."게시글 주소" FROM 게시글_태그 t JOIN 팔로우 f ON f.종류 = t.종류 AND f.값 = t.값)
         OR g.주소 IN (SELECT t."게시글 주소" FROM 게시글_태그 t JOIN 배우정보 m ON m.ja = t.값 JOIN 팔로우 f ON f.종류 = '배우' AND f.값 = m.main WHERE t.종류 = '배우'))`);
-    const [rows] = (await run([[`SELECT g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지", g.만료일
+    const [rows] = (await run([[`SELECT g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지", g.만료일, g."이미지 수"
         FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인 WHERE ${where.join(' AND ')}
         ORDER BY g."글 날짜" DESC, g.주소 DESC LIMIT ?`, [...args, size + 1]]])).map(values);
     const posts = rows.slice(0, size);
@@ -268,7 +268,7 @@ export async function readTrending(run, { limit = 20 } = {}) {
     return { actors: pick(actors, '배우', 'ja'), works: pick(works, '품번', 'code') };
 }
 
-const POST_COLUMNS = `g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지", g.만료일`;
+const POST_COLUMNS = `g.주소, COALESCE(s.이름, g.도메인), g.분류, g.제목, g.작성자, g."글 날짜", g.조회, g.추천, g.댓글, g.LTX, g.요약, g."대표 이미지", g.만료일, g."이미지 수"`;
 
 // 배우·품번 목록([[종류, 값]])의 자료: 각자의 최근 글 하나로 범위를 잡아 readFeed와 같은 가공을 쓴다(한 번에 보냄).
 // 글이 없는 배우·품번도 마스터(배우정보·작품정보 등)로 만든다.
@@ -371,16 +371,26 @@ export async function readWorkCodes(run) {
     return rows.map(([code]) => code);
 }
 
-// 글 카드 갤러리 사진: 대표 이미지가 있는 글 폴더의 사진(1, 2, 3… 순). 경로는 data 아래 '/' 경로.
+// 글 카드 갤러리 사진: 글 폴더(feed/<호스트>/<주소 끝>)의 사진(1, 2, 3… 순). 경로는 data 아래 '/' 경로. DB는 읽지 않는다.
+// 대표 이미지(첫 사진)가 이미 받은 사진과 같으면 다른 폴더(작품 표지, 다른 글)를 가리킨다. 그때는 대표 이미지 뒤에 이 글 폴더의 2번부터 붙인다(1번은 예전에 읽은 첫 사진).
+// 글 폴더에 사진이 없으면 모두 다른 글과 같은 사진이다. 대표가 그 글의 1번이고 장수(shots)도 같을 때만 그 글의 사진을 쓰고, 아니면 대표 이미지만 쓴다.
 // 같은 폴더를 다른 글과 나눠 쓰면(이름 뒤에 _해시가 붙은 파일이 있음) 섞이지 않게 대표 이미지만 쓴다.
-export async function postImages(dataDir, image) {
-    const own = image ? [image] : [];
-    if (!/^feed\/[^/]+\.[^/]+\//.test(image ?? '')) return own;
-    const dir = posix.dirname(image);
-    const names = await readdir(join(dataDir, dir)).catch(() => []);
-    if (names.some(name => /^\d+_[0-9a-f]{8}\./.test(name))) return own;
-    const shots = names.filter(name => /^\d+\.(jpe?g|png|webp|gif|avif|mp4)$/i.test(name)).sort((a, b) => parseInt(a) - parseInt(b));
-    return shots.length > 1 ? shots.map(name => `${dir}/${name}`) : own;
+export async function postImages(dataDir, { url, image, shots = 0 }) {
+    const only = image ? [image] : [];
+    if (!image || !URL.canParse(url)) return only;
+    const photos = async (dir) => {
+        const names = await readdir(join(dataDir, dir)).catch(() => []);
+        if (names.some(name => /^\d+_[0-9a-f]{8}\./.test(name))) return [];
+        return names.filter(name => /^\d+\.(jpe?g|png|webp|gif|avif|mp4)$/i.test(name)).sort((a, b) => parseInt(a) - parseInt(b)).map(name => `${dir}/${name}`);
+    };
+    const own = posix.join('feed', new URL(url).hostname, url.split('/').filter(Boolean).pop().slice(0, 80));
+    const used = posix.dirname(image);
+    const mine = await photos(own);
+    if (used === own) return mine.length > 1 ? mine : only;
+    const rest = mine.filter(path => parseInt(posix.basename(path)) > 1);
+    if (rest.length) return [image, ...rest];
+    const same = /^feed\/[^/]+\.[^/]+\//.test(image) ? await photos(used) : [];
+    return same[0] === image && same.length === shots ? same : only;
 }
 
 // 배우 프로필: 배우 자료, 출연작(작품_배우), 그 배우가 나온 최근 글 20개.

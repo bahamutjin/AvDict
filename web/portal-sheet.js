@@ -53,7 +53,7 @@ export async function readPortal(run, dataDir) {
     let before = '';
     do {
         const page = await readFeedPage(run, { before, limit: PAGE });
-        for (const post of page.posts) post.images = await postImages(dataDir, post.image);
+        for (const post of page.posts) post.images = await postImages(dataDir, post);
         posts.push(...page.posts);
         for (const actor of page.actors) postActors.set(actor.ja, actor);
         for (const work of page.works) postWorks.set(work.code, work);

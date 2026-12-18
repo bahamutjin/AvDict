@@ -904,9 +904,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return { ...feed, sources, pending, conflicts };
     }
 
-    // 카드 갤러리: 대표 이미지가 있는 글 폴더의 사진(최대 10장은 화면이 자름, web/feed-tab.js galleryOf). 규칙은 feed-view.js postImages
+    // 카드 갤러리: 글 폴더의 사진(최대 10장은 화면이 자름, web/feed-tab.js galleryOf). 규칙은 feed-view.js postImages
     async function withImages(list) {
-        await Promise.all(list.map(async (post) => { post.images = await postImages(dataDir, post.image); }));
+        await Promise.all(list.map(async (post) => { post.images = await postImages(dataDir, post); }));
     }
     const pictured = async (result) => {
         await withImages([...(result.posts ?? []), ...(result.related ?? []), ...(result.post ? [result.post] : [])]);

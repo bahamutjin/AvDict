@@ -1,7 +1,10 @@
 import { expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { feedSchema } from '../web/feed-schema.js';
-import { readActor, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending } from '../web/feed-view.js';
+import { postImages, readActor, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending } from '../web/feed-view.js';
 import { expiryOf, seenLabel } from '../web/feed-tab.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -268,4 +271,36 @@ it('바쿠사이 글은 배우마다 자기 평가를 주고, 출연작에는 �
     expect(works[0].actors.sort()).toEqual(['他人', '新人'].sort());
     db.exec("UPDATE 게시글_태그 SET 내용 = '남의 평가' WHERE 값 = '他人'");
     expect((await readFeedPage(run)).posts[0].reviews).toEqual({ 新人: '(이름만 나옴)', 他人: '남의 평가' });
+});
+
+it('글 사진: 첫 사진이 다른 폴더의 파일과 같아도 글 폴더의 사진을 모두 순서대로, 다른 글의 사진은 섞지 않는다', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'post-images-'));
+    const put = (folder, names) => names.map(name => `${folder}/${name}`).forEach((path) => {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), '');
+    });
+    const images = (id, image, shots) => postImages(dir, { url: `https://kone.gg/s/pornvideo/${id}`, image, shots });
+    try {
+        put('feed/works/CAWB-093', ['_cover.jpg', '1.jpg']);
+        put('feed/kone.gg/dup', ['10.jpg', '2.jpg', '3.mp4']);
+        put('feed/kone.gg/full', ['1.webp', '2.webp', '3.webp']);
+        put('feed/kone.gg/old', ['1.webp', '2.webp']);
+        put('feed/kone.gg/mixed', ['1.webp', '1_0123abcd.webp', '2.webp']);
+        const full = ['1.webp', '2.webp', '3.webp'].map(name => `feed/kone.gg/full/${name}`);
+        const cover = 'feed/works/CAWB-093/_cover.jpg';
+        // 대표가 작품 표지나 다른 글의 사진
+        expect(await images('dup', cover, 4)).toEqual([cover, 'feed/kone.gg/dup/2.jpg', 'feed/kone.gg/dup/3.mp4', 'feed/kone.gg/dup/10.jpg']);
+        expect(await images('old', full[0], 2)).toEqual([full[0], 'feed/kone.gg/old/2.webp']);
+        // 대표가 자기 폴더
+        expect(await images('full', full[0], 3)).toEqual(full);
+        expect(await images('mixed', 'feed/kone.gg/mixed/1.webp', 2)).toEqual(['feed/kone.gg/mixed/1.webp']);
+        // 글 폴더가 없음: 1번부터 장수까지 같은 글만 그 글의 사진을 쓴다
+        expect(await images('copy', full[0], 3)).toEqual(full);
+        expect(await images('copy', full[0], 1)).toEqual([full[0]]);
+        expect(await images('copy', full[1], 3)).toEqual([full[1]]);
+        expect(await images('copy', cover, 2)).toEqual([cover]);
+        expect(await images('none', '', 0)).toEqual([]);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });

@@ -80,9 +80,9 @@ it('작성일: 정확한 시각, 어제·그제, N일 전', () => {
 });
 
 it('미성년자 관련 글은 제목이나 본문으로 거른다', () => {
-    for (const title of ['女高中生', '國中生', '修學旅行', '現役JK', '女子校生', '未成年']) expect([title, jkforumScreen(POST, title)]).toEqual([title, '미성년자 관련 글']);
+    for (const title of ['女高中生', '國中生', '修學旅行', '現役JK', '女子校生', '未成年', '社團學妹', '部活後的更衣室', '夏季集訓', '球隊經理', '球隊女經理']) expect([title, jkforumScreen(POST, title)]).toEqual([title, '미성년자 관련 글']);
     expect(jkforumScreen(POST, '新作介紹', null, '作品名稱：女子高生')).toBe('미성년자 관련 글');
-    for (const title of ['20歲現役女大生', 'JKF AV+ 介紹', '美少女出道']) expect([title, jkforumScreen(POST, title)]).toEqual([title, '']);
+    for (const title of ['20歲現役女大生', 'JKF AV+ 介紹', '美少女出道', '女經理與部下出差', '業務部經理', '經紀公司經理人']) expect([title, jkforumScreen(POST, title)]).toEqual([title, '']);
 });
 
 it('본문 번역: 거절하거나 품번이 빠진 답이면 다음 AI로 넘어간다', async () => {
