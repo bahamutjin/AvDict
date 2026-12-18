@@ -26,7 +26,8 @@ const BODY = `<p><img src="/attachment/1" loading="lazy"></p><p>今天介紹「�
     <p>【作品資訊】</p><p>女優：&nbsp;山田花子</p><p>作品名稱：🔗&nbsp;<a href="https://av.example.com/watch/1">テスト作品</a></p>
     <p>發行日期：2026/12/8</p><p>番號：ABCD-123</p>
     <p>下載：https://files.example.com/a.zip</p><p>解壓密碼：secret</p>
-    <p>立即登入 <a href="https://av.example.com/">▶▶▶ JKF AV+</a></p><p>文/글쓴이</p>
+    <p>立即登入 <a href="https://av.example.com/">▶▶▶ JKF AV+</a></p><p>文/글쓴이</p><p>山田花子：AV+作品集</p><p>山田花子：<a href="https://x.com/a">X</a></p><p>山田花子：instagram</p>
+    <p>據說曾經是童星演員，</p><p>胸部便不斷發育，</p>
     <blockquote><p>推薦文章</p><p>▶ <a href="thread-222-1-1.html">다른 글 XYZ-456</a></p></blockquote>`;
 
 it('목록: 글 주소·제목과 마지막 쪽, 수집 대상 주소', () => {

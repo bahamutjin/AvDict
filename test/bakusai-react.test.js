@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { errorOf, newState, redoAll, tsvUrls } from '../scripts/bakusai-react.mjs';
 import {
-    bakusaiPageUrl, bakusaiReactionText, bakusaiReviews, chunkReplies, cleanBakusaiReplies, groupBakusaiReplies, groupPrompt, mergePrompt, parseBakusaiPage,
+    bakusaiPageUrl, bakusaiReactionText, bakusaiReviews, chunkReplies, cleanBakusaiReplies, groupBakusaiReplies, groupPrompt, isChildLike, mergePrompt, parseBakusaiPage,
     parseMergedGroups, parseReplyGroups, readBakusaiReplies,
 } from '../web/bakusai.js';
 
@@ -145,6 +145,23 @@ it('묶기·합치기 프롬프트에 신상 이야기를 빼라는 규칙이 �
     for (const prompt of [groupPrompt('スレ', [{ no: 1, text: '本文' }]), mergePrompt('スレ', [{ id: 'a1', title: 'A', rank: 1, lines: [], note: '', nos: [1] }])]) {
         expect(prompt).toContain('본명·주소·학교·직장·가족·남자관계 같은 신상 이야기는 빼');
     }
+});
+
+it('배우를 아이에 빗댄 레스는 통째로 AI에 넘기지 않고, 아이와 무관한 흔한 말은 거르지 않는다', async () => {
+    const bad = ['清楚系ロリが好き', 'スレンダーつるぺた / 顔はまぁまぁかな', '幼児体形だけど好きだった', '子供みたいな体だが感度は良い', '胸から下が小学生みたいな体つき', '中学生のような胸',
+        '顔は子供 あそこ大人', '幼い感じもグー', '少女っぽかった', 'ＪＫっぽい', '１５歳くらいに見える', 'ﾛﾘ顔で巨乳', '合法ロリータ', '声がガキくさい'];
+    const good = ['子供がいるらしい', '子供作ろう', '息子がお世話になってます', '美少女系で綺麗', '結婚して子供欲しいなら辞めどき', '小学生の弟がハマった', 'ペロリしたい', 'ポロリがある', 'トロリとした目',
+        '35歳に見えない綺麗さ', '19歳でデビュー', '28歳くらいに見える', '制服が似合う', '童貞くせークソガキが', '中3回中2回', '幼馴染の役が良い', '30代みたい', '一応、三十代らしい', 'スピードが良い', '幼稚な発想', '可愛い娘'];
+    expect(bad.filter(text => !isChildLike(text))).toEqual([]);
+    expect(good.filter(isChildLike)).toEqual([]);
+
+    const prompts = [];
+    const ask = async (prompt) => { prompts.push(prompt); return line('', 2); };
+    const { groups } = await groupBakusaiReplies({ title: 'スレ', replies: [{ no: 1, date: '', text: 'ロリな身体、凄い喘ぎ' }, { no: 2, date: '', text: '腰のくびれが綺麗' }], ask });
+    expect(prompts[0]).toContain('#2: 腰のくびれが綺麗');
+    expect(prompts[0]).not.toContain('凄い喘ぎ');
+    expect(prompts[0]).toContain('그 레스 전체를 쓰지 마');
+    expect(groups.map(group => group.nos)).toEqual([[2]]);
 });
 
 const KYOKO = { ja: '市川京子', ko: '이치카와쿄코', names: ['市川京子'], titled: true };

@@ -59,9 +59,11 @@ export function jkforumDate(text, now = new Date()) {
 // 미성년자 관련 말(중국어). 일본어·영문은 web/forum-sites.js의 MINOR가 본다. 학생 역할 작품도 함께 빠진다.
 export const JK_MINOR = /未成年|未滿 ?(?:18|十八)|高中生|女高中|高中女|國中生|女國中|國中女|小學生|中學生|初中生|(?<!大)學生妹|女學生|女子?校生|修學旅行|蘿莉|正太|幼女|外甥|童貞少年/;
 
-// 저장하지 않을 줄: 다운로드·비밀번호·주소, 사이트 광고와 작품 목록 링크, 글쓴이 줄
+// 저장하지 않을 줄: 다운로드·비밀번호·주소, 사이트 광고와 작품 목록·SNS 링크('羽月乃蒼：X'), 글쓴이 줄
 const SECRET = /https?:\/\/|www\.|下載|載點|網盤|雲端硬?碟|解壓|密碼|磁力|BT種子|torrent|magnet|\bmega\b|mediafire|pikpak|gofile|k2s|rapidgator|password|\bpw\b|\.(?:zip|rar|7z)\b/i;
-const ADS = /JKF ?AV\+|免費VIP|立即登入|^[►▶]|作品列表$|^文 ?[/／]/i;
+const ADS = /JKF ?AV\+|免費VIP|立即登入|^[►▶]|作品列表$|[:：] ?(?:AV\+ ?)?作品集$|^[^:：]{1,20}[:：] ?(?:X|twitter|instagram|IG|facebook|threads|tiktok|youtube)$|^文 ?[/／]/i;
+// 배우의 어린 시절과 몸의 성장을 잇는 줄도 남기지 않는다.
+const CHILDHOOD = /童星|童年|發育/;
 
 const CODE = '(?:\\d{3})?[A-Z][A-Z0-9]{1,6}-\\d{2,6}';
 // 품번: '番號：' 뒤의 값. 없으면 본문의 'ABC-123' 모양(영문 2~6자)만. 'F罩杯', '3P', '173cm'는 잡지 않는다.
@@ -127,7 +129,7 @@ export function parseJkforumPost(html, known = new Set(), now = new Date()) {
 
     body.find('br').replaceWith('\n');
     body.find('p, div, li, h1, h2, h3, h4, blockquote, tr').each((_, el) => { $(el).append('\n'); });
-    const text = body.text().split('\n').map(line => clean(line.replace(/🔗/gu, ''))).filter(line => line && !SECRET.test(line) && !ADS.test(line)).join('\n');
+    const text = body.text().split('\n').map(line => clean(line.replace(/🔗/gu, ''))).filter(line => line && !SECRET.test(line) && !ADS.test(line) && !CHILDHOOD.test(line)).join('\n');
 
     const codes = jkforumCodes(title, text);
     const released = text.match(/^發行日期? ?[:\uFF1A] ?(\d{4})[-/.年] ?(\d{1,2})[-/.月] ?(\d{1,2})/m);
