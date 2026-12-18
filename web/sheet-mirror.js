@@ -1,6 +1,7 @@
 // AvDict DB(Turso)의 최신 자료를 구글 시트(.env SHEETS_URL의 Apps Script, web/sheets.gs)에 내보낸다. 뮤즈가 시트를 읽는다.
 // 맥(수집용 PC)에서 6시간마다 뮤즈 시트 합치기 다음에 돈다(web/server.js). 손으로는 scripts/sheet-mirror.mjs.
 // - 같은 키의 줄은 DB 값으로 고치고, DB 값이 빈 칸이면 시트 값을 둔다. 시트에만 있는 줄은 지우지 않는다(changes 모드).
+//   작품 목록은 시트에 있는 줄의 빈 칸만 채운다(fillOnly).
 // - 시트를 먼저 읽어 바뀐 줄만 500줄씩 보낸다. 시트에 없는 탭·열은 sheets.gs가 만든다.
 // - 실행할 때마다(dry 포함) 그날 처음 읽은 시트 내용을 data/backup/sheets-YYYYMMDD/<탭>.json에 남긴다(덮지 않음).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
@@ -13,6 +14,8 @@ import { tursoRun, tursoTarget } from './turso.js';
 export const KO_SOURCE = '한국어명 출처';
 // 한국어명을 추정으로 채웠다는 표시(scripts/fill-ko-names.mjs). 마스터 source의 다른 값(쓰리사이즈 출처 등)은 옮기지 않는다.
 const KO_SOURCES = [SOURCE_AI, SOURCE_RULE, SOURCE_COMMUNITY];
+// 마스터 배우정보에만 있어 「배우 정보」 탭에 새로 붙인 줄의 source 값
+export const MASTER_SOURCE = 'AvDict 마스터';
 
 export const BREAST_HEADER = ['키', '배우(원문)', '배우(한국어)', KO_SOURCE, '사이트 이름', '읽기', '원문 URL', '데뷔일', '즐겨찾기',
     '크기', '크기 평점', '모양', '유륜 크기', '유륜 크기 평점', '유륜 색', '유두 크기', '유두 크기 평점', '유두 모양',
@@ -43,6 +46,7 @@ export function cupAdded(current, master) {
 // 「배우 정보」: Turso 「배우 정보」 표 줄에 마스터 배우정보의 더 새 값을 얹는다.
 // ko·sizes·생년월일이 비었으면 마스터 값, sizes는 마스터가 컵만 더한 값이면 마스터 값.
 // 한국어명이 추정(마스터 source가 KO_SOURCES)이고 마스터와 같으면 「한국어명 출처」에 적는다.
+// 「배우 정보」 표에 없는 마스터 배우는 뒤에 새 줄로 붙인다(source는 MASTER_SOURCE, updated·original·main은 빈칸).
 export function actorInfoRows({ header, rows }, master) {
     const byJa = new Map(master.map(row => [nfc(row.ja), row]));
     const out = rows.map(row => {
@@ -55,6 +59,17 @@ export function actorInfoRows({ header, rows }, master) {
         if (KO_SOURCES.includes(m.source) && next.ko && next.ko === m.ko) next[KO_SOURCE] = m.source;
         return next;
     });
+    // 마스터에만 있는 배우는 새 줄로 붙인다(사용자 결정 2026-12-18). ko·sizes·생년월일이 모두 빈 배우는 넣지 않는다.
+    const known = new Set(rows.map(row => nfc(row.ja)));
+    for (const m of master) {
+        const ja = nfc(m.ja);
+        if (!ja || known.has(ja) || (!m.ko && !m.sizes && !m.생년월일)) continue;
+        known.add(ja);
+        const row = { ja, ko: m.ko || '', sizes: m.sizes || '', used: 'true', source: MASTER_SOURCE };
+        if (header.includes('생년월일')) row.생년월일 = m.생년월일 || '';
+        if (KO_SOURCES.includes(m.source) && m.ko) row[KO_SOURCE] = m.source;
+        out.push(row);
+    }
     return { header: header.includes(KO_SOURCE) ? header : [...header, KO_SOURCE], rows: out };
 }
 
@@ -155,7 +170,7 @@ export function mirrorTables(db) {
     const actors = actorInfoRows(db['배우 정보'], db.master);
     return [
         { name: '작업 이력', key: '일시', ...db['작업 이력'] },
-        { name: '작품 목록', key: '품번', ...db['작품 목록'] },
+        { name: '작품 목록', key: '품번', fillOnly: true, ...db['작품 목록'] },
         { name: '배우 정보', key: 'ja', ...actors },
         { name: '뮤즈-가슴', key: '키', header: BREAST_HEADER, rows: breastRows(db, db.master) },
         { name: '뮤즈-배우반응', key: '키', header: REACTION_HEADER, rows: reactionRows(db, db.master) },
@@ -168,7 +183,8 @@ const SIZE_COLUMNS = new Set(['sizes', '쓰리사이즈']);
 // 시트(머리글이 첫 줄인 2차원 배열)와 비교해 sheets.gs changes로 보낼 바뀐 줄만 고른다.
 // 줄 ID는 sheets.gs와 같다(키 + 같은 키 안에서 몇 번째). 빈 값은 보내지 않아 시트 값을 지우지 않는다. 키가 빈 줄은 보내지 않는다.
 // 쓰리사이즈는 시트 값이 DB 값에 컵만 더한 값이면 시트 값을 둔다(컵을 잃지 않게).
-export function diffRows({ header, key, rows }, sheet) {
+// fillOnly 표(작품 목록)는 시트에 있는 줄의 빈 칸만 채우고 시트 값은 고치지 않는다(새 줄은 그대로 보냄).
+export function diffRows({ header, key, rows, fillOnly = false }, sheet) {
     const [top = [], ...data] = sheet;
     const k = top.indexOf(key);
     const existing = new Map(k < 0 ? [] : rowIds(data.map(row => row[k])).map((id, i) => [id, data[i]]).filter(([id]) => id));
@@ -181,7 +197,8 @@ export function diffRows({ header, key, rows }, sheet) {
         const now = existing.get(ids[i]);
         const cell = title => String(now?.[top.indexOf(title)] ?? '');
         const values = Object.fromEntries(header.filter(title => row[title] !== '' && row[title] != null)
-            .filter(title => !(now && SIZE_COLUMNS.has(title) && cupAdded(row[title], cell(title)))).map(title => [title, String(row[title])]));
+            .filter(title => !(now && SIZE_COLUMNS.has(title) && cupAdded(row[title], cell(title))))
+            .filter(title => !(now && fillOnly && cell(title) !== '')).map(title => [title, String(row[title])]));
         if (now) matched++;
         if (!now) added++;
         else if (!Object.entries(values).some(([title, value]) => cell(title) !== value)) return;

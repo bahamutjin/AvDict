@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { actorInfoRows, breastRows, cupAdded, diffRows, nameRows, reactionRows, KO_SOURCE } from '../web/sheet-mirror.js';
+import { actorInfoRows, breastRows, cupAdded, diffRows, nameRows, reactionRows, KO_SOURCE, MASTER_SOURCE } from '../web/sheet-mirror.js';
 
 it('컵만 더한 쓰리사이즈를 알아본다', () => {
     expect(cupAdded('B88-W58-H83', 'B88(E컵)-W58-H83')).toBe(true);
@@ -88,4 +88,34 @@ it('활동명: 확인한 이름, 활동명에 없는 예명 후보, 활동 기�
     expect(rows.map(row => row.키)).toEqual(['美咲|旧名', '美咲|別名', '美咲|활동 기간|w']);
     expect(rows[1]).toMatchObject({ 구분: '예명 후보', 상태: '확인 전', '대표(한국어)': '미사키' });
     expect(rows[2]).toMatchObject({ '활동 시작': '2013', '활동 끝': '2022' });
+});
+
+it('배우 정보에 마스터에만 있는 배우를 뒤에 새 줄로 붙이고, 정보 없는 배우는 뺀다', () => {
+    const header = ['ja', 'ko', 'sizes', 'used', 'source', 'updated', 'original', 'main', '생년월일'];
+    const rows = [{ ja: '森', ko: '모리', sizes: '', used: 'true', source: '', updated: '', original: '', main: '', 생년월일: '' }];
+    const master = [
+        { ja: '森', ko: '모리', sizes: '', source: '', 생년월일: '' },
+        { ja: '美咲'.normalize('NFD'), ko: '미사키', sizes: 'B88(E컵)-W58-H83', source: '(AI 발음)', 생년월일: '1999-02-03' },
+        { ja: '新人', ko: '', sizes: '', source: '(수동 편집)', 생년월일: '' },
+        { ja: '別人', ko: '벳닌', sizes: '', source: '(수동 편집)', 생년월일: '' },
+    ];
+    const result = actorInfoRows({ header, rows }, master);
+    expect(result.rows.map(row => row.ja)).toEqual(['森', '美咲', '別人']);
+    expect(result.rows[1]).toEqual({ ja: '美咲', ko: '미사키', sizes: 'B88(E컵)-W58-H83', used: 'true', source: MASTER_SOURCE, 생년월일: '1999-02-03', [KO_SOURCE]: '(AI 발음)' });
+    expect(result.rows[2]).not.toHaveProperty(KO_SOURCE);
+});
+
+it('fillOnly 표는 시트에 있는 줄의 빈 칸만 채우고 새 줄은 다 보낸다', () => {
+    const table = { header: ['품번', '제목', '배우'], key: '품번', fillOnly: true, rows: [
+        { 품번: 'A-1', 제목: 'DB 제목', 배우: '美咲' },   // 제목은 시트 값 유지, 배우만 채움
+        { 품번: 'A-2', 제목: 'DB 제목', 배우: '' },       // 시트에 값이 있어 같음
+        { 품번: 'A-3', 제목: '새 제목', 배우: '森' },      // 새 줄
+    ] };
+    const sheet = [['품번', '제목', '배우'], ['A-1', '시트 제목', ''], ['A-2', '시트 제목', '']];
+    const result = diffRows(table, sheet);
+    expect(result).toMatchObject({ added: 1, updated: 1, same: 1 });
+    expect(result.changes).toEqual([
+        { id: 'A-1\u00010', values: { 배우: '美咲' } },
+        { id: 'A-3\u00010', values: { 품번: 'A-3', 제목: '새 제목', 배우: '森' } },
+    ]);
 });
