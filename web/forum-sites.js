@@ -15,9 +15,20 @@ export function codesIn(title, text = '') {
 }
 
 // known: 이토랜드는 Map(한국어 이름 → 일본어 이름), 바쿠사이는 Set(일본어 이름)
+// 한국어 이름은 띄어쓰기를 빼고 비교한다(web/feed.js가 띄어쓰기를 뺀 한국어명을 준다).
+// 긴 이름부터 찾고 찾은 자리를 지운다. '아오이 스즈'(蒼井すず) 안의 '아오이'(葵)처럼 더 긴 이름의 일부는 따로 세지 않는다.
 function actorsIn(all, known) {
-    if (known instanceof Map) return [...known].filter(([ko]) => ko.length >= 2 && all.includes(ko)).map(([ko, ja]) => ({ ko, ja }));
-    return [...known].filter(ja => all.includes(ja)).map(ja => ({ ja, ko: '' }));
+    const korean = known instanceof Map;
+    const key = name => (korean ? name.normalize('NFC').replace(/\s/g, '') : name);
+    const entries = (korean ? [...known] : [...known].map(ja => [ja, ja])).filter(([name]) => !korean || key(name).length >= 2);
+    let text = key(all);
+    const found = [];
+    for (const [name, ja] of entries.sort(([a], [b]) => key(b).length - key(a).length)) {
+        if (!text.includes(key(name))) continue;
+        text = text.replaceAll(key(name), '\n');
+        found.push(korean ? { ko: name, ja } : { ja, ko: '' });
+    }
+    return found;
 }
 
 export function etolandPost(html, known = new Map()) {

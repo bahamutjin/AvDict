@@ -57,11 +57,16 @@ function actorKoreanName(name) {
     return [...ko].length >= 3 ? ko : '';
 }
 
-function matchActors(title, names) {
-    const text = compact(title);
+// 한국어명은 긴 것부터 찾고 찾은 자리를 지운다. '하타노유이' 안의 '타노유'(田野憂)처럼 더 긴 이름의 일부는 따로 세지 않는다.
+export function matchActors(title, names) {
+    let text = compact(title);
     const actors = new Set();
-    for (const { ja, ko, main } of names) {
-        if (title.includes(ja) || (ko && text.includes(ko))) actors.add(main || ja);
+    for (const { ja, ko, main } of [...names].sort((a, b) => (b.ko?.length ?? 0) - (a.ko?.length ?? 0))) {
+        if (title.includes(ja)) actors.add(main || ja);
+        if (ko && text.includes(ko)) {
+            actors.add(main || ja);
+            text = text.replaceAll(ko, '\n');
+        }
     }
     return [...actors];
 }
