@@ -58,10 +58,10 @@ export function samePosts(post, workBy = new Map()) {
 }
 
 // 배우가 여러 명인 글·작품의 표시(화면과 시트가 함께 쓴다. DB에는 저장하지 않음). 배우는 대표 이름으로 묶은 목록이어야 한다.
-// 작품(code)과 품번이 하나인 글은 '단체작', 품번이 없거나 여럿인 글(순위·목록·소식)과 바쿠사이 글은 '특별작', 배우가 한 명 이하면 ''
+// 배우가 2명 이상인 작품(code)과 품번이 하나인 글만 '단체작'. 품번이 없거나 여럿인 글(순위·목록·소식)과 바쿠사이 글은 ''
 export function castKind({ code, url = '', actors = [], codes = [] }) {
     if (new Set(actors).size < 2) return '';
-    return code || (codes.length === 1 && !url.startsWith('https://bakusai.com/')) ? '단체작' : '특별작';
+    return code || (codes.length === 1 && !url.startsWith('https://bakusai.com/')) ? '단체작' : '';
 }
 // 배우 하나의 글만 볼 때 카드에 보일 글. 바쿠사이 글은 전체 요약 대신 그 배우의 평가를 보인다(reviews: web/feed-view.js).
 export const postFor = (post, ja) => (post.reviews?.[ja] ? { ...post, summary: post.reviews[ja] } : post);

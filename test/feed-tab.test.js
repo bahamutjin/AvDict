@@ -289,14 +289,14 @@ it('홈 첫 묶음: 보관본으로 채우고 이어 읽기는 보관본의 next
     expect(await late).toBeNull();
 });
 
-it('여러 배우 표시: 작품과 품번이 하나인 글은 단체작, 품번이 없거나 여럿인 글과 바쿠사이 글은 특별작', () => {
+it('여러 배우 표시: 작품과 품번이 하나인 글은 단체작, 품번이 없거나 여럿인 글과 바쿠사이 글은 표시 없음', () => {
     const post = (actors, codes, url = 'https://kone.gg/1') => castKind({ url, actors, codes });
     expect(post(['가'], ['A-1'])).toBe('');
     expect(post(['가', '가'], ['A-1'])).toBe('');
     expect(post(['가', '나'], ['A-1'])).toBe('단체작');
-    expect(post(['가', '나'], [])).toBe('특별작');
-    expect(post(['가', '나'], ['A-1', 'A-2'])).toBe('특별작');
-    expect(post(['가', '나'], ['A-1'], 'https://bakusai.com/thr_res/tid=1/')).toBe('특별작');
+    expect(post(['가', '나'], [])).toBe('');
+    expect(post(['가', '나'], ['A-1', 'A-2'])).toBe('');
+    expect(post(['가', '나'], ['A-1'], 'https://bakusai.com/thr_res/tid=1/')).toBe('');
     expect(castKind({ code: 'A-1', actors: ['가', '나'] })).toBe('단체작');
     expect(castKind({ code: 'A-1', actors: ['가'] })).toBe('');
 });
