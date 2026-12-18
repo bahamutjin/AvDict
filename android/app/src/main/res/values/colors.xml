@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- assets/style.css의 배경색(bg)과 같은 색 -->
+    <color name="background">#FFFFFF</color>
+    <color name="icon_background">#B3174D</color>
+</resources>

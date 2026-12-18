@@ -4,7 +4,8 @@
 //   작품 목록은 시트에 있는 줄의 빈 칸만 채운다(fillOnly).
 // - 시트를 먼저 읽어 바뀐 줄만 500줄씩 보낸다. 시트에 없는 탭·열은 sheets.gs가 만든다.
 // - 실행할 때마다(dry 포함) 그날 처음 읽은 시트 내용을 data/backup/sheets-YYYYMMDD/<탭>.json에 남긴다(덮지 않음).
-// - 피드 탭(JAV 포털) 화면 내용은 「포털-*」 탭으로 함께 내보낸다(web/portal-sheet.js). 포털 탭 합계가 CELL_LIMIT칸을 넘으면 쓰지 않는다.
+// - 피드 탭(JAV 포털) 화면 내용은 「포털-*」 탭으로 함께 내보낸다(web/portal-sheet.js). 포털 탭 합계가 CELL_LIMIT칸을 넘으면 시트에 쓰지 않는다.
+//   같은 내용을 시트보다 먼저 data/feed/_portal/portal.json에 쓴다(안드로이드 앱용, 바뀐 때만).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { parseEnv } from 'util';
@@ -12,7 +13,7 @@ import { NAME_ONLY, threadReviews } from './forum-sites.js';
 import { rowIds } from './gsheet.js';
 import { SOURCE_AI, SOURCE_COMMUNITY, SOURCE_RULE } from './kana-ko.js';
 import { tursoRun, tursoTarget } from './turso.js';
-import { CELL_LIMIT, cellCount, portalTables, readPortal } from './portal-sheet.js';
+import { CELL_LIMIT, cellCount, portalTables, readPortal, savePortalJson } from './portal-sheet.js';
 
 export const KO_SOURCE = '한국어명 출처';
 // 한국어명을 추정으로 채웠다는 표시(scripts/fill-ko-names.mjs). 마스터 source의 다른 값(쓰리사이즈 출처 등)은 옮기지 않는다.
@@ -307,15 +308,18 @@ const koreaNow = () => new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seou
 
 let running = false;
 
-// dry: 시트를 바꾸지 않고 탭별 새 줄·바뀔 줄·같은 줄 수만 센다. 결과: { dry, time(마지막 내보낸 시각, 한국 시각), tabs: { 탭: 수 } }
+// dry: 시트와 portal.json을 바꾸지 않고 탭별 새 줄·바뀔 줄·같은 줄 수만 센다. 결과: { dry, time(마지막 내보낸 시각, 한국 시각), tabs: { 탭: 수 }, portalJson: { written, changed, bytes } }
 export async function mirrorSheets({ envFile, dataDir, dry = true, log = console.log, fetch: send = fetch, tursoOptions } = {}) {
     if (running) throw new Error('시트 내보내기가 이미 진행 중입니다.');
     running = true;
     try {
         const env = parseEnv(readFileSync(envFile, 'utf-8'));
         if (!dry && env.AVDICT_ROLE === 'viewer') throw new Error('보기 전용 PC라서 시트에 내보내지 않습니다(.env AVDICT_ROLE=viewer).');
+        const now = koreaNow();
+        const portal = portalTables(await readPortal(readOnlyRun(env, tursoOptions), dataDir), { now });
+        // 시트 주소가 없거나 시트로 보내다 실패해도 남도록 먼저 쓴다.
+        const portalFile = savePortalJson(portal, { dataDir, now, dry, log });
         const target = sheetsUrl(env);
-        const portal = portalTables(await readPortal(readOnlyRun(env, tursoOptions), dataDir), { now: koreaNow() });
         const cells = cellCount(portal);
         log(`포털 탭 ${portal.map(table => `${table.name} ${table.rows.length}줄×${table.header.length}열`).join(', ')}, 합계 ${cells}칸`);
         const missing = Object.entries(portal.find(table => table.missing)?.missing ?? {});
@@ -344,7 +348,7 @@ export async function mirrorSheets({ envFile, dataDir, dry = true, log = console
                 log(`${table.name}: ${Math.min(i + BATCH, changes.length)}/${changes.length}줄 보냄`);
             }
         }
-        return { dry, time: koreaNow(), tabs };
+        return { dry, time: koreaNow(), tabs, portalJson: portalFile };
     } finally {
         running = false;
     }

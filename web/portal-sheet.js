@@ -2,8 +2,10 @@
 // 값은 화면과 같은 함수(web/feed-view.js, 화면 표시 함수는 web/feed-tab.js·web/feed-people.js)로 만들고 새로 계산하지 않는다.
 // 이미지는 시트에 넣지 않고 data/feed 기준 상대 경로만 적는다(미니앱이 휴대폰의 Syncthing 폴더 경로 + '/' + 상대 경로로 찾음).
 // 내보내기는 web/sheet-mirror.js mirrorSheets가 다른 탭과 함께 한다(바뀐 줄만, 시트에만 있는 줄은 지우지 않음).
+// 같은 내용을 data/feed/_portal/portal.json에도 쓴다(savePortalJson). Syncthing이 휴대폰에 옮기고 안드로이드 앱이 읽는다.
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { bodyTags } from './body-tags.js';
 import { postImages, readActorCounts, readActorPage, readFeed, readFeedPage, readOppaiImages, readOppaiList, readTrending, readWorkCodes, oppaiSummary } from './feed-view.js';
 import { oppaiSections } from './feed-oppai.js';
@@ -11,7 +13,7 @@ import { activeLabel, castKind, galleryOf, latestRanks, mainPhoto, rankLabel } f
 import { isGuessedKo, nameLines, oppaiLines, snsLinks, sortWorks } from './feed-people.js';
 import { SOURCE_AI, SOURCE_COMMUNITY, SOURCE_RULE } from './kana-ko.js';
 
-export const PORTAL_VERSION = 'v1.2';
+export const PORTAL_VERSION = 'v1.3';
 export const PORTAL_DATE = '2026-12-19';
 export const IMAGE_BASE = '이미지 기준 경로';   // 포털-설정에서 사용자가 값을 넣는 줄. AvDict는 값을 보내지 않는다.
 export const STAMP = '내보낸 시각';            // 다른 포털 탭이 바뀐 때만 고친다(안 바뀌면 다시 돌려도 바뀔 줄 0).
@@ -172,6 +174,7 @@ export const GUIDE = [
     ['개요', '버전', `${PORTAL_VERSION} / ${PORTAL_DATE}`, '열이나 뜻이 바뀌면 버전을 올립니다.'],
     ['개요', '읽기 전용', '미니앱은 시트에 쓰지 않습니다. 포털-설정의 「이미지 기준 경로」 값만 사용자가 손으로 넣습니다.', ''],
     ['개요', '갱신', '맥 AvDict가 6시간마다(그리고 손으로 scripts/sheet-mirror.mjs) 바뀐 줄만 고칩니다. 시트에만 있는 줄은 지우지 않으므로 DB에서 사라진 글·배우 줄이 남을 수 있습니다.', ''],
+    ['개요', 'portal.json', '포털-글·배우·작품·요즘·이미지·설정·지침의 같은 내용이 맥 data/feed/_portal/portal.json에도 있습니다(v1.3). Syncthing이 휴대폰의 「이미지 기준 경로」 아래 _portal/portal.json으로 옮기며, 안드로이드 앱이 읽습니다.', '미니앱은 계속 이 시트를 읽습니다.'],
     ['공통', '키', '모든 탭의 첫 열 「키」가 줄을 가리킵니다. 같은 키는 한 줄입니다.', ''],
     ['공통', '배우 이름', '배우는 일본어 대표 이름(배우정보 main, 없으면 ja)으로 적습니다. 「배우(한국어)」는 같은 순서의 한국어명이며 모르면 빈칸입니다.', ''],
     ['공통', '목록 값', '여러 값은 「, 」로, 여러 줄 값(갤러리·SNS·순위·다른 이름·가슴)은 줄바꿈으로 나눕니다. O는 예, 빈칸은 아니오입니다.', ''],
@@ -238,3 +241,52 @@ export function portalTables(portal, { now }) {
 }
 
 export const cellCount = tables => tables.reduce((sum, table) => sum + table.rows.length * table.header.length, 0);
+
+const JSON_TABS = [...STAMPED_TABS, '포털-설정', '포털-지침'];
+export const portalJsonFile = dataDir => join(dataDir, 'feed', '_portal', 'portal.json');
+
+// portalTables 결과를 지난 파일 내용(lastText, 없으면 '')과 비교해 새 portal.json 내용을 만든다.
+// 탭별 바뀐 시각은 시트와 상관없이 지난 파일과 머리글·줄이 다른 탭만 now로 바꾼다. 모두 그대로면 text가 lastText와 같다.
+export function portalJson(tables, { now, lastText = '' }) {
+    let last = null;
+    try { last = JSON.parse(lastText); } catch { /* 없거나 깨진 파일: 모두 새로 쓴다 */ }
+    const tabs = Object.fromEntries(JSON_TABS.map(name => {
+        const { header, rows } = tables.find(table => table.name === name);
+        return [name, { header, rows: rows.map(row => header.map(title => text(row[title]))) }];
+    }));
+    const changed = STAMPED_TABS.filter(name => !last?.changedAt?.[name] || JSON.stringify(last.tabs?.[name]) !== JSON.stringify(tabs[name]));
+    const changedAt = Object.fromEntries(STAMPED_TABS.map(name => [name, changed.includes(name) ? now : last.changedAt[name]]));
+    const build = (exportedAt) => {
+        // 포털-설정의 시각 줄도 이 파일의 시각으로 맞춘다.
+        const stamps = new Map([[STAMP, exportedAt], ...STAMPED_TABS.map(name => [tabStamp(name), changedAt[name]])]);
+        const settings = { header: SETTING_HEADER, rows: tabs['포털-설정'].rows.map(([key, value, note]) => [key, stamps.get(key) ?? value, note]) };
+        return JSON.stringify({ format: 1, guideVersion: `${PORTAL_VERSION} / ${PORTAL_DATE}`, exportedAt, changedAt, tabs: { ...tabs, '포털-설정': settings } });
+    };
+    const same = last?.exportedAt && build(last.exportedAt) === lastText;
+    return { text: same ? lastText : build(now), changed, same: Boolean(same) };
+}
+
+// portal.json을 쓴다. 바뀐 것이 없거나 dry면 쓰지 않는다.
+// 임시 파일은 Syncthing이 자기 임시 파일로 보고 옮기지 않는 이름(.syncthing.<이름>.tmp)을 쓴다.
+export function savePortalJson(tables, { dataDir, now, dry = true, log = console.log }) {
+    const file = portalJsonFile(dataDir);
+    let lastText = '';
+    try { lastText = readFileSync(file, 'utf-8'); } catch { /* 첫 쓰기 */ }
+    const { text: next, changed, same } = portalJson(tables, { now, lastText });
+    const bytes = Buffer.byteLength(next);
+    const written = !dry && !same;
+    if (written) {
+        const temp = join(dirname(file), '.syncthing.portal.json.tmp');
+        mkdirSync(dirname(file), { recursive: true });
+        try {
+            writeFileSync(temp, next);
+            renameSync(temp, file);
+        } catch (err) {
+            rmSync(temp, { force: true });
+            throw err;
+        }
+    }
+    const rows = tables.reduce((sum, table) => sum + table.rows.length, 0);
+    log(`portal.json: ${rows}줄, ${bytes}바이트, 바뀐 탭 ${changed.join(', ') || '없음'}${same ? ' (그대로라 쓰지 않음)' : dry ? ' (시험이라 쓰지 않음)' : ' (씀)'}`);
+    return { written, changed, bytes };
+}

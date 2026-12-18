@@ -1,0 +1,142 @@
+// 화면(app.js)이 쓰는 순수 함수. DOM과 휴대폰 기능을 쓰지 않아 test/android-portal.test.js로 시험한다.
+// 자료는 맥 AvDict가 내보낸 portal.json(web/portal-sheet.js의 포털-* 탭과 같은 열)이다.
+
+export const TABS = ['포털-글', '포털-배우', '포털-작품', '포털-요즘', '포털-이미지'];
+
+// 탭 한 개 → 키별 줄(Map, 탭에 적힌 차례). 열은 위치가 아니라 이름으로 찾는다.
+export function rowsOf({ header, rows }) {
+    const byKey = new Map();
+    for (const row of rows) {
+        const item = {};
+        header.forEach((name, i) => { item[name] = String(row[i] ?? ''); });
+        if (item['키']) byKey.set(item['키'], item);
+    }
+    return byKey;
+}
+
+// 읽은 글자 → 자료. 깨졌거나 모양이 다르면 오류를 던진다(부르는 쪽이 지난 화면을 그대로 둔다).
+export function parsePortal(text) {
+    const data = JSON.parse(text);
+    if (data?.format !== 1) throw new Error('자료 형식이 다릅니다. 앱을 새 버전으로 바꿔야 할 수 있습니다.');
+    for (const name of TABS) {
+        const tab = data.tabs?.[name];
+        if (!Array.isArray(tab?.header) || !Array.isArray(tab?.rows)) throw new Error(`자료에 ${name} 탭이 없습니다.`);
+    }
+    return data;
+}
+
+// 다시 그릴 탭. 처음이거나 지침 버전이 다르면 전부, 바뀐 시각을 모르면 바뀐 것으로 본다.
+export function changedTabs(before, after) {
+    if (!before || before.guideVersion !== after.guideVersion) return [...TABS];
+    return TABS.filter(name => !after.changedAt?.[name] || before.changedAt?.[name] !== after.changedAt[name]);
+}
+
+// 키별 비교. before·after: [{ key, sig }]. list는 after 순서로 same·changed·added, removed는 사라진 키(web/feed-tab.js diffKeyed와 같음)
+export function diffKeyed(before, after) {
+    const old = new Map(before.map(({ key, sig }) => [key, sig]));
+    const keys = new Set(after.map(({ key }) => key));
+    return {
+        list: after.map(({ key, sig }) => ({ key, state: !old.has(key) ? 'added' : old.get(key) === sig ? 'same' : 'changed' })),
+        removed: before.filter(({ key }) => !keys.has(key)).map(({ key }) => key),
+    };
+}
+
+// ---- 칸 값 ----
+
+export const listOf = (value) => (value ? value.split(', ') : []);
+export const linesOf = (value) => (value ? value.split('\n').filter(Boolean) : []);
+export const isWebUrl = (url) => /^https?:\/\//i.test(url);
+export const isClip = (path) => /\.mp4$/i.test(path);
+// 상대 경로 → 앱이 사진을 내주는 주소. 앱이 한 번만 풀어 %가 든 이름도 디스크 이름 그대로 찾는다.
+export const imageUrl = (path) => `/img/${path.split('/').map(encodeURIComponent).join('/')}`;
+
+// 글의 배우 [{ ja, ko, guess }]. 한국어명은 같은 차례로 적혀 있다.
+export function castOf(row, actors) {
+    const ko = row['배우(한국어)'].split(', ');
+    return listOf(row['배우(원문)']).map((ja, i) => ({ ja, ko: ko[i] || '', guess: Boolean(ko[i]) && actors.get(ja)?.['한국어명 추정'] === 'O' }));
+}
+
+// SNS 줄 「이름 주소」 → [{ label, url }]. 웹 주소만
+export const snsOf = (value) => linesOf(value).map((line) => {
+    const at = line.lastIndexOf(' ');
+    return { label: line.slice(0, at), url: line.slice(at + 1) };
+}).filter(({ url }) => isWebUrl(url));
+
+// 정리(JSON) 칸. 너무 길어 잘린 값이면 빈 목록
+export function digestsOf(value) {
+    try {
+        const list = JSON.parse(value || '[]');
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+}
+
+// ---- 사진 ----
+
+// 포털-이미지 → 대상별 경로(순서대로). has: 휴대폰에 있을 사진인지(없는 경로는 건너뜀)
+export function indexImages(images) {
+    const groups = new Map();
+    for (const row of images.values()) {
+        const key = `${row['종류']}|${row['대상 키']}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+    }
+    for (const [key, rows] of groups) groups.set(key, rows.sort((a, b) => a['순서'] - b['순서']).map(row => row['키']));
+    return { of: (kind, target) => groups.get(`${kind}|${target}`) ?? [], has: (path) => images.has(path) };
+}
+const usable = (paths, index) => [...new Set(paths)].filter(path => index.has(path));
+export const postPhotos = (row, index) => usable([...linesOf(row['갤러리']), ...index.of('글', row['키'])], index);
+export const workPhotos = (row, index) => usable([row['커버 이미지'], ...index.of('작품', row['키'])], index);
+export const actorPhotos = (row, index) => ({
+    profile: usable([row['프로필 이미지'], ...index.of('배우', row['키'])], index),
+    breast: usable([row['가슴 사진'], ...index.of('가슴', row['키'])], index),
+});
+
+// ---- 차례와 거르기 ----
+
+const down = (a, b) => (a < b ? 1 : a > b ? -1 : 0);
+// 글 날짜 새로운 순, 같으면 키(URL) 역순
+export const sortPosts = (rows) => [...rows].sort((a, b) => down(a['글 날짜'], b['글 날짜']) || down(a['키'], b['키']));
+// 최근 30일 글 수, 전체 글 수 많은 순. 같으면 탭에 적힌 차례
+export const sortActors = (rows) => [...rows].sort((a, b) => b['최근 30일 글 수'] - a['최근 30일 글 수'] || b['전체 글 수'] - a['전체 글 수']);
+// 작품 차례는 지침에 없어 배우와 같은 기준 뒤에 발매일 새로운 순을 더했다.
+export const sortWorks = (rows) => [...rows].sort((a, b) => b['최근 30일 글 수'] - a['최근 30일 글 수'] || b['전체 글 수'] - a['전체 글 수'] || down(a['발매일'], b['발매일']));
+export const trendingOf = (rows, kind) => [...rows].filter(row => row['종류'] === kind).sort((a, b) => a['순위'] - b['순위']);
+
+export const filterPosts = (rows, { site = '', category = '', ltx = false, hot = false } = {}) => rows.filter(row =>
+    (!site || row['사이트'] === site) && (!category || row['분류'] === category) && (!ltx || row.LTX === 'O') && (!hot || row['🔥'] === 'O'));
+
+// 고르기 목록 [[값, 글 수]]. 글이 많은 순
+export function choicesOf(rows, column) {
+    const counts = new Map();
+    for (const row of rows) if (row[column]) counts.set(row[column], (counts.get(row[column]) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1]);
+}
+
+// ---- 찾기 ----
+
+// 띄어쓰기, 대소문자, 품번의 -는 무시하고 찾는다(web/feed-tab.js와 같음).
+export const searchKey = (text) => text.normalize('NFC').toLowerCase().replace(/[\s-]+/g, '');
+
+// 종류(글·배우·작품)별 [{ row, text }]. 처음 찾을 때 한 번 만든다.
+export function indexSearch(kind, rows, { actors, works }) {
+    const names = (row) => [row['배우(원문)'], row['배우(한국어)'], row['로마자'], ...linesOf(row['다른 이름'])];
+    const cast = (row) => [row['배우(원문)'], row['배우(한국어)'], ...listOf(row['배우(원문)']).flatMap(ja => (actors.has(ja) ? names(actors.get(ja)) : []))];
+    const titles = (code) => [code, works.get(code)?.['제목(한국어)'] ?? '', works.get(code)?.['제목(일본어)'] ?? ''];
+    const words = {
+        글: (row) => [row['글 제목'], row['메모'], row['요약'], ...listOf(row['품번']).flatMap(titles), ...cast(row)],
+        배우: names,
+        작품: (row) => [...titles(row['키']), ...cast(row)],
+    }[kind];
+    return rows.map(row => ({ row, text: words(row).map(word => searchKey(word ?? '')).join('\n') }));
+}
+
+// 모든 낱말이 든 줄. 이름이나 품번(키)이 검색어와 똑같은 것을 맨 앞에 둔다.
+export function search(index, query) {
+    const words = query.split(/\s+/).map(searchKey).filter(Boolean);
+    const exact = searchKey(query);
+    const found = index.filter(({ text }) => words.every(word => text.includes(word))).map(({ row }) => row);
+    const same = (row) => Boolean(exact) && searchKey(row['키']) === exact;
+    return [...found.filter(same), ...found.filter(row => !same(row))];
+}

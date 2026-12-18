@@ -1,0 +1,10 @@
+# 빌드 산출물과 PC·개인별 파일
+.gradle/
+.kotlin/
+build/
+local.properties
+keystore.properties
+*.apk
+*.aab
+*.jks
+*.keystore
