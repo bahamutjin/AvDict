@@ -57,6 +57,15 @@ export function samePosts(post, workBy = new Map()) {
     return total > 1 ? { code, count: total - 1 } : null;
 }
 
+// 배우가 여러 명인 글·작품의 표시(화면과 시트가 함께 쓴다. DB에는 저장하지 않음). 배우는 대표 이름으로 묶은 목록이어야 한다.
+// 작품(code)과 품번이 하나인 글은 '단체작', 품번이 없거나 여럿인 글(순위·목록·소식)과 바쿠사이 글은 '특별작', 배우가 한 명 이하면 ''
+export function castKind({ code, url = '', actors = [], codes = [] }) {
+    if (new Set(actors).size < 2) return '';
+    return code || (codes.length === 1 && !url.startsWith('https://bakusai.com/')) ? '단체작' : '특별작';
+}
+// 배우 하나의 글만 볼 때 카드에 보일 글. 바쿠사이 글은 전체 요약 대신 그 배우의 평가를 보인다(reviews: web/feed-view.js).
+export const postFor = (post, ja) => (post.reviews?.[ja] ? { ...post, summary: post.reviews[ja] } : post);
+
 export const fillsFrame = (width, height) => height > 0 && width / height >= 1.25 && width / height <= 1.8;
 
 export function expiryOf(expires, today) {
@@ -391,7 +400,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         await drawCount();
         revalidate(mine);
     }
-    const postEntry = (post) => ({ key: post.url, sig: postSig(post), item: post });
+    const postEntry = (found) => { const post = postFor(found, pager.filter.actor); return { key: post.url, sig: postSig(post), item: post }; };
     // 카드 모양을 바꾸는 값: 글 자체, 태그에 보이는 배우 이름, 품번의 작품 정보(표지·LTX·언급 수)
     const postSig = (post) => JSON.stringify([post, post.actors.map(ja => pager.actorBy.get(ja)?.ko ?? ''), post.codes.map(code => pager.workBy.get(code) ?? null)]);
 
@@ -494,6 +503,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         drawEmpty();
     }
 
+    const castBadge = (item) => castKind(item) && make('span', { className: 'badge', textContent: castKind(item), title: '배우가 여러 명입니다' });
     const nameOf = (ja) => pager.actorBy.get(ja)?.ko || ja;
     const ltxBadge = () => make('span', { className: 'badge ltx', textContent: 'LTX' });
     // #배우명, #품번: 누르면 그것만 거른 홈 피드
@@ -600,7 +610,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         const memo = digested.find(item => item.memo)?.memo;
         const card = make('article', { className: 'card post' },
             make('header', {}, make('strong', { textContent: post.site }),
-                make('small', { textContent: [timeAgo(post.date), post.category].filter(Boolean).join(' · '), title: post.date }), post.ltx && ltxBadge(),
+                make('small', { textContent: [timeAgo(post.date), post.category].filter(Boolean).join(' · '), title: post.date }), post.ltx && ltxBadge(), castBadge(post),
                 post.request && make('span', { className: 'badge', textContent: '요청', title: '복구·요청 글입니다. 같은 품번의 다른 글이 있으면 홈에서는 숨깁니다.' })),
             memo && make('p', { className: 'lead', textContent: memo }),
             make('h2', {}, link(post.title || post.url, post.url)));

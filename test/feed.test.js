@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { createRequire } from 'node:module';
@@ -655,6 +655,47 @@ it('바쿠사이 글 주소를 직접 줘도 거를 제목이면 저장하지 �
     await expect(collect({ url: held })).rejects.toThrow('수집할 수 있는 목록 주소가 아닙니다');
     await expect(bakusaiReact({ url: held, dry: true })).rejects.toThrow('읽지 않기로 한');
     expect(asked()).toHaveLength(count);
+});
+
+const replyGroup = (who, nos) => JSON.stringify({ title: '몸매', who, rank: 1, lines: [{ say: `${who || '제목 배우'} 좋다`, no: nos[0] }], nos });
+const manyReplies = (title, count) => threadPage(title, 'x').replace(/<div class="res_list_article">.*<\/div><\/dd><\/div>/s, Array.from({ length: count }, (_, i) =>
+    `<div class="res_list_article"><span class="resnumb">#${i + 1}</span><div class="resbody">紗倉まなと本真ゆりの話 その${i + 1}</div></div>`).join(''));
+const reviews = () => db.prepare('SELECT 값, 내용 FROM 게시글_태그 ORDER BY rowid').all().map(row => [row.값, row.내용.split('\n').at(-1)]);
+
+it('바쿠사이 배우별 평가: 제목에 없는 배우는 자기 평가 레스가 2개 이상일 때만 태그하고, 전체 요약은 제목의 배우 이야기만', async () => {
+    const answer = [replyGroup('', [1, 2]), replyGroup('紗倉まな', [3, 4]), replyGroup('相内つかさ', [5]), replyGroup('모르는 배우', [6])].join('\n');
+    const { collect, bakusaiReact } = setupBakusai({ [thread(1)]: manyReplies('市川 京子', 6) }, async () => answer);
+    const first = await collect({ url: thread(1) });
+    expect(first).toMatchObject({ read: 1, reactions: { calls: 1 } });
+    expect(reviews()).toEqual([['市川京子', '- "제목 배우 좋다" #1'], ['紗倉まな', '- "紗倉まな 좋다" #3']]);
+    expect(db.prepare('SELECT 요약 FROM 게시글').get().요약).not.toContain('紗倉まな');
+    // 새 레스가 없으면 AI를 부르지 않고 같은 결과를 낸다.
+    expect(await bakusaiReact({ url: thread(1) })).toMatchObject({ read: 1, reactions: { calls: 0 } });
+    expect(reviews()).toHaveLength(2);
+});
+
+it('바쿠사이 다시 분석: 저장한 bid=245 글만 되고, 예전 묶음은 모은 레스로 다시 묶으며, 태그를 지우거나 이름만으로 더하지 않는다', async () => {
+    const held = thread(1).replace('bid=49', 'bid=245');
+    const ask = vi.fn().mockRejectedValueOnce(new Error('사용량 한도')).mockResolvedValue([replyGroup('', [1]), replyGroup('紗倉まな', [2])].join('\n'));
+    const { collect, bakusaiReact, show } = setupBakusai({ [held]: manyReplies('推しのＡＶ女優', 3) }, ask);
+    await show().catch(() => {});   // 표를 만든다
+    db.exec(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, 요약) VALUES ('${held}', 'bakusai.com', '推しのＡＶ女優', '', '읽음', '옛 요약');
+        INSERT INTO 게시글_태그 VALUES ('${held}', '배우', '市川京子', ''), ('${held}', '배우', '紗倉まな', '')`);
+    mkdirSync(join(dir, 'bakusai-react'));
+    const file = join(dir, 'bakusai-react', '1.json');
+    const old = JSON.stringify({ url: held, title: '推しのＡＶ女優', first: 1, last: 3, summary: '옛 요약', groups: [{ title: '옛', rank: 1, lines: [], note: '', nos: [1] }],
+        replies: [1, 2, 3].map(no => ({ no, date: '', text: `紗倉まなと本真ゆりの話 その${no}` })) });
+    writeFileSync(file, old);
+    expect(await bakusaiReact({ url: held })).toMatchObject({ read: 0, failed: [{ error: '사용량 한도' }] });
+    expect(readFileSync(file, 'utf-8')).toBe(old);
+    expect(await bakusaiReact({ url: held, dry: true })).toMatchObject({ newReplies: 0, calls: 1, actors: [{ ja: '紗倉まな', count: 1 }] });
+    expect(readFileSync(file, 'utf-8')).toBe(old);
+    expect(reviews()).toEqual([['市川京子', ''], ['紗倉まな', '']]);
+    expect(await bakusaiReact({ url: held })).toMatchObject({ read: 1, failed: [], empty: [] });
+    // 이미 붙은 태그는 평가가 1개여도 내용을 채우고, 이름만 나온 本真ゆり는 더하지 않는다.
+    expect(reviews()).toEqual([['市川京子', ''], ['紗倉まな', '- "紗倉まな 좋다" #2']]);
+    expect(db.prepare('SELECT 상태, 요약 FROM 게시글').get()).toMatchObject({ 상태: '읽음', 요약: expect.stringContaining('[사쿠라마나]') });
+    await expect(collect({ url: held })).rejects.toThrow('수집할 수 있는 목록 주소가 아닙니다');
 });
 
 it('수집 관리와 피드의 수집 목록에는 표에 수집기가 남아 있어도 읽지 않기로 한 주소가 나오지 않는다', async () => {

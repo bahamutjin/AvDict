@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { actorInfoRows, breastRows, cupAdded, diffRows, nameRows, reactionRows, KO_SOURCE, MASTER_SOURCE } from '../web/sheet-mirror.js';
+import { actorInfoRows, breastRows, cupAdded, diffRows, nameRows, reactionRows, REACTION_HEADER, KO_SOURCE, MASTER_SOURCE } from '../web/sheet-mirror.js';
 
 it('컵만 더한 쓰리사이즈를 알아본다', () => {
     expect(cupAdded('B88-W58-H83', 'B88(E컵)-W58-H83')).toBe(true);
@@ -77,6 +77,19 @@ it('배우 반응: X 요약과 바쿠사이 스레드 요약을 키를 나눠 �
     }, [{ ja: '美咲', ko: '미사키' }]);
     expect(rows.map(row => row.키)).toEqual(['美咲|X', '美咲|바쿠사이|https://bakusai.com/thr_res/tid=1/']);
     expect(rows[1]).toMatchObject({ 출처: '바쿠사이', '배우(한국어)': '미사키', '글 수': '7', 갱신일: '2026-12-18' });
+});
+
+it('바쿠사이 배우반응: 자기 평가만 내보내고, 이미 나간 잘못된 줄은 (이름만 나옴)으로 바뀐다', () => {
+    const url = 'https://bakusai.com/thr_res/tid=2/';
+    const row = (ja, 내용 = '') => ({ ja, 내용, 주소: url, 제목: '市川京子❤', 요약: '반응 1가지 · 레스 #1~#9 중 8개', '글 날짜': '', '읽은 날': '2026-12-18' });
+    const master = [{ ja: '市川京子', ko: '이치카와 쿄코', main: '' }, { ja: '紗倉まな', ko: '사쿠라 마나', main: '' }];
+    const rows = reactionRows({ reactions: [], bakusai: [row('市川京子'), row('紗倉まな')] }, master);
+    expect(rows.map(r => [r.반응, r['글 수']])).toEqual([['반응 1가지 · 레스 #1~#9 중 8개', '8'], ['(이름만 나옴)', '0']]);
+    const sheet = [['키', '반응', '글 수'], [`紗倉まな|바쿠사이|${url}`, '반응 1가지 · 레스 #1~#9 중 8개', '8']];
+    const { changes } = diffRows({ header: REACTION_HEADER, key: '키', rows: rows.slice(1) }, sheet);
+    expect(changes[0].values).toMatchObject({ 반응: '(이름만 나옴)', '글 수': '0' });
+    const own = reactionRows({ reactions: [], bakusai: [row('市川京子', '쿄코 평가 중 5개'), row('紗倉まな', '마나 평가 중 2개')] }, master);
+    expect(own.map(r => [r.반응, r['글 수']])).toEqual([['쿄코 평가 중 5개', '5'], ['마나 평가 중 2개', '2']]);
 });
 
 it('활동명: 확인한 이름, 활동명에 없는 예명 후보, 활동 기간', () => {

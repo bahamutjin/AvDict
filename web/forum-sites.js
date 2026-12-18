@@ -16,11 +16,11 @@ export function codesIn(title, text = '') {
 }
 
 // known: 이토랜드는 Map(한국어 이름 → 일본어 이름), 바쿠사이는 Set(일본어 이름)
-// 한국어 이름은 띄어쓰기를 빼고 비교한다(web/feed.js가 띄어쓰기를 뺀 한국어명을 준다).
+// 이름은 띄어쓰기를 빼고 비교한다(web/feed.js가 띄어쓰기를 뺀 한국어명을 준다). 일본어는 줄이 다르면 잇지 않는다('あやみ 旬果' = 'あやみ旬果').
 // 긴 이름부터 찾고 찾은 자리를 지운다. '아오이 스즈'(蒼井すず) 안의 '아오이'(葵)처럼 더 긴 이름의 일부는 따로 세지 않는다.
-function actorsIn(all, known) {
+export function actorsIn(all, known) {
     const korean = known instanceof Map;
-    const key = name => (korean ? name.normalize('NFC').replace(/\s/g, '') : name);
+    const key = name => name.normalize('NFC').replace(korean ? /\s/g : /[^\S\n]/g, '');
     const entries = (korean ? [...known] : [...known].map(ja => [ja, ja])).filter(([name]) => !korean || key(name).length >= 2);
     let text = key(all);
     const found = [];
@@ -50,7 +50,9 @@ const MAYBE_NAME = /ロリ|身バレ|身元|本名|住所|特定|個人情報|�
 // 바쿠사이 스레드를 읽지 않을 이유. 읽어도 되면 ''.
 export function bakusaiScreen(url, title, known = new Set()) {
     const text = title.normalize('NFKC');
-    const rest = actorsIn(text, known).reduce((left, { ja }) => left.replaceAll(ja, '\n'), text);
+    // 제목에서 이름을 글자 사이 띄어쓰기와 상관없이 지운다.
+    const spaced = ja => new RegExp([...ja.replace(/\s/g, '')].map(ch => ch.replace(/[\\^$.*+?()[\]{}|]/, '\\$&')).join('\\s*'), 'g');
+    const rest = actorsIn(text, known).reduce((left, { ja }) => left.replace(spaced(ja), '\n'), text);
     if (MINOR.test(text) || MAYBE_NAME.test(rest)) return '미성년자·신상 관련 제목';
     return isReviewBoard(url) && !actorsIn(title, known).length ? '제목에 아는 배우가 없음' : '';
 }
@@ -63,6 +65,36 @@ export function bakusaiPost(html, known = new Set(), url = '') {
         views: thread.views, comments: thread.comments,
         actors: actorsIn(review ? thread.title : `${thread.title}\n${thread.text}`, known), codes: review ? [] : codesIn(thread.title, thread.text),
     };
+}
+
+// 스레드에서 누구 이야기인지 고를 후보: 제목의 배우(titled)와 레스(text)에 이름이 나온 배우. 같은 사람은 대표 이름 하나로 합친다.
+// names: [{ ja, ko, main }], known: 찾을 일본어 이름(Set). 결과: [{ ja(대표), ko, names(글에 나온 이름), titled }]
+export function bakusaiPeople(title, text, names, known) {
+    const by = new Map(names.map(name => [name.ja, name]));
+    const people = new Map();
+    for (const [part, titled] of [[title, true], [text, false]]) {
+        for (const { ja: name } of actorsIn(part, known)) {
+            const ja = by.get(name)?.main || name;
+            const person = people.get(ja) ?? { ja, ko: by.get(ja)?.ko || by.get(name)?.ko || '', names: [], titled };
+            if (!person.names.includes(name)) person.names.push(name);
+            people.set(ja, person);
+        }
+    }
+    return [...people.values()];
+}
+
+export const isBakusai = url => /^https:\/\/bakusai\.com\//.test(url);
+export const NAME_ONLY = '(이름만 나옴)';
+// 바쿠사이 글이 태그된 배우마다 남긴 평가(시트 「뮤즈-배우반응」과 배우 화면이 함께 쓴다): [[ja, 평가]]. 같은 사람은 하나로.
+// tags: [[ja(태그), 배우별 평가(게시글_태그.내용)]], mainOf(ja) → 대표 이름, namesOf(대표) → 그 사람의 모든 이름
+// 배우별 평가가 하나라도 있는 글은 그 평가만 쓴다. 없는 글(예전 방식으로 저장)은 제목에 있는 배우에게만 전체 요약을 쓴다.
+export function threadReviews({ title, summary }, tags, mainOf, namesOf) {
+    const analyzed = tags.some(([, text]) => text);
+    const people = new Map();
+    for (const [ja, text] of tags) people.set(mainOf(ja), people.get(mainOf(ja)) || text);
+    const names = new Map([...people.keys()].flatMap(main => [main, ...namesOf(main)].map(name => [name, main])));
+    const titled = analyzed ? new Set() : new Set(actorsIn(title, new Set(names.keys())).map(({ ja }) => names.get(ja)));
+    return [...people].map(([ja, text]) => [ja, text || (titled.has(ja) ? summary : NAME_ONLY)]);
 }
 
 export const FORUMS = {

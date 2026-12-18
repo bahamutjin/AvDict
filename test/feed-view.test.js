@@ -255,3 +255,17 @@ it('글이 없는 배우의 프로필과 가슴 요약', async () => {
     expect((await readActor(run, { ja: '新人' })).actor.oppai).toMatchObject({ ja: '旧名', size: '미유' });
     await expect(readActor(run, { ja: '없음' })).rejects.toThrow('배우를 찾지 못했습니다');
 });
+
+it('바쿠사이 글은 배우마다 자기 평가를 주고, 출연작에는 출연 배우를 준다', async () => {
+    const { db, run } = memory();
+    const url = 'https://bakusai.com/thr_res/acode=3/ctgid=122/bid=49/tid=1/';
+    db.exec(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "글 날짜", 요약) VALUES ('${url}', 'bakusai.com', '旧名②', '1', '읽음', '2026-12-01', '전체');
+        INSERT INTO 게시글_태그 VALUES ('${url}', '배우', '新人', ''), ('${url}', '배우', '他人', '');
+        INSERT INTO 배우정보 (ja, main) VALUES ('新人', ''), ('旧名', '新人'), ('他人', '');
+        INSERT INTO 작품정보 (품번, 배우) VALUES ('ABC-001', '가(旧名), 나(他人)');`);
+    const { posts, works } = await readActor(run, { ja: '新人' });
+    expect(posts[0].reviews).toEqual({ 新人: '전체', 他人: '(이름만 나옴)' });
+    expect(works[0].actors.sort()).toEqual(['他人', '新人'].sort());
+    db.exec("UPDATE 게시글_태그 SET 내용 = '남의 평가' WHERE 값 = '他人'");
+    expect((await readFeedPage(run)).posts[0].reviews).toEqual({ 新人: '(이름만 나옴)', 他人: '남의 평가' });
+});

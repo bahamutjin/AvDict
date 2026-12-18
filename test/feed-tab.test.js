@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, isClip, fillsFrame, samePosts, bodyTags, roleTexts, hashAction, cachedData, diffKeyed, patchList } from '../web/feed-tab.js';
+import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, isClip, fillsFrame, samePosts, bodyTags, roleTexts, hashAction, cachedData, castKind, diffKeyed, patchList, postFor } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
 const index = indexFeed({
@@ -287,4 +287,23 @@ it('홈 첫 묶음: 보관본으로 채우고 이어 읽기는 보관본의 next
     pager.reset({ code: 'X' });
     expect(pager.round).toBe(round + 1);
     expect(await late).toBeNull();
+});
+
+it('여러 배우 표시: 작품과 품번이 하나인 글은 단체작, 품번이 없거나 여럿인 글과 바쿠사이 글은 특별작', () => {
+    const post = (actors, codes, url = 'https://kone.gg/1') => castKind({ url, actors, codes });
+    expect(post(['가'], ['A-1'])).toBe('');
+    expect(post(['가', '가'], ['A-1'])).toBe('');
+    expect(post(['가', '나'], ['A-1'])).toBe('단체작');
+    expect(post(['가', '나'], [])).toBe('특별작');
+    expect(post(['가', '나'], ['A-1', 'A-2'])).toBe('특별작');
+    expect(post(['가', '나'], ['A-1'], 'https://bakusai.com/thr_res/tid=1/')).toBe('특별작');
+    expect(castKind({ code: 'A-1', actors: ['가', '나'] })).toBe('단체작');
+    expect(castKind({ code: 'A-1', actors: ['가'] })).toBe('');
+});
+
+it('배우 하나의 글만 볼 때는 그 배우의 평가를 보인다', () => {
+    const post = { url: 'p', summary: '전체', reviews: { 가: '가의 평가' } };
+    expect(postFor(post, '가').summary).toBe('가의 평가');
+    expect(postFor(post, '나')).toBe(post);
+    expect(postFor({ summary: '전체' }, '가').summary).toBe('전체');
 });

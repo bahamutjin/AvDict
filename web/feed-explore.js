@@ -1,6 +1,6 @@
 // 피드 '탐색' 칸: 검색(배우·품번·제목), 오늘 인기 3열 격자(무한 스크롤), 거르기, 글 상세(겹침 화면).
 // 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다. 색은 #feed의 CSS 변수만 써서 모든 테마에 맞춘다.
-import { createPager, imageUrl, isWebUrl, mainPhoto, timeAgo } from './feed-tab.js';
+import { castKind, createPager, imageUrl, isWebUrl, mainPhoto, timeAgo } from './feed-tab.js';
 
 // ── 순수 함수(DOM 없이 시험한다) ──
 
@@ -283,7 +283,8 @@ export function mountExplore(section, ctx) {
         if (works.length) parts.push(make('h3', { textContent: `작품 ${count(works.length)}` }), make('div', { className: 'works' }, ...works.map(work => button('', () => ctx.showHome({ code: work.code }), { className: 'work', title: work.ja || work.ko || work.code },
             work.cover ? photo(work.cover, ({ target }) => target.replaceWith(blank())) : blank(),
             make('strong', { textContent: work.code }), (work.ko || work.ja) && make('small', { textContent: work.ko || work.ja }),
-            work.ltx && make('span', { className: 'badge ltx', textContent: 'LTX' })))));
+            work.ltx && make('span', { className: 'badge ltx', textContent: 'LTX' }),
+            castKind(work) && make('span', { className: 'badge', textContent: castKind(work) })))));
         if (pictured.length) parts.push(make('h3', { textContent: `글 ${count(pictured.length)}` }), make('div', { className: 'grid' }, ...pictured.map(post => tile(post, actorBy, workBy, open))));
         results.replaceChildren(...(parts.length ? parts : [make('p', { className: 'status', textContent: '찾은 것이 없습니다.' })]));
     }
@@ -364,7 +365,8 @@ export async function openPost(container, ctx, url) {
     dialog.replaceChildren(top, ...[
         post.image && make('img', { className: 'big', alt: '', src: imageUrl(post.image), onerror: ({ target }) => target.remove() }),
         make('h2', { textContent: post.title || post.url }),
-        make('p', { className: 'meta', textContent: postMeta(post), title: post.date ? timeAgo(post.date) : '' }, post.ltx && ' ', post.ltx && make('span', { className: 'badge ltx', textContent: 'LTX' })),
+        make('p', { className: 'meta', textContent: postMeta(post), title: post.date ? timeAgo(post.date) : '' }, post.ltx && ' ', post.ltx && make('span', { className: 'badge ltx', textContent: 'LTX' }),
+            castKind(post) && ' ', castKind(post) && make('span', { className: 'badge', textContent: castKind(post) })),
         post.summary && make('p', { textContent: post.summary }),
         (post.actors.length > 0 || post.codes.length > 0) && make('div', { className: 'chips', role: 'group', ariaLabel: '배우·품번' }, ...post.actors.map(actorChip), ...post.codes.map(codeChip)),
         ...groupDigests(post.digests).flatMap(({ kind, items }) => [make('h3', { textContent: `${kind}별 정리` }), make('ul', { className: 'digest' }, ...items.map(digestItem))]),

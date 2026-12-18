@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { parseEnv } from 'util';
+import { NAME_ONLY, threadReviews } from './forum-sites.js';
 import { rowIds } from './gsheet.js';
 import { SOURCE_AI, SOURCE_COMMUNITY, SOURCE_RULE } from './kana-ko.js';
 import { tursoRun, tursoTarget } from './turso.js';
@@ -122,9 +123,17 @@ export function breastRows({ breasts, plays, comments, works }, master) {
     });
 }
 
-// 「뮤즈-배우반응」: ええぬき X 요약(배우_반응, 키 '배우|X')과 바쿠사이 스레드 반응 요약(게시글.요약 × 태그된 배우, 키 '배우|바쿠사이|스레드 주소')
-export function reactionRows({ reactions, bakusai }, master) {
+// 「뮤즈-배우반응」: ええぬき X 요약(배우_반응, 키 '배우|X')과 바쿠사이 스레드의 배우별 평가(글 × 태그된 배우, 키 '배우|바쿠사이|스레드 주소')
+// 자기 평가가 없는 배우의 줄은 반응이 '(이름만 나옴)', 글 수가 0이다(시트는 줄을 지우지 않으므로 전에 나간 값을 이렇게 바꾼다).
+export function reactionRows({ reactions, bakusai, names = [] }, master) {
     const ko = koOf(master);
+    const mains = new Map(master.filter(row => row.main).map(row => [nfc(row.ja), nfc(row.main)]));
+    for (const row of names) if (row.상태 === '확인' && row.구분 !== '현재' && !mains.has(nfc(row.이름))) mains.set(nfc(row.이름), nfc(row.대표));
+    const mainOf = ja => mains.get(nfc(ja)) ?? nfc(ja);
+    const namesOf = main => [...mains].filter(([, to]) => to === main).map(([ja]) => ja);
+    const reviews = new Map([...groupBy(bakusai, '주소')].map(([url, rows]) => [url,
+        new Map(threadReviews({ title: rows[0].제목, summary: rows[0].요약 }, rows.map(row => [row.ja, row.내용]), mainOf, namesOf))]));
+    const reviewOf = row => reviews.get(nfc(row.주소)).get(mainOf(row.ja));
     return [
         ...reactions.map(row => ({
             키: `${nfc(row.ja)}|X`, '배우(원문)': nfc(row.ja), '배우(한국어)': ko(row.ja), 출처: 'X(ええぬき)',
@@ -132,8 +141,8 @@ export function reactionRows({ reactions, bakusai }, master) {
         })),
         ...bakusai.map(row => ({
             키: `${nfc(row.ja)}|바쿠사이|${row.주소}`, '배우(원문)': nfc(row.ja), '배우(한국어)': ko(row.ja), 출처: '바쿠사이',
-            '글 제목': row.제목, '원문 URL': row.주소, 반응: row.요약,
-            '글 수': String(row.요약).match(/ 중 (\d+)개/)?.[1] ?? '', 날짜: row['글 날짜'], 갱신일: row['읽은 날'],
+            '글 제목': row.제목, '원문 URL': row.주소, 반응: reviewOf(row),
+            '글 수': reviewOf(row) === NAME_ONLY ? '0' : reviewOf(row).match(/ 중 (\d+)개/)?.[1] ?? '', 날짜: row['글 날짜'], 갱신일: row['읽은 날'],
         })),
     ];
 }
@@ -239,13 +248,13 @@ const QUERIES = {
     '작업 이력': 'SELECT * FROM "작업 이력" ORDER BY _r',
     '작품 목록': 'SELECT * FROM "작품 목록" ORDER BY _r',
     '배우 정보': 'SELECT * FROM "배우 정보" ORDER BY _r',
-    master: 'SELECT ja, ko, sizes, source, 생년월일 FROM 배우정보',
+    master: 'SELECT ja, ko, sizes, source, 생년월일, main FROM 배우정보',
     breasts: 'SELECT * FROM 가슴 ORDER BY ja',
     plays: 'SELECT ja, 플레이, "작품 수" FROM 가슴_플레이',
     comments: 'SELECT ja, 번호, 날짜, 내용 FROM 가슴_댓글',
     works: 'SELECT ja, 품번, 발매일, 평점 FROM 가슴_작품',
     reactions: 'SELECT * FROM 배우_반응 ORDER BY ja',
-    bakusai: `SELECT g.주소, g.제목, g.요약, g."글 날짜", g."읽은 날", t.값 AS ja FROM 게시글 g
+    bakusai: `SELECT g.주소, g.제목, g.요약, g."글 날짜", g."읽은 날", t.값 AS ja, t.내용 FROM 게시글 g
         JOIN 게시글_태그 t ON t."게시글 주소" = g.주소 AND t.종류 = '배우'
         WHERE g.도메인 = 'bakusai.com' AND g.요약 <> '' ORDER BY g.주소, t.값`,
     names: 'SELECT * FROM 배우_활동명 ORDER BY 대표, 순서, 이름',

@@ -2,6 +2,7 @@
 import { readdir } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { bodyTags } from './body-tags.js';
+import { isBakusai, threadReviews } from './forum-sites.js';
 import { oppaiScore, SCORE_PARTS } from './oppai.js';
 const values = result => result.rows.map(row => row.map(cell => cell.value ?? ''));
 const number = text => (text === '' ? null : Number(text));
@@ -122,6 +123,13 @@ export async function readFeed(run, scope) {
             if (post.date >= monthAgo && post.category !== SNS_POSTS) item.recent++;
         }
         if (text) item.notes.push({ text, url });
+    }
+    // 바쿠사이 글은 배우마다 자기 평가만 보인다: reviews = { 대표 ja: 평가 }
+    const namesOf = main => [...mains].filter(([, to]) => to === main).map(([ja]) => ja);
+    for (const post of feed.values()) {
+        if (!isBakusai(post.url)) continue;
+        const own = tags.filter(([url, kind]) => url === post.url && kind === '배우').map(([, , ja, text]) => [ja, text]);
+        post.reviews = Object.fromEntries(threadReviews(post, own, mainOf, namesOf));
     }
     // 글이 없어도 부른 배우·품번은 마스터 자료로 만든다(언급 0이라 정렬에서 뒤로 간다).
     for (const ja of scope?.actors ?? []) find('배우', ja);
@@ -388,7 +396,7 @@ export async function readActor(run, { ja }) {
     }
     if (!actor) throw new Error('배우를 찾지 못했습니다.');
     const names = JSON.stringify([ja, ...actor.names.map(name => name.ja)]);
-    const [titles, covers, ltx, followed, [[oppaiJa] = []]] = (await run([
+    const [titles, covers, ltx, followed, [[oppaiJa] = []], cast] = (await run([
         [`SELECT w.품번, w."한국어 제목", w."일본어 제목", w.발매일 FROM 작품_배우 c JOIN 작품정보 w ON w.품번 = c.품번
             WHERE c.ja IN (SELECT value FROM json_each(?)) ORDER BY w.발매일 DESC LIMIT 60`, [names]],
         [`SELECT i.품번, i.경로 FROM 작품_이미지 i WHERE i.종류 = '표지' AND i.품번 IN (SELECT c.품번 FROM 작품_배우 c WHERE c.ja IN (SELECT value FROM json_each(?)))`, [names]],
@@ -397,6 +405,7 @@ export async function readActor(run, { ja }) {
         // 가슴의 ja는 대표 이름이거나 예전 이름(활동명·배우정보 main)일 수 있다.
         [`SELECT ja FROM 가슴 WHERE ja IN (SELECT value FROM json_each(?))
             UNION ALL SELECT g.ja FROM 가슴 g JOIN 배우정보 m ON m.ja = g.ja WHERE m.main = ? LIMIT 1`, [names, ja]],
+        ['SELECT 품번, ja FROM 작품_배우 WHERE 품번 IN (SELECT c.품번 FROM 작품_배우 c WHERE c.ja IN (SELECT value FROM json_each(?)))', [names]],
     ])).map(values);
     const cover = new Map(covers.map(([code, path]) => [code, path]));
     const marked = new Set(ltx.flat());
@@ -405,7 +414,8 @@ export async function readActor(run, { ja }) {
     actor.oppai = oppai ? oppaiSummary(oppai) : null;
     return {
         actor, posts: posts.posts, next: posts.next,
-        works: titles.map(([code, ko, jaTitle, date]) => ({ code, ko, ja: jaTitle, date, cover: cover.get(code) || '', ltx: marked.has(code) })),
+        works: titles.map(([code, ko, jaTitle, date]) => ({ code, ko, ja: jaTitle, date, cover: cover.get(code) || '', ltx: marked.has(code),
+            actors: cast.filter(([c]) => c === code).map(([, name]) => name) })),
     };
 }
 

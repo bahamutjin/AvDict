@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { bakusaiPost, bakusaiScreen, codesIn, etolandPost } from '../web/forum-sites.js';
+import { actorsIn, bakusaiPeople, bakusaiPost, bakusaiScreen, NAME_ONLY, threadReviews, codesIn, etolandPost } from '../web/forum-sites.js';
 import { matchActors } from '../web/feed.js';
 
 it('제목의 품번: -가 빠져도 찾고 연도는 뺀다', () => {
@@ -60,4 +60,32 @@ it('바쿠사이 제목 거르기: 여배우 게시판은 아는 배우가 있�
     // 배우 이름이나 다른 낱말의 일부는 거르지 않는다.
     for (const title of ['橋本名津②', 'キャロリン', '向井藍 JKT48', '向井藍 NJKS', '藤かんな バレリーナAV女優']) expect([title, screen(title)]).toEqual([title, '']);
     expect(screen('橋本名津の本名')).toBe('미성년자·신상 관련 제목');
+});
+
+it('일본어 배우 이름은 띄어쓰기를 무시하고 찾되, 줄이 다르면 잇지 않는다', () => {
+    const known = new Set(['あやみ旬果', '橋本 名津']);
+    expect(actorsIn('あやみ 旬果 ②', known)).toEqual([{ ja: 'あやみ旬果', ko: '' }]);
+    expect(actorsIn('あやみ　旬果', known)).toHaveLength(1);
+    expect(actorsIn('あやみ\n旬果', known)).toEqual([]);
+    expect(bakusaiScreen(BOARD, '橋本名津②', known)).toBe('');
+    expect(bakusaiScreen(BOARD, '橋本 名津の本名', known)).toBe('미성년자·신상 관련 제목');
+});
+
+it('누구 이야기인지 고를 후보: 제목과 레스의 배우를 대표 이름 하나로 묶는다', () => {
+    const names = [{ ja: '本真ゆり', ko: '혼마유리', main: '' }, { ja: '相内つかさ', ko: '', main: '本真ゆり' }, { ja: '紗倉まな', ko: '사쿠라마나', main: '' }];
+    const known = new Set(names.map(name => name.ja));
+    expect(bakusaiPeople('本真 ゆり', '相内つかさ時代がいい\n紗倉まなも好き', names, known)).toEqual([
+        { ja: '本真ゆり', ko: '혼마유리', names: ['本真ゆり', '相内つかさ'], titled: true },
+        { ja: '紗倉まな', ko: '사쿠라마나', names: ['紗倉まな'], titled: false },
+    ]);
+});
+
+it('배우별 평가: 있으면 그것만 쓰고, 예전 글은 제목의 배우에게만 전체 요약을 쓴다', () => {
+    const mainOf = ja => (ja === '相内つかさ' ? '本真ゆり' : ja);
+    const namesOf = main => (main === '本真ゆり' ? ['相内つかさ'] : []);
+    const post = { title: '相内つかさ②', summary: '전체' };
+    expect(threadReviews(post, [['本真ゆり', ''], ['紗倉まな', '']], mainOf, namesOf)).toEqual([['本真ゆり', '전체'], ['紗倉まな', NAME_ONLY]]);
+    expect(threadReviews(post, [['本真ゆり', '유리 평가'], ['紗倉まな', '마나 평가'], ['七海', '']], mainOf, namesOf))
+        .toEqual([['本真ゆり', '유리 평가'], ['紗倉まな', '마나 평가'], ['七海', NAME_ONLY]]);
+    expect(threadReviews({ title: '推しのＡＶ女優', summary: '전체' }, [['紗倉まな', '']], mainOf, namesOf)).toEqual([['紗倉まな', NAME_ONLY]]);
 });

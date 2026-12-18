@@ -66,6 +66,14 @@ function fakeBook() {
     return { sheets, writes, table, fetch, context, insertSheet: book.insertSheet };
 }
 
+it('sheets.gs: 머리글에 없던 열은 시트의 맨 뒤에 붙고 있던 칸은 그대로다(changes 모드)', () => {
+    const { context, table } = fakeBook();
+    const send = body => JSON.parse(context.doPost({ postData: { contents: JSON.stringify({ name: '포털-글', key: '키', ...body }) } }));
+    send({ header: ['키', '제목'], changes: [{ id: 'a\u00010', values: { 키: 'a', 제목: '하나' } }, { id: 'b\u00010', values: { 키: 'b', 제목: '둘' } }] });
+    expect(send({ header: ['키', '제목', '작품 구분'], changes: [{ id: 'a\u00010', values: { 키: 'a', 제목: '하나', '작품 구분': '단체작' } }] })).toMatchObject({ ok: true, changed: 1, added: 0 });
+    expect(table('포털-글')).toEqual([['키', '제목', '작품 구분'], ['a', '하나', '단체작'], ['b', '둘']]);
+});
+
 describe('rowIds', () => {
     it('ja의 공백과 NFC를 맞추고 같은 ja 안의 순번을 붙이며, web/sheets.gs와 같게 계산한다', () => {
         const values = [' 葵 ', '葵', 'カ\u3099イ', 'ガイ', '', '　葵', '__proto__', '__proto__', undefined];

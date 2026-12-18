@@ -1,6 +1,6 @@
 // 피드의 배우 목록·배우 프로필·저장·팔로우 화면. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
 // ctx = { api(path, body) → Promise(json), postCard(post, index) → HTMLElement, showHome(filter), openOppai(ja), cache?: { read(key), write(key, data) } }
-import { activeLabel, bodyTags, imageUrl, isWebUrl, latestRanks, mainPhoto, patchList, rankLabel } from './feed-tab.js';
+import { activeLabel, bodyTags, castKind, imageUrl, isWebUrl, latestRanks, mainPhoto, patchList, postFor, rankLabel } from './feed-tab.js';
 import { parseSizes, sizesLabel } from './body-tags.js';
 
 // ---- 순수 함수(DOM 없이 시험한다) ----
@@ -563,7 +563,7 @@ function profileView(state, { actor, works = [], posts = [] }) {
 
     const more = button('이 배우의 글 더 보기', () => ctx.showHome({ actor: actor.ja }), { className: 'fp-back' });
     const postBlock = block('이 배우가 나온 글', posts.length
-        ? make('div', { className: 'fp-posts' }, ...posts.map((post, index) => ctx.postCard(post, index)))
+        ? make('div', { className: 'fp-posts' }, ...posts.map((post, index) => ctx.postCard(postFor(post, actor.ja), index)))
         : make('p', { className: 'fp-note', textContent: '아직 이 배우가 나온 글이 없습니다.' }), posts.length > 0 && more);
 
     return [head, status,
@@ -592,7 +592,7 @@ function workCard(ctx, work) {
     const cover = make('div', { className: 'fp-cover', textContent: work.cover ? '' : '표지 없음' });
     if (work.cover) cover.append(make('img', { loading: 'lazy', alt: '', src: imageUrl(work.cover), onerror: ({ target }) => { cover.textContent = '표지 없음'; target.remove(); } }));
     return button('', () => ctx.showHome({ code: work.code }), { className: 'fp-work', title: `${work.code} 글만 보기` },
-        cover, make('strong', { textContent: `${work.code}${work.ltx ? ' · LTX' : ''}` }),
+        cover, make('strong', { textContent: `${work.code}${work.ltx ? ' · LTX' : ''}` }, castKind(work) && ' ', castKind(work) && make('span', { className: 'badge', textContent: castKind(work) })),
         (work.ko || work.ja) && make('span', { textContent: work.ko || work.ja, title: work.ja ?? '' }),
         work.date && make('small', { textContent: work.date }));
 }

@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
+import { errorOf, newState, redoAll, tsvUrls } from '../scripts/bakusai-react.mjs';
 import {
-    bakusaiPageUrl, bakusaiReactionText, chunkReplies, cleanBakusaiReplies, groupBakusaiReplies, groupPrompt, mergePrompt, parseBakusaiPage,
+    bakusaiPageUrl, bakusaiReactionText, bakusaiReviews, chunkReplies, cleanBakusaiReplies, groupBakusaiReplies, groupPrompt, mergePrompt, parseBakusaiPage,
     parseMergedGroups, parseReplyGroups, readBakusaiReplies,
 } from '../web/bakusai.js';
 
@@ -74,8 +75,8 @@ it('AI 답 검증: 없는 번호·겹친 번호·형식이 틀린 줄·말 줄�
         '{"title": "빈 묶음", "lines": [{"say": "번호가 없다", "no": 77}], "nos": [77]}',
         'not json'].join('\n');
     expect(parseReplyGroups(answer, [1, 2, 3, 4, 5])).toEqual([
-        { title: '몸매 칭찬', rank: 1, lines: [{ say: '가슴 존나 이뻐', no: 3 }, { say: '핑보라서 좋음', no: null }], note: '', nos: [1, 2, 3] },
-        { title: '나이 얘기', rank: 7, lines: [{ say: '30대 후반이래', no: null }], note: '프로필 정리한 글도 있음', nos: [4] },
+        { who: '', title: '몸매 칭찬', rank: 1, lines: [{ say: '가슴 존나 이뻐', no: 3 }, { say: '핑보라서 좋음', no: null }], note: '', nos: [1, 2, 3] },
+        { who: '', title: '나이 얘기', rank: 7, lines: [{ say: '30대 후반이래', no: null }], note: '프로필 정리한 글도 있음', nos: [4] },
     ]);
     const groups = [
         { id: 'a1', title: 'A', rank: 1, lines: [{ say: '슬렌더라 좋다', no: 1 }], note: '', nos: [1, 2] },
@@ -86,8 +87,8 @@ it('AI 답 검증: 없는 번호·겹친 번호·형식이 틀린 줄·말 줄�
     expect(parseMergedGroups('{"title": "합침", "lines": [{"say": "슬렌더라 좋음", "no": 1}, {"say": "관리 잘함", "no": 4}], "note": "칭찬 일색", "from": ["a1", "b1", "zz"]}\n'
         + '{"title": "또", "lines": [{"say": "a1을 또 씀"}], "from": ["a1"]}\n'
         + '{"title": "말 빠짐", "from": ["b2"]}\n{"skip": ["c1"]}', groups)).toEqual([
-        { title: '합침', rank: 1, lines: [{ say: '슬렌더라 좋음', no: 1 }, { say: '관리 잘함', no: null }], note: '칭찬 일색', nos: [1, 2, 3] },
-        { title: '말 빠짐', rank: 3, lines: [{ say: '다', no: 4 }], note: '', nos: [4] },
+        { who: '', title: '합침', rank: 1, lines: [{ say: '슬렌더라 좋음', no: 1 }, { say: '관리 잘함', no: null }], note: '칭찬 일색', nos: [1, 2, 3] },
+        { who: '', title: '말 빠짐', rank: 3, lines: [{ say: '다', no: 4 }], note: '', nos: [4] },
     ]);
 });
 
@@ -140,4 +141,66 @@ it('묶기·합치기 프롬프트에 신상 이야기를 빼라는 규칙이 �
     for (const prompt of [groupPrompt('スレ', [{ no: 1, text: '本文' }]), mergePrompt('スレ', [{ id: 'a1', title: 'A', rank: 1, lines: [], note: '', nos: [1] }])]) {
         expect(prompt).toContain('본명·주소·학교·직장·가족·남자관계 같은 신상 이야기는 빼');
     }
+});
+
+const KYOKO = { ja: '市川京子', ko: '이치카와쿄코', names: ['市川京子'], titled: true };
+const MANA = { ja: '紗倉まな', ko: '사쿠라마나', names: ['紗倉まな', '紗倉'], titled: false };
+const line = (who, no, title = '몸매') => JSON.stringify({ title, who, rank: 1, lines: [{ say: `말 ${no}`, no }], nos: [no] });
+
+it('묶음의 배우: 이름이 없으면 제목의 배우, 후보에 없는 이름은 버리고, 같은 사람의 다른 이름과 띄어쓰기는 대표 이름으로', () => {
+    const answer = [line('', 1), line('紗倉', 2), line('市川 京子', 3), line('知らない人', 4), line('사쿠라 마나', 5)].join('\n');
+    expect(parseReplyGroups(answer, [1, 2, 3, 4, 5], [KYOKO, MANA]).map(group => [group.who, group.nos[0]]))
+        .toEqual([['市川京子', 1], ['紗倉まな', 2], ['市川京子', 3], ['紗倉まな', 5]]);
+    // 제목에 배우가 없는 글: 이름이 없거나 후보에 없으면 배우 없이 둔다.
+    expect(parseReplyGroups(answer, [1, 2, 3, 4, 5], [{ ...KYOKO, titled: false }, MANA]).map(group => group.who))
+        .toEqual(['', '紗倉まな', '市川京子', '', '紗倉まな']);
+    const prompt = groupPrompt('市川京子', [{ no: 1, text: '本文' }], 10, [KYOKO, MANA]);
+    expect(prompt).toContain('제목의 배우: 市川京子(이치카와쿄코)');
+    expect(prompt).toContain('레스에 이름이 나온 배우: 紗倉まな(紗倉, 사쿠라마나)');
+    expect(prompt).toContain('이름이 없는 레스는 市川京子 이야기로 봐');
+    expect(groupPrompt('推し', [{ no: 1, text: '本文' }], 10, [MANA])).toContain('알 수 없는 레스');
+    expect(groupPrompt('推し', [{ no: 1, text: '本文' }])).not.toContain('who');
+});
+
+it('합치기: 서로 다른 배우의 묶음을 합친 답은 쓰지 않고 그대로 둔다', () => {
+    const group = (id, who, no) => ({ id, who, title: id, rank: 1, lines: [{ say: '말', no }], note: '', nos: [no] });
+    const groups = [group('a1', '市川京子', 1), group('b1', '市川京子', 2), group('b2', '紗倉まな', 3)];
+    expect(parseMergedGroups('{"title": "섞임", "from": ["a1", "b2"]}\n{"title": "맞음", "from": ["a1", "b1"]}', groups).map(g => [g.title, g.who, g.nos]))
+        .toEqual([['맞음', '市川京子', [1, 2]], ['b2', '紗倉まな', [3]]]);
+    expect(mergePrompt('スレ', groups)).toContain('b2 (배우 紗倉まな, 순위 1, 레스 1개)');
+});
+
+it('전체 요약은 제목의 배우 이야기만, 배우별 평가는 따로. 제목에 배우가 없으면 모두 담고 이름을 붙인다', async () => {
+    const replies = range(1, 4).map(no => ({ no, date: '', text: `本文です${no}` }));
+    const answer = [line('', 1, '쿄코 몸매'), line('紗倉まな', 2, '마나 얼굴'), line('누구지', 3)].join('\n');
+    const titled = await groupBakusaiReplies({ title: '市川京子', replies, people: [KYOKO, MANA], ask: async () => answer });
+    expect(titled.calls).toBe(1);
+    const own = bakusaiReviews({ ...titled, first: 1, last: 4, people: [KYOKO, MANA] });
+    expect(own.summary).toBe('반응 1가지 · 레스 #1~#4 중 1개\n1. 쿄코 몸매 (1개)\n- "말 1" #1');
+    expect(own.actors).toEqual([{ ja: '市川京子', text: own.summary, count: 1 }, { ja: '紗倉まな', text: '반응 1가지 · 레스 #1~#4 중 1개\n1. 마나 얼굴 (1개)\n- "말 2" #2', count: 1 }]);
+    const open = [{ ...KYOKO, titled: false }, MANA];
+    const many = await groupBakusaiReplies({ title: '推し', replies, people: open, ask: async () => answer });
+    expect(bakusaiReviews({ ...many, first: 1, last: 4, people: open }).summary).toContain('1. 쿄코 몸매 (1개)\n- "말 1" #1\n2. [사쿠라마나] 마나 얼굴');
+    // 후보에 없는 배우 이야기뿐이면 형식 오류가 아니라 묶을 평가가 없는 것이다.
+    expect((await groupBakusaiReplies({ title: '市川京子', replies, people: [KYOKO], ask: async () => line('누구지', 1) })).groups).toEqual([]);
+});
+
+it('다시 분석 명령: TSV의 주소를 한 번씩, 시작·완료를 적어 이어서 하고, 한도나 사람 확인이면 바로 멈춘다', async () => {
+    expect(tsvUrls('게시판\t주소\t값\nb\tu1\tx\nb\tu1\ty\r\nb\tu2\tz\n')).toEqual(['u1', 'u2']);
+    expect(() => tsvUrls('a\tb\n')).toThrow('주소');
+    expect(errorOf({ failed: [{ error: '가' }], reactionError: '나' })).toBe('가 / 나');
+    const state = newState();
+    const saved = [];
+    const save = () => saved.push(JSON.parse(JSON.stringify(state)));
+    const answers = { a: {}, b: { failed: [{ error: '형식이 다른 답' }] }, c: { failed: [{ error: 'Gemini AI Pro 사용량 한도에 걸려 쉬는 중입니다.' }] } };
+    const asked = [];
+    const react = async (url) => { asked.push(url); return answers[url]; };
+    expect(await redoAll(['a', 'b', 'c', 'd'], state, { react, save })).toBe('limit');
+    expect(asked).toEqual(['a', 'b', 'c']);
+    expect(saved.at(-1)).toMatchObject({ now: { url: 'c' }, done: [{ url: 'a' }], failed: [{ url: 'b' }] });
+    Object.assign(answers, { b: {}, c: { error: '바쿠사이 사람 확인이 필요합니다.' } });
+    asked.length = 0;
+    expect(await redoAll(['a', 'b', 'c', 'd'], state, { react, save })).toBe('human');
+    expect(asked).toEqual(['b', 'c']);
+    expect(state).toMatchObject({ done: [{ url: 'a' }, { url: 'b' }], failed: [] });
 });

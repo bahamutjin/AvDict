@@ -1,8 +1,8 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { claudeCli, reactionsWithClaude, summarizeReactions } from '../web/claude.js';
+import { claudeCli, groupEnv, groupReplies, groupRepliesWithClaude, reactionsWithClaude, summarizeReactions } from '../web/claude.js';
 
 let dir;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'claude-')); });
@@ -36,4 +36,30 @@ it('Gemini가 실패할 때만 Claude가 이어받는다', async () => {
     await expect(summarizeReactions('배우', posts, { agy })).rejects.toThrow('quota');
     expect(await summarizeReactions('배우', posts, {})).toBe(null);
     expect(claudeCli(dir)).toBe('');
+});
+
+it.skipIf(process.platform === 'win32')('반응 묶기: 이름과 계정 폴더만 다르고 안전 설정은 같다. 둘째 계정 폴더가 없으면 환경을 그대로 둔다', async () => {
+    const env = { PATH: process.env.PATH };
+    expect(groupEnv(dir, env)).toBe(env);
+    mkdirSync(join(dir, '.claude-2'));
+    expect(groupEnv(dir, env)).toEqual({ ...env, CLAUDE_CONFIG_DIR: join(dir, '.claude-2') });
+    const cli = fake('console.log(JSON.stringify({ result: JSON.stringify({ args: process.argv.slice(2), home: process.env.CLAUDE_CONFIG_DIR, text }) }))');
+    const { args, home, text } = JSON.parse(await groupRepliesWithClaude('레스', cli, { env: groupEnv(dir, env) }));
+    expect([home, text]).toEqual([join(dir, '.claude-2'), '레스']);
+    expect(args.slice(0, 8)).toEqual(['-p', '--name', '팬평가묶기-클로드', '--model', 'claude-sonnet-5-5', '--tools', '', '--strict-mcp-config']);
+    expect(args).toContain('--no-session-persistence');
+});
+
+it('반응 묶기: Gemini → Claude → Grok 순서로, 실패하거나 형식이 틀리면 다음으로 한 번씩만 넘어간다', async () => {
+    const ok = '{"title": "몸매", "nos": [1]}';
+    const agy = vi.fn(async () => '죄송하지만 할 수 없습니다');
+    const claude = vi.fn(async () => ok);
+    const grok = vi.fn(async () => { throw new Error('cancelled'); });
+    expect(await groupReplies('글', { agy, claude, grok })).toBe(ok);
+    expect(grok).not.toHaveBeenCalled();
+    expect(await groupReplies('글', { agy: async () => '{"none": true}', claude, grok })).toBe('{"none": true}');
+    claude.mockRejectedValue(new Error('사용량 한도'));
+    await expect(groupReplies('글', { agy, claude, grok })).rejects.toThrow(/바쿠사이 반응 요약 실패: 형식이 다른 답.*사용량 한도 \/ cancelled/);
+    expect([agy, claude, grok].map(run => run.mock.calls.length)).toEqual([2, 2, 1]);
+    await expect(groupReplies('글', {})).rejects.toThrow('없습니다');
 });

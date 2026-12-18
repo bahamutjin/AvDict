@@ -21,7 +21,7 @@ import { renameFolder } from './rename.js';
 import { checkWritable, replaceFile } from './save.js';
 import { createActresses } from './actresses.js';
 import { createPeople } from './people.js';
-import { claudeCli, notesWithClaude, reactionsWithClaude, summarizeNotes, summarizeReactions } from './claude.js';
+import { claudeCli, groupReplies, groupRepliesWithClaude, notesWithClaude, reactionsWithClaude, summarizeNotes, summarizeReactions } from './claude.js';
 import { BOARD_HEADER, WORK_HEADER, boardRows, museChanges, workRows } from './muse-sheet.js';
 import { mirrorSheets } from './sheet-mirror.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
@@ -490,14 +490,12 @@ const feed = createFeed({
     envFile: ENV_FILE, fetchPage, dataDir: DATA, describeWork, viewer: VIEWER,
     checkImage: readImage ? args => checkPost({ ...args, read: readImage, dataDir: DATA }) : undefined,
     summarize: text => (agyCli() ? summarizeWithAgy(text, agyCli()) : Promise.resolve('')),
-    // 바쿠사이 스레드 반응 묶기: agy, 한도에 걸리거나 실패하면 Grok CLI. 레스가 많아 길게 기다린다. 답(JSON 줄)은 web/bakusai.js가 검증한다.
-    async groupReplies(prompt) {
-        const errors = [];
-        const answer = text => (text ?? '').trim();
-        if (agyCli()) try { return await askAgy(prompt, agyCli(), { seconds: 300, check: answer }); } catch (err) { errors.push(err.message); }
-        if (grokCli()) try { return await askCli(prompt, grokCli(), answer, 300000); } catch (err) { errors.push(err.message); }
-        throw new Error(`바쿠사이 반응 요약 실패: ${errors.join(' / ') || 'agy와 Grok CLI가 없습니다.'}`);
-    },
+    // 바쿠사이 스레드 반응 묶기: agy, 실패하면 Claude, 그다음 Grok CLI. 레스가 많아 길게 기다린다. 묶음은 web/bakusai.js가 검증한다.
+    groupReplies: prompt => groupReplies(prompt, {
+        agy: agyCli() && (text => askAgy(text, agyCli(), { seconds: 300, check: answer => answer })),
+        claude: claudeCli() && (text => groupRepliesWithClaude(text, claudeCli())),
+        grok: grokCli() && (text => askCli(text, grokCli(), answer => answer, 300000)),
+    }),
     // 배우 정보에서 묶은 뒤 Turso와 맞춰야 피드에도 보인다.
     async linkNames(names) {
         for (const { ja, main, ko } of names) {

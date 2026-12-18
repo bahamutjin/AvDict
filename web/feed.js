@@ -6,8 +6,8 @@ import { dirname, join, posix } from 'node:path';
 import { extractCodes, koreaToday, parseKoneList, parseKonePost } from './kone.js';
 import { parseKskList, parseKskPost } from './ksk.js';
 import { collectorOf, sitesFromSheet } from './feed-sites.js';
-import { FORUMS } from './forum-sites.js';
-import { bakusaiReactionText, bakusaiThreadUrl, cleanBakusaiReplies, groupBakusaiReplies, readBakusaiReplies } from './bakusai.js';
+import { actorsIn, bakusaiPeople, FORUMS } from './forum-sites.js';
+import { bakusaiReviews, bakusaiThreadUrl, cleanBakusaiReplies, groupBakusaiReplies, readBakusaiReplies } from './bakusai.js';
 import { pickPhotos, tweetIdOf, tweetImages } from './tweets.js';
 import { parseMemoryLaneList } from './memorylane.js';
 import { parseMemoryLanePost } from './memorylane-post.js';
@@ -155,7 +155,7 @@ const summaryLine = (summary, { ja, ko }) => (summary.split('\n').find(line => l
 // react(배우, 게시물): 배우 이름으로 모은 X 게시물 요약(web/agy.js의 reactionsWithAgy). 없으면 게시물만 저장한다.
 // summarize(글): 블로그 본문 요약. 없거나 실패하면 요약 없이 저장한다.
 // notes(글): 글 × 배우·품번 정리(summarizeNotes). 뮤즈 시트와 같은 메모·요약·평가 태그를 만든다.
-// groupReplies(글): 바쿠사이 스레드 레스를 반응 묶음(JSON 줄)으로 나누는 AI 호출(web/bakusai.js의 groupPrompt, agy → Grok CLI). 없으면 바쿠사이도 summarize를 쓴다.
+// groupReplies(글): 바쿠사이 스레드 레스를 반응 묶음(JSON 줄)으로 나누는 AI 호출(web/bakusai.js의 groupPrompt, agy → Claude → Grok CLI). 없으면 바쿠사이도 summarize를 쓴다.
 // checkImage({ url, image, query }): 코네 글 대표 이미지의 글자를 읽어 DB와 대조하고 빈 칸을 채운다(web/post-ocr.js의 checkPost, 맥만).
 export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, checkImage, groupReplies, viewer = false }) {
     let cache;
@@ -594,7 +594,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         ...FORUMS,
     };
     // 바쿠사이 스레드의 모든 쪽 레스를 반응 묶음으로 요약한다. 지난번에 읽은 마지막 레스 뒤부터만 읽고, 새 레스만 묶어 지난 묶음과 합친다.
+    // 묶음마다 누구 이야기인지(who) 함께 받아 배우별 평가로 나눈다. who가 없는 예전 묶음은 모아 둔 레스로 처음부터 다시 묶는다.
     // 상태 파일 data/bakusai-react/<tid>.json: { url, title, replies(정리한 레스), groups(최종 묶음), first, last, updated }
+    // 결과: { pages, newReplies, calls, summary(전체 요약), groups, actors(배우별 평가) }
     // fresh: 모아 둔 레스 전체를 처음부터 다시 묶는다(쪽은 새 레스만 읽음). dry: 상태 파일을 쓰지 않는다.
     async function threadReactions(url, first, readPage, { fresh = false, dry = false } = {}) {
         const file = join(dataDir, 'bakusai-react', `${url.match(/tid=(\d+)/)[1]}.json`);
@@ -604,29 +606,40 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         const newOnes = read.replies.filter(reply => reply.no > after);
         const title = read.title || kept?.title || '';
         const report = { pages: read.pages, newReplies: newOnes.length, calls: 0 };
-        if (kept && !newOnes.length && !fresh) return { ...report, summary: kept.summary, groups: kept.groups };
+        fresh ||= Boolean(kept?.groups.some(group => group.who === undefined));
         const cleaned = cleanBakusaiReplies(newOnes);
         const had = new Set((kept?.replies ?? []).map(reply => reply.no));
         const replies = [...(kept?.replies ?? []), ...cleaned.filter(reply => !had.has(reply.no))];
-        const { groups, calls } = await groupBakusaiReplies({ title, ask: groupReplies, ...(fresh || !kept ? { replies } : { replies: cleaned, previous: kept.groups }) });
+        const names = await actorNames(database());
+        const people = bakusaiPeople(title, replies.map(reply => reply.text).join('\n'), names, searchNames(names));
+        // 요약한 뒤에 같은 사람으로 묶은 이름도 대표 이름으로 본다.
+        const mainOf = ja => names.find(name => name.ja === ja)?.main || ja;
+        const reviewsOf = ({ groups, first, last }) => bakusaiReviews({ groups: groups.map(group => ({ ...group, who: mainOf(group.who) })), first, last, people });
+        if (kept && !newOnes.length && !fresh) return { ...report, ...reviewsOf(kept), groups: kept.groups };
+        const { groups, calls } = await groupBakusaiReplies({ title, people, ask: groupReplies, ...(fresh || !kept ? { replies } : { replies: cleaned, previous: kept.groups }) });
         // 묶을 평가가 없으면 지난 묶음을 지우지 않는다.
-        if (!groups.length && kept?.groups?.length) return { ...report, calls, summary: kept.summary, groups };
+        if (!groups.length && kept?.groups?.length) return { ...report, calls, summary: kept.summary, groups, actors: [] };
         const state = {
             url, title, first: Math.min(kept?.first ?? Infinity, ...newOnes.map(reply => reply.no)), last: Math.max(after, ...newOnes.map(reply => reply.no)),
             replies, groups, updated: new Date().toISOString(),
         };
-        state.summary = bakusaiReactionText(state);
+        const reviews = reviewsOf(state);
+        state.summary = reviews.summary;
         if (!dry) await save(file, JSON.stringify(state));
-        return { ...report, calls, cleaned: replies.length, first: state.first, last: state.last, summary: state.summary, groups };
+        return { ...report, calls, cleaned: replies.length, first: state.first, last: state.last, ...reviews, groups };
     }
 
     // 바쿠사이 스레드 하나의 반응을 다시 요약한다(scripts/bakusai-react.mjs). dry면 DB와 상태 파일을 바꾸지 않고 결과만 돌려준다.
     async function bakusaiReact({ url, dry = false, fresh = false }) {
         const address = bakusaiThreadUrl(url);
         if (!address) throw new Error('바쿠사이 스레드 주소를 확인하세요.');
-        if (!collectorOf(address)) throw new Error('읽지 않기로 한 바쿠사이 게시판입니다.');
+        // 수집을 보류한 게시판(bid=245)은 이미 저장한 글만 다시 분석한다.
+        if (!collectorOf(address)) {
+            const [rows] = (await database()([...feedSchema, ["SELECT 1 FROM 게시글 WHERE 주소 = ? AND 상태 = '읽음'", [address]]])).slice(-1);
+            if (!rows.rows.length) throw new Error('읽지 않기로 한 바쿠사이 게시판입니다.');
+        }
         if (!groupReplies) throw new Error('반응을 요약할 AI가 없습니다.');
-        if (!dry) return collectBlog({ url: address, again: true, fresh });
+        if (!dry) return collectBlog({ url: address, again: true, fresh, redo: true });
         const readPage = async (page) => { const html = await fetchPage(page, 'body'); await new Promise(r => setTimeout(r, 3000)); return html; };
         const first = await readPage(address);
         const { title } = FORUMS['bakusai.com'].post(first);
@@ -638,7 +651,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     // 글에서 찾을 일본어 이름: 'ゆう', 'Himari'처럼 짧거나 흔한 낱말과 겹치는 이름은 뺀다(한자가 있으면 2자, 없으면 4자 이상).
     const searchNames = names => new Set(names.map(name => name.ja).filter(ja => (/\p{sc=Han}/u.test(ja) ? ja.length >= 2 : ja.length >= 4)));
 
-    async function collectBlog({ url, pages = 1, again = false, fresh = false }) {
+    // redo: 바쿠사이 스레드 하나의 다시 분석. 태그는 제목의 배우와 평가가 있는 배우만 붙이고, AI가 실패하면 아무것도 저장하지 않는다.
+    async function collectBlog({ url, pages = 1, again = false, fresh = false, redo = false }) {
         const domain = new URL(url).hostname;
         const site = BLOGS[domain] ?? BLOGS[`www.${domain}`] ?? BLOGS[domain.replace(/^www\./, '')];
         if (!site) throw new Error('수집할 수 있는 주소가 아닙니다.');
@@ -689,9 +703,10 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                     filtered.push({ url: address, title: post.title, reason });
                     return;
                 }
+                if (redo) Object.assign(post, { actors: actorsIn(post.title, known), codes: [] });
                 const main = ja => names.find(name => name.ja === ja)?.main || ja;
                 const actors = post.actors.map(actor => ({ ...actor, ja: actor.ja || byKo.get(actor.ko) || '' })).filter(actor => actor.ja);
-                if (site.onlyTagged && !actors.length && !post.codes.length) {
+                if (site.onlyTagged && !redo && !actors.length && !post.codes.length) {
                     // 배우·품번이 없는 글은 피드에 넣지 않지만, 다음 수집 때 다시 읽지 않게 '건너뜀'으로 적어 둔다(피드·정리·시트는 '읽음'만 씀).
                     await run([[`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "찾은 날", "읽은 날") VALUES (?, ?, ?, '', '건너뜀', ?, ?)
                         ON CONFLICT (주소) DO UPDATE SET 상태 = '건너뜀', "읽은 날" = excluded."읽은 날"`, [address, new URL(address).hostname, post.title, koreaToday(), koreaToday()]]]);
@@ -701,17 +716,18 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                 const host = new URL(address).hostname;
                 // 바쿠사이 스레드는 모든 쪽의 레스를 반응 묶음으로 요약한다. 사람 확인 오류는 그대로 넘기고, AI가 실패하면 지난 요약을 둔다.
                 let summary = '';
+                let reactions;
                 if (site.reactions && groupReplies) {
                     try {
-                        result.reactions = await threadReactions(address, html, readPage, { fresh });
+                        result.reactions = reactions = await threadReactions(address, html, readPage, { fresh });
                         // 묶을 평가가 하나도 없는 스레드는 피드에 넣지 않는다.
-                        if (site.needsSummary(address) && !result.reactions.groups.length) {
+                        if (site.needsSummary(address) && (!reactions.groups.length || !reactions.summary)) {
                             filtered.push({ url: address, title: post.title, reason: '묶을 평가가 없음' });
                             return;
                         }
-                        summary = result.reactions.summary;
+                        summary = reactions.summary;
                     } catch (err) {
-                        if (/사람 확인/.test(err.message) || site.needsSummary(address)) throw err;
+                        if (redo || /사람 확인/.test(err.message) || site.needsSummary(address)) throw err;
                         result.reactionError = err.message;
                     }
                 } else if (summarize && post.text) summary = await summarize(post.text).catch(() => '');
@@ -740,6 +756,15 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                     const shot = await actorImage(run, saved, { ja, kind: '글', source: address, src: actor.image || '', referer: new URL(address).origin + '/', date: post.date });
                     if (shot) statements.push(shot);
                 }
+                // 배우별 평가는 태그의 내용에 둔다. 제목에 없는 배우는 자기 평가 레스가 2개 이상일 때만 태그를 새로 붙인다.
+                if (reactions?.groups.length) {
+                    statements.push([`UPDATE 게시글_태그 SET 내용 = '' WHERE "게시글 주소" = ? AND 종류 = '배우'`, [address]]);
+                    const titled = new Set(actors.map(actor => main(actor.ja)));
+                    for (const { ja, text, count } of reactions.actors) {
+                        statements.push(titled.has(ja) || count >= 2 ? tagRow(address, '배우', ja, text)
+                            : [`UPDATE 게시글_태그 SET 내용 = ? WHERE "게시글 주소" = ? AND 종류 = '배우' AND 값 = ?`, [text, address, ja]]);
+                    }
+                }
                 for (const work of post.works ?? []) {
                     statements.push(workRow(work.code, work.actors.map(ja => ({ ja: main(ja), ko: names.find(name => name.ja === ja)?.ko || '' })).filter(a => a.ko), work.date || ''));
                     if (work.date || work.maker) statements.push(...releaseRows([{ code: work.code, date: work.date || '', maker: work.maker || '' }], address));
@@ -749,7 +774,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                 }
                 await run(statements);
                 result.read++;
-                if (!actors.length && !post.codes.length) result.empty.push(address);
+                if (!redo && !actors.length && !post.codes.length) result.empty.push(address);
             } catch (err) {
                 result.failed.push({ url: address, error: err.message });
             }
@@ -1071,12 +1096,12 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         }
         return describeWork ? { ...result, works } : result;
     }
-    // 정리가 없는 글(배우·품번 태그가 있고, 요약할 내용이 있는 글)을 최근 글부터 AI로 정리한다. 코네는 제목뿐이라 뺀다.
+    // 정리가 없는 글(배우·품번 태그가 있고, 요약할 내용이 있는 글)을 최근 글부터 AI로 정리한다. 코네는 제목뿐이라, 바쿠사이는 배우별 평가를 이미 요약해 두어서 뺀다.
     async function fillNotes({ limit = 20 }) {
         if (!notes) throw new Error('정리할 AI(agy, Claude)가 없습니다.');
         const run = database();
         const [posts] = (await run([...feedSchema, [`SELECT g.주소, g.제목, g.분류, g.요약 FROM 게시글 g
-            WHERE g.도메인 <> 'kone.gg' AND EXISTS (SELECT 1 FROM 게시글_태그 t WHERE t."게시글 주소" = g.주소
+            WHERE g.도메인 NOT IN ('kone.gg', 'bakusai.com') AND EXISTS (SELECT 1 FROM 게시글_태그 t WHERE t."게시글 주소" = g.주소
                 AND NOT EXISTS (SELECT 1 FROM 게시글_정리 n WHERE n."게시글 주소" = t."게시글 주소" AND n.종류 = t.종류 AND n.값 = t.값 AND n."정리한 날" <> ''))
             ORDER BY COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날") DESC LIMIT ?`, [limit]]])).slice(-1);
         const result = { posts: 0, items: 0, failed: [] };

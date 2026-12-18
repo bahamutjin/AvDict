@@ -7,12 +7,12 @@ import { join } from 'node:path';
 import { bodyTags } from './body-tags.js';
 import { postImages, readActorCounts, readActorPage, readFeed, readFeedPage, readOppaiImages, readOppaiList, readTrending, readWorkCodes, oppaiSummary } from './feed-view.js';
 import { oppaiSections } from './feed-oppai.js';
-import { activeLabel, galleryOf, latestRanks, mainPhoto, rankLabel } from './feed-tab.js';
+import { activeLabel, castKind, galleryOf, latestRanks, mainPhoto, rankLabel } from './feed-tab.js';
 import { isGuessedKo, nameLines, oppaiLines, snsLinks, sortWorks } from './feed-people.js';
 import { SOURCE_AI, SOURCE_COMMUNITY, SOURCE_RULE } from './kana-ko.js';
 
-export const PORTAL_VERSION = 'v1.1';
-export const PORTAL_DATE = '2026-12-18';
+export const PORTAL_VERSION = 'v1.2';
+export const PORTAL_DATE = '2026-12-19';
 export const IMAGE_BASE = '이미지 기준 경로';   // 포털-설정에서 사용자가 값을 넣는 줄. AvDict는 값을 보내지 않는다.
 export const STAMP = '내보낸 시각';            // 다른 포털 탭이 바뀐 때만 고친다(안 바뀌면 다시 돌려도 바뀔 줄 0).
 // 탭별 바뀐 시각: 그 탭에 보낸(새·바뀐) 줄이 있을 때만 고친다. 미니앱은 이 값이 달라진 탭만 다시 읽는다.
@@ -26,12 +26,12 @@ const PAGE = 60;                               // readFeedPage 한 번에 읽는
 
 export const POST_HEADER = ['키', '사이트', '분류', '요청 글', 'LTX', '🔥', '글 제목', '작성자', '글 날짜', '조회', '추천', '댓글', '만료일',
     '배우(원문)', '배우(한국어)', '품번', '메모', '요약', '평가 태그', '정리(JSON)', '확인 횟수', '최근 확인', '저장',
-    '이미지 수', '대표 이미지', '갤러리'];
+    '이미지 수', '대표 이미지', '갤러리', '작품 구분'];
 export const ACTOR_HEADER = ['키', '배우(원문)', '배우(한국어)', '한국어명 추정', '한국어명 출처', '로마자', '다른 이름', '쓰리사이즈', '몸매 태그',
     '생년월일', '신장', '데뷔일', '레이블', '소속사', '출신', '활동 기간', '은퇴', 'SNS', '전체 글 수', '최근 30일 글 수', '🔥', '순위',
     '팔로우', '출연작 수', '출연작 품번', '가슴', '가슴 사진', '가슴 사진 수', '팬 반응 소식', '팬 반응', '프로필 이미지', '사진 수'];
 export const WORK_HEADER = ['키', '품번', '제목(한국어)', '제목(일본어)', '배우(원문)', '배우(한국어)', '발매일', '제작사', 'LTX',
-    '전체 글 수', '최근 30일 글 수', '🔥', '순위', '커버 이미지', '스크린샷 수'];
+    '전체 글 수', '최근 30일 글 수', '🔥', '순위', '커버 이미지', '스크린샷 수', '작품 구분'];
 export const TRENDING_HEADER = ['키', '종류', '값', '순위', '이름', '최근 30일 글 수', '전체 글 수', '🔥', '이미지'];
 export const IMAGE_HEADER = ['키', '종류', '대상 키', '순서', '파일 크기'];
 export const SETTING_HEADER = ['키', '값', '설명'];
@@ -98,7 +98,7 @@ export function postRow(post, actorBy, workBy) {
         '정리(JSON)': digests.length ? clip(JSON.stringify(digests.map(({ kind, value, memo, summary, marks: tags }) => ({ 종류: kind, 값: value, 메모: memo, 요약: summary, '평가 태그': tags })))) : '',
         '확인 횟수': text(post.seen?.count), '최근 확인': post.seen?.last ?? '', 저장: yes(post.saved),
         '이미지 수': own.length ? String(own.length) : '', '대표 이미지': relative(post.image),
-        갤러리: galleryOf(post, workBy).map(relative).filter(Boolean).join('\n'),
+        갤러리: galleryOf(post, workBy).map(relative).filter(Boolean).join('\n'), '작품 구분': castKind(post),
     };
 }
 
@@ -130,7 +130,7 @@ export function workRow(work, koOf) {
         '배우(한국어)': work.actors.map(koOf).join(', '), 발매일: work.date, 제작사: work.makers.join(', '), LTX: yes(work.ltx),
         '전체 글 수': String(work.mentions), '최근 30일 글 수': String(work.recent), '🔥': yes(work.hot),
         순위: latestRanks(work.ranks ?? []).map(rankLabel).join('\n'), '커버 이미지': relative(work.cover),
-        '스크린샷 수': work.shots.length ? String(work.shots.length) : '',
+        '스크린샷 수': work.shots.length ? String(work.shots.length) : '', '작품 구분': castKind(work),
     };
 }
 
@@ -183,6 +183,7 @@ export const GUIDE = [
     ['탭', '포털-글 카테고리', '「사이트」는 사이트 이름(코네, 메모리레인, ええぬき 등), 「분류」는 그 사이트의 게시판·글 분류(🌸 AV, 배우추천, SNS 모음 등)입니다. 포털의 사이트 거르기는 「사이트」, LTX만은 「LTX」, 🔥는 「🔥」 열로 합니다.', '「요청 글」: 제목에 요청이 든 코네 글'],
     ['탭', '포털-글 정리(JSON)', '배우·품번마다의 정리: [{"종류":"배우|품번","값":…,"메모":…,"요약":…,"평가 태그":[…]}]. 「메모」 열은 첫 메모(카드 맨 위 굵은 줄)입니다.', ''],
     ['탭', '포털-글 갤러리', '카드 사진 최대 10장(상대 경로, 줄바꿈). 글 사진이 한 장 이하이면 다룬 작품의 커버를 더합니다. 「대표 이미지」는 글의 첫 사진입니다.', ''],
+    ['탭', '작품 구분', '포털-글과 포털-작품의 맨 뒤 열(v1.2). 배우가 대표 이름으로 2명 이상이면 적고, 아니면 빈칸입니다. 「단체작」: 작품 하나(포털-작품의 줄, 품번이 하나인 글). 「특별작」: 품번이 없거나 여러 개인 글(여러 배우를 다룬 글, 순위·목록·소식)과 바쿠사이 글.', '카드와 작품에 작은 배지로 보입니다.'],
     ['탭', '포털-배우', '배우 한 줄(키: 대표 ja). 배우 목록과 프로필 값입니다. 목록 차례는 「최근 30일 글 수」 많은 순, 같으면 「전체 글 수」 많은 순입니다. 글이 없는 가슴 배우는 뒤에 붙습니다.', '「몸매 태그」: 슬렌더·글래머·빈유·폭유·육덕·엉덩이(쓰리사이즈로 계산)'],
     ['탭', '포털-배우 출연작', '「출연작 품번」은 프로필 출연작(발매일 새로운 순, 최대 60편). 작품 정보는 포털-작품에서 품번으로 찾습니다.', ''],
     ['탭', '포털-배우 한국어명', '「한국어명 추정」이 O이면 가나 읽기 규칙·AI로 추정한 이름이라 화면에 「추정」을 붙입니다.', ''],
