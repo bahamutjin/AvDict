@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { bakusaiThreadUrl, parseBakusaiList, parseBakusaiThread } from '../web/bakusai.js';
+import { bakusaiLastPage, bakusaiListPage, bakusaiListPageUrl, bakusaiThreadUrl, parseBakusaiList, parseBakusaiThread } from '../web/bakusai.js';
 
 const LIST = 'https://bakusai.com/thr_tl/acode=3/ctrid=0/ctgid=122/bid=49/';
 // 일본 시각 2026-12-17 19:31
@@ -119,4 +119,17 @@ it('제목이 없으면 오류, 사람 확인 페이지면 사람 확인 오류�
     const challenge = '<html><head><title>Just a moment...</title></head><body><script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script></body></html>';
     expect(() => parseBakusaiThread(challenge, 'x')).toThrow('바쿠사이 사람 확인이 필요합니다.');
     expect(() => parseBakusaiList(challenge, LIST, NOW)).toThrow('바쿠사이 사람 확인이 필요합니다.');
+});
+
+it('목록 쪽 주소와 마지막 쪽: ctrid가 있어도 없어도 되고, 있던 p=는 바꾼다', () => {
+    const plain = 'https://bakusai.com/thr_tl/acode=3/ctgid=122/bid=49/';
+    expect(bakusaiListPageUrl(LIST, 2)).toBe(`${LIST}p=2/`);
+    expect(bakusaiListPageUrl(plain, 2)).toBe(`${plain}p=2/`);
+    expect(bakusaiListPageUrl(`${plain}p=3/`, 4)).toBe(`${plain}p=4/`);
+    expect(bakusaiListPageUrl(`${plain}p=3`, 4)).toBe(`${plain}p=4/`);
+    expect([bakusaiListPage(plain), bakusaiListPage(`${plain}p=3/`)]).toEqual([1, 3]);
+    const paging = pages => `<a href="/thr_tl/acode=3/ctgid=122/bid=49/p=99/">다른 곳</a><div class="paging">${pages.map(n => `<span class="paging_numberlink"><a href="/thr_tl/acode=3/ctgid=122/bid=49/p=${n}/">${n}</a></span>`).join('')}</div>`;
+    expect(bakusaiLastPage(paging([1, 2, 4, 15]), `${plain}p=3/`)).toBe(15);
+    expect(bakusaiLastPage(paging([1, 2]), `${plain}p=3/`)).toBe(3);
+    expect(bakusaiLastPage('<html></html>', plain)).toBe(1);
 });

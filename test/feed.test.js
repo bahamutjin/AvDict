@@ -572,3 +572,100 @@ it('가슴 수집 진행: 전체 수를 못 받으면 받은 수만 준다', asy
     vi.stubGlobal('fetch', (src, init) => (src.startsWith('https://oppaimeikan.com/') ? new Response('', { status: 500 }) : turso(src, init)));
     expect(await oppaiProgress()).toEqual({ done: 0, total: null });
 });
+
+// 바쿠사이 여배우 게시판(bid=49). 로그인 없는 줄인 가짜 HTML을 쓴다.
+const BOARD = 'https://bakusai.com/thr_tl/acode=3/ctgid=122/bid=49/';
+const thread = tid => `https://bakusai.com/thr_res/acode=3/ctgid=122/bid=49/tid=${tid}/`;
+const threadList = (threads, pages) => `<div id="thrListInner"><ul>${Object.entries(threads).map(([tid, title]) => `<li><a href="${new URL(thread(tid)).pathname}tp=1/" title="${title}">${title}</a></li>`).join('')}</ul></div>
+    <div class="paging">${pages.map(n => `<a href="/thr_tl/acode=3/ctgid=122/bid=49/p=${n}/">${n}</a>`).join('')}</div>`;
+const threadPage = (title, body) => `<div id="title_thr"><strong>${title}</strong></div><dl id="res_list"><div class="res_list_article">
+    <span class="resnumb">#1</span><span itemprop="commentTime">2026/12/17 18:20</span><dd class="body"><div class="resbody">${body}</div></dd></div></dl>`;
+const GROUP = '{"title": "몸매", "rank": 1, "lines": [{"say": "몸매 좋다", "no": 1}], "note": "", "nos": [1]}';
+
+function setupBakusai(pages, groupReplies) {
+    const fetchPage = vi.fn(async (address) => {
+        if (!pages[address]) throw new Error(`읽으면 안 되는 주소: ${address}`);
+        return pages[address];
+    });
+    const feed = setup(fetchPage, undefined, undefined, undefined, undefined, { groupReplies });
+    db.exec("INSERT INTO 배우정보 VALUES ('市川京子', '이치카와 쿄코', ''), ('紗倉まな', '사쿠라 마나', ''), ('本真ゆり', '혼마 유리', ''), ('相内つかさ', '아이우치 츠카사', '本真ゆり')");
+    vi.stubGlobal('setTimeout', fn => setImmediate(fn));   // 쪽 사이 3초를 기다리지 않는다
+    return { ...feed, asked: () => fetchPage.mock.calls.map(([address]) => address) };
+}
+const tags = () => db.prepare('SELECT "게시글 주소" AS url, 종류, 값 FROM 게시글_태그 ORDER BY 1, 3').all();
+
+it('바쿠사이 여배우 게시판: 제목으로 먼저 거르고, 제목의 배우에게만 평가를 붙이며 품번은 저장하지 않는다', async () => {
+    const { collect, asked } = setupBakusai({
+        [BOARD]: threadList({ 1: '《Lカップ》市川京子❤', 2: '人気の女優さんは？', 3: '市川京子の本名' }, [2, 3]),
+        [`${BOARD}p=2/`]: threadList({ 4: '本真ゆり（相内つかさ）' }, [1, 3]),
+        [thread(1)]: threadPage('《Lカップ》市川京子❤', '紗倉まなよりスタイルがいい SSIS-001'),
+        [thread(4)]: threadPage('本真ゆり（相内つかさ）', '紗倉まなよりスタイルがいいと思う'),
+    }, async () => GROUP);
+    expect(await collect({ url: BOARD, pages: 2 })).toMatchObject({
+        found: 2, read: 2, skipped: 0, failed: [], empty: [],
+        filtered: [{ url: thread(2), title: '人気の女優さんは？', reason: '제목에 아는 배우가 없음' }, { url: thread(3), title: '市川京子の本名', reason: '미성년자·신상 관련 제목' }],
+    });
+    expect(asked()).toEqual([BOARD, `${BOARD}p=2/`, thread(1), thread(4)]);
+    expect(tags()).toEqual([{ url: thread(1), 종류: '배우', 값: '市川京子' }, { url: thread(4), 종류: '배우', 값: '本真ゆり' }]);
+    // 거른 글은 DB 어디에도 적지 않는다.
+    expect(db.prepare('SELECT 주소, 상태 FROM 게시글 ORDER BY 주소').all()).toEqual([{ 주소: thread(1), 상태: '읽음' }, { 주소: thread(4), 상태: '읽음' }]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM 게시글_확인').get().n).toBe(2);
+});
+
+it('바쿠사이 p=3 목록: pages 1이면 그 쪽만, 2면 3·4쪽. 모두 걸러진 쪽이 있어도 다음 쪽을 읽는다', async () => {
+    const pages = { [`${BOARD}p=3/`]: threadList({ 1: '総合' }, [1, 2, 4]), [`${BOARD}p=4/`]: threadList({ 2: '雑談' }, [1, 2, 3]) };
+    const { collect, asked } = setupBakusai(pages, async () => GROUP);
+    expect(await collect({ url: `${BOARD}p=3/` })).toMatchObject({ found: 0, filtered: { length: 1 } });
+    expect(asked()).toEqual([`${BOARD}p=3/`]);
+    expect(await collect({ url: `${BOARD}p=3/`, pages: 5 })).toMatchObject({ found: 0, filtered: { length: 2 } });
+    expect(asked().slice(1)).toEqual([`${BOARD}p=3/`, `${BOARD}p=4/`]);
+});
+
+it('바쿠사이 요약: AI가 실패하면 저장하지 않고 다음에 다시 읽고, 있던 요약은 남기며, 묶을 평가가 없으면 넣지 않는다', async () => {
+    const pages = { [BOARD]: threadList({ 1: '市川京子' }, []), [thread(1)]: threadPage('市川京子', 'スタイルがいいと思う') };
+    const ask = vi.fn().mockRejectedValueOnce(new Error('사용량 한도')).mockResolvedValueOnce('{"none": true}').mockResolvedValue(GROUP);
+    const { collect, bakusaiReact } = setupBakusai(pages, ask);
+    const saved = () => db.prepare('SELECT 상태, 요약 FROM 게시글').all();
+    expect(await collect({ url: BOARD })).toMatchObject({ read: 0, failed: [{ url: thread(1), error: '사용량 한도' }] });
+    expect(saved()).toEqual([]);
+    expect(await collect({ url: BOARD })).toMatchObject({ read: 0, failed: [], filtered: [{ reason: '묶을 평가가 없음' }] });
+    expect(saved()).toEqual([]);
+    pages[thread(1)] = pages[thread(1)].replace('</dl>', '<div class="res_list_article"><span class="resnumb">#2</span><div class="resbody">最高のスタイルです</div></div></dl>');
+    ask.mockResolvedValue(GROUP.replaceAll('1]', '2]'));
+    expect(await collect({ url: BOARD })).toMatchObject({ read: 1, failed: [] });
+    const [before] = saved();
+    expect(before).toMatchObject({ 상태: '읽음', 요약: expect.stringContaining('몸매 좋다') });
+    ask.mockRejectedValueOnce(new Error('사용량 한도'));
+    expect(await bakusaiReact({ url: thread(1), fresh: true })).toMatchObject({ read: 0, failed: { length: 1 } });
+    ask.mockResolvedValueOnce('{"none": true}');
+    expect(await bakusaiReact({ url: thread(1), fresh: true })).toMatchObject({ read: 0, filtered: { length: 1 } });
+    expect(saved()).toEqual([before]);
+});
+
+it('바쿠사이 글 주소를 직접 줘도 거를 제목이면 저장하지 않고, 보류한 게시판은 읽지 않는다', async () => {
+    const ask = vi.fn();
+    const { collect, bakusaiReact, asked } = setupBakusai({ [thread(1)]: threadPage('市川京子 女子高生時代', 'スタイルがいいと思う'), [thread(2)]: threadPage('雑談', '紗倉まながいい') }, ask);
+    expect(await collect({ url: thread(1) })).toMatchObject({ read: 0, filtered: [{ reason: '미성년자·신상 관련 제목' }] });
+    expect(await collect({ url: thread(2) })).toMatchObject({ read: 0, empty: [], filtered: [{ reason: '제목에 아는 배우가 없음' }] });
+    await expect(bakusaiReact({ url: thread(1), dry: true })).rejects.toThrow('읽지 않는 스레드');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM 게시글').get().n).toBe(0);
+    expect(ask).not.toHaveBeenCalled();
+    const count = asked().length;
+    const held = thread(1).replace('bid=49', 'bid=245');
+    await expect(collect({ url: held })).rejects.toThrow('수집할 수 있는 목록 주소가 아닙니다');
+    await expect(bakusaiReact({ url: held, dry: true })).rejects.toThrow('읽지 않기로 한');
+    expect(asked()).toHaveLength(count);
+});
+
+it('수집 관리와 피드의 수집 목록에는 표에 수집기가 남아 있어도 읽지 않기로 한 주소가 나오지 않는다', async () => {
+    const { admin, show } = setup(vi.fn());
+    db.exec(`DROP TABLE 배우정보;
+        CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '', 생년월일 TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '');
+        CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT NOT NULL DEFAULT '', "일본어 제목" TEXT NOT NULL DEFAULT '', 배우 TEXT NOT NULL DEFAULT '', 발매일 TEXT NOT NULL DEFAULT '');`);
+    await show();   // 표를 만든다
+    const insert = db.prepare("INSERT INTO 사이트_주소 (주소, 도메인, 이름, 구분, 수집기) VALUES (?, '', ?, '수동 모니터링', 'blog')");
+    for (const address of ['https://etoland.co.kr/b/r_board/list', 'https://etoland.co.kr/b/star02/list', 'https://etoland.co.kr/b/star_pop/list', BOARD, BOARD.replace('bid=49', 'bid=245')]) insert.run(address, address);
+    const left = ['https://etoland.co.kr/b/r_board/list', BOARD].sort();
+    expect((await admin()).sources.map(source => source.url).sort()).toEqual(left);
+    expect((await show()).sources.map(source => source.url).sort()).toEqual(left);
+});

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { bakusaiPost, codesIn, etolandPost } from '../web/forum-sites.js';
+import { bakusaiPost, bakusaiScreen, codesIn, etolandPost } from '../web/forum-sites.js';
 import { matchActors } from '../web/feed.js';
 
 it('제목의 품번: -가 빠져도 찾고 연도는 뺀다', () => {
@@ -30,4 +30,34 @@ it('글 제목 배우(코네): 더 긴 한국어명 안의 짧은 이름은 빼�
 it('바쿠사이 배우: 긴 일본어명 안의 짧은 이름은 따로 세지 않는다', () => {
     const post = bakusaiPost('<div id="title_thr"><strong>七海ティナ総合</strong></div>', new Set(['七海', '七海ティナ']));
     expect(post.actors.map(actor => actor.ja)).toEqual(['七海ティナ']);
+});
+
+const BOARD = 'https://bakusai.com/thr_res/acode=3/ctgid=122/bid=49/tid=1/';
+const OTHER = BOARD.replace('bid=49', 'bid=245');
+
+it('바쿠사이 여배우 게시판: 배우는 제목에서만 찾고 품번은 읽지 않는다', () => {
+    const html = `<div id="title_thr"><strong>《Hカップ》本真ゆり（相内つかさ） IPX-811</strong></div><dl id="res_list"><div class="res_list_article">
+        <span class="resnumb">#1</span><div class="resbody">紗倉まなのほうがいい SSIS-001</div></div></dl>`;
+    const known = new Set(['本真ゆり', '相内つかさ', '紗倉まな']);
+    const post = bakusaiPost(html, known, BOARD);
+    expect(post.actors.map(actor => actor.ja).sort()).toEqual(['本真ゆり', '相内つかさ'].sort());
+    expect(post.codes).toEqual([]);
+    expect(post.text).toContain('紗倉まな');
+    // 다른 게시판(수집 보류)은 전과 같다.
+    expect(bakusaiPost(html, known, OTHER)).toMatchObject({ codes: ['IPX-811', 'SSIS-001'], actors: { length: 3 } });
+});
+
+it('바쿠사이 제목 거르기: 여배우 게시판은 아는 배우가 있어야 하고, 미성년자·신상 제목은 어느 게시판이든 읽지 않는다', () => {
+    const known = new Set(['市川京子', '橋本名津', 'キャロリン', '向井藍', '藤かんな']);
+    const screen = (title, url = BOARD) => bakusaiScreen(url, title, known);
+    expect(screen('《Lカップ》市川京子❤')).toBe('');
+    expect(screen('人気のＡＶ女優さんは？')).toBe('제목에 아는 배우가 없음');
+    expect(screen('人気のＡＶ女優さんは？', OTHER)).toBe('');
+    for (const title of ['過激ジュニアアイドルの思い出', '過激ｼﾞｭﾆｱｱｲﾄﾞﾙ', '未成年', '女子高生', '女子中学生', '小学生', '児童', '関西援交 6シーズン目', 'ロリ系', '現役JK', 'ＪＫ', 'jc',
+        '市川京子 JS時代', '女優の身バレ情報局⑱', '市川京子の本名', '市川京子の住所', '特定班', '個人情報']) {
+        expect([title, screen(title), screen(title, OTHER)]).toEqual([title, '미성년자·신상 관련 제목', '미성년자·신상 관련 제목']);
+    }
+    // 배우 이름이나 다른 낱말의 일부는 거르지 않는다.
+    for (const title of ['橋本名津②', 'キャロリン', '向井藍 JKT48', '向井藍 NJKS', '藤かんな バレリーナAV女優']) expect([title, screen(title)]).toEqual([title, '']);
+    expect(screen('橋本名津の本名')).toBe('미성년자·신상 관련 제목');
 });

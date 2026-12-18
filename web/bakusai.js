@@ -98,6 +98,20 @@ export function parseBakusaiList(html, listUrl, now = new Date()) {
     return threads;
 }
 
+// 목록의 n쪽 주소: 'p=N/'을 끝에 붙인다(있던 p=는 바꿈). 쪽 번호가 없는 주소는 1쪽이다.
+export function bakusaiListPageUrl(listUrl, n) {
+    const { pathname } = new URL(listUrl);
+    return `${ORIGIN}${pathname.replace(/\/p=\d+(?=\/|$)/g, '').replace(/\/*$/, '/')}p=${n}/`;
+}
+export const bakusaiListPage = listUrl => Number(pathParams(listUrl)?.p) || 1;
+
+// 목록 아래 쪽 링크(.paging)의 가장 큰 번호. 지금 쪽은 링크가 아니라서 주소에서 읽는다.
+export function bakusaiLastPage(html, listUrl) {
+    const $ = load(html);
+    const pages = $('.paging a[href]').map((_, a) => bakusaiListPage($(a).attr('href'))).get();
+    return Math.max(bakusaiListPage(listUrl), ...pages);
+}
+
 // 레스 본문 글자. 인용 풍선(data-tipso)은 속성이라 글자에 들어가지 않고, '>>861' 앵커는 그대로 남는다.
 function bodyText($, node) {
     const copy = node.clone();
@@ -240,6 +254,7 @@ const RULES = '사람 이름은 한국어 발음으로 적고 품번은 원문 �
     + '예: "가슴 존나 이뻐", "핑보라서 좋음", "슬렌더라 좋다", "몸매 관리 잘하네". 원문 뜻을 살린 옮김이고, 레스에 없는 말은 지어내지 마. '
     + '"칭찬이 이어진다" 같은 보고서체 말고 유저가 직접 한 말처럼 써. 묶음마다 서로 다른 디테일로 3~5줄, 줄마다 그 말이 나온 레스 번호(no)를 붙여.\n'
     + '성적인 말이나 속어도 유저 말투 그대로 옮겨도 돼. 다만 실존 인물에 대한 근거 없는 사실 주장(범죄·질병 등)과 특정 개인의 신상은 넣지 마.\n'
+    + '본명·주소·학교·직장·가족·남자관계 같은 신상 이야기는 빼. 묶음(title)·말(lines)·분위기(note) 어디에도 쓰지 말고, 배우에 대한 평가만 남겨.\n'
     + '분위기(note)는 묶음 전체를 한 줄로 정리할 게 있을 때만 쓰고, 없으면 빈 칸으로 둬.\n';
 
 // 1단계: 레스 묶음 하나를 비슷한 반응끼리 나눈다. 답은 parseReplyGroups로 읽는다.

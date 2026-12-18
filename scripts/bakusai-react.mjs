@@ -30,6 +30,7 @@ if (reactions) {
     console.log(reactions.summary);
 }
 if (data.empty?.length) log('배우·품번이 없는 스레드라 피드에 넣지 않았습니다.');
+for (const { title, reason } of data.filtered ?? []) log(`피드에 넣지 않았습니다: ${title} (${reason})`);
 if (errors.length) {
     log(`오류: ${errors.join(' / ')}`);
     if (errors.some(error => /사람 확인/.test(error))) log('Chrome에서 사람 확인을 마친 뒤 다시 실행하세요.');

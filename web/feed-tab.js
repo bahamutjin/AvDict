@@ -703,6 +703,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         let empty = 0;
         let read = 0;
         let failed = 0;
+        let filtered = 0;
         await each(sources, async ({ url, name }, label) => {
             say(`${name} 새 글을 가져오는 중 (${label}). 목록 하나에 몇 분 걸릴 수 있습니다.`);
             try {
@@ -710,13 +711,14 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
                 read += result.read ?? 0;
                 failed += result.failed.length;
                 empty += result.empty?.length ?? 0;
+                filtered += result.filtered?.length ?? 0;
             } catch (err) {
                 errors.push(`${name}: ${err.message}`);
             }
         });
         await loadAdmin();
         home(pager.filter);
-        say(sources.length ? `새 글 ${read}개를 가져왔습니다. 실패 ${failed + errors.length}건${errors.length ? ` (읽지 못한 목록 ${errors.join(' / ')})` : ''}.${empty ? ` 배우·품번을 찾지 못한 글 ${empty}개.` : ''}` : '가져올 목록이 없습니다.', failed + errors.length > 0);
+        say(sources.length ? `새 글 ${read}개를 가져왔습니다. 실패 ${failed + errors.length}건${errors.length ? ` (읽지 못한 목록 ${errors.join(' / ')})` : ''}.${empty ? ` 배우·품번을 찾지 못한 글 ${empty}개.` : ''}${filtered ? ` 제목 등으로 걸러 저장하지 않은 글 ${filtered}개.` : ''}` : '가져올 목록이 없습니다.', failed + errors.length > 0);
     });
 
     const reload = () => job(async () => {

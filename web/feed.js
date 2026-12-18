@@ -609,6 +609,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         const had = new Set((kept?.replies ?? []).map(reply => reply.no));
         const replies = [...(kept?.replies ?? []), ...cleaned.filter(reply => !had.has(reply.no))];
         const { groups, calls } = await groupBakusaiReplies({ title, ask: groupReplies, ...(fresh || !kept ? { replies } : { replies: cleaned, previous: kept.groups }) });
+        // 묶을 평가가 없으면 지난 묶음을 지우지 않는다.
+        if (!groups.length && kept?.groups?.length) return { ...report, calls, summary: kept.summary, groups };
         const state = {
             url, title, first: Math.min(kept?.first ?? Infinity, ...newOnes.map(reply => reply.no)), last: Math.max(after, ...newOnes.map(reply => reply.no)),
             replies, groups, updated: new Date().toISOString(),
@@ -622,11 +624,19 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     async function bakusaiReact({ url, dry = false, fresh = false }) {
         const address = bakusaiThreadUrl(url);
         if (!address) throw new Error('바쿠사이 스레드 주소를 확인하세요.');
+        if (!collectorOf(address)) throw new Error('읽지 않기로 한 바쿠사이 게시판입니다.');
         if (!groupReplies) throw new Error('반응을 요약할 AI가 없습니다.');
         if (!dry) return collectBlog({ url: address, again: true, fresh });
         const readPage = async (page) => { const html = await fetchPage(page, 'body'); await new Promise(r => setTimeout(r, 3000)); return html; };
-        return threadReactions(address, await readPage(address), readPage, { dry: true, fresh });
+        const first = await readPage(address);
+        const { title } = FORUMS['bakusai.com'].post(first);
+        const reason = FORUMS['bakusai.com'].screen(address, title, searchNames(await actorNames(database())));
+        if (reason) throw new Error(`읽지 않는 스레드입니다: ${title} (${reason})`);
+        return threadReactions(address, first, readPage, { dry: true, fresh });
     }
+
+    // 글에서 찾을 일본어 이름: 'ゆう', 'Himari'처럼 짧거나 흔한 낱말과 겹치는 이름은 뺀다(한자가 있으면 2자, 없으면 4자 이상).
+    const searchNames = names => new Set(names.map(name => name.ja).filter(ja => (/\p{sc=Han}/u.test(ja) ? ja.length >= 2 : ja.length >= 4)));
 
     async function collectBlog({ url, pages = 1, again = false, fresh = false }) {
         const domain = new URL(url).hostname;
@@ -639,25 +649,46 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         const first = await readPage(url);
         // 글 주소에도 다른 글 카드가 있어 목록인지는 주소로 정한다.
         const single = !site.isList(new URL(url).pathname);
-        let urls = single ? [] : site.list(first, url).urls;
+        const list = single ? null : site.list(first, url);
+        let urls = list?.urls ?? [];
         const done = await readUrls(run, new URL(urls[0] ?? url).hostname);
         if (single) urls = [url];
         else {
-            urls = [...new Set(await listPages(urls, Math.min(pages, site.list(first, url).lastPage),
-                async n => site.list(await readPage(site.page(url, n)), url).urls, address => !done.has(address), again))];
+            // 쪽 번호가 있는 목록 주소(바쿠사이 p=3)는 그 쪽부터 pages쪽을 읽는다.
+            const start = site.startPage?.(url) ?? 1;
+            urls = [...new Set(await listPages(urls, Math.min(pages, list.lastPage - start + 1), async (n) => {
+                const more = site.list(await readPage(site.page(url, start + n - 1)), url);
+                list.titles?.push(...more.titles);
+                return more.urls;
+            }, address => !done.has(address), again))];
+        }
+        // 목록 제목으로 거른 글은 열지 않고 DB에도 적지 않는다(배우가 나중에 추가되면 읽는다).
+        const filtered = [];
+        if (site.screen && !single) {
+            const titles = new Map(list.titles);
+            const known = searchNames(await actorNames(run));
+            urls = urls.filter((address) => {
+                const reason = site.screen(address, titles.get(address), known);
+                if (reason) filtered.push({ url: address, title: titles.get(address), reason });
+                return !reason;
+            });
         }
         await run(seenRows(urls));
         const todo = urls.filter(address => again === true || !done.has(address));
-        const result = { found: urls.length, read: 0, skipped: urls.length - todo.length, failed: [], empty: [] };
+        const result = { found: urls.length, read: 0, skipped: urls.length - todo.length, failed: [], empty: [], ...(site.screen ? { filtered } : {}) };
         await mapLimit(todo, site.browser ? 1 : PUBLIC_LIMIT, async address => {
             try {
                 const names = await actorNames(run);
                 const byKo = new Map(names.filter(name => name.ko).map(name => [name.ko, name.ja]));
-                // 본문에서 찾을 이름: 'ゆう', 'Himari'처럼 짧거나 흔한 낱말과 겹치는 이름은 뺀다(한자가 있으면 2자, 없으면 4자 이상).
-                const known = domain.includes('inven') || site.koNames ? byKo : new Set(names.map(name => name.ja).filter(ja => (/\p{sc=Han}/u.test(ja) ? ja.length >= 2 : ja.length >= 4)));
+                const known = domain.includes('inven') || site.koNames ? byKo : searchNames(names);
                 const html = single ? first : site.browser ? await readPage(address) : await fetchPost(address);
-                const post = site.post(html, known);
+                const post = site.post(html, known, address);
                 if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
+                const reason = site.screen?.(address, post.title, known);
+                if (reason) {
+                    filtered.push({ url: address, title: post.title, reason });
+                    return;
+                }
                 const main = ja => names.find(name => name.ja === ja)?.main || ja;
                 const actors = post.actors.map(actor => ({ ...actor, ja: actor.ja || byKo.get(actor.ko) || '' })).filter(actor => actor.ja);
                 if (site.onlyTagged && !actors.length && !post.codes.length) {
@@ -673,12 +704,19 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                 if (site.reactions && groupReplies) {
                     try {
                         result.reactions = await threadReactions(address, html, readPage, { fresh });
+                        // 묶을 평가가 하나도 없는 스레드는 피드에 넣지 않는다.
+                        if (site.needsSummary(address) && !result.reactions.groups.length) {
+                            filtered.push({ url: address, title: post.title, reason: '묶을 평가가 없음' });
+                            return;
+                        }
                         summary = result.reactions.summary;
                     } catch (err) {
-                        if (/사람 확인/.test(err.message)) throw err;
+                        if (/사람 확인/.test(err.message) || site.needsSummary(address)) throw err;
                         result.reactionError = err.message;
                     }
                 } else if (summarize && post.text) summary = await summarize(post.text).catch(() => '');
+                // 요약이 목적인 글은 요약이 없으면 저장하지 않고 다음 수집 때 다시 읽는다.
+                if (site.needsSummary?.(address) && !summary) throw new Error('팬 평가를 요약하지 못했습니다.');
                 // 동영상 목록을 주는 파서(이토랜드)의 글은 본문 사진을 모두(작은 사진 빼고) 받고, 동영상은 앞 6초 움짤(mp4)로 만든다. 움짤은 수집용 PC만 만든다.
                 let image;
                 if (post.videos) {
@@ -824,11 +862,11 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return { ok: true };
     }
 
-    // 피드 탭의 자료와, 수집할 수 있는 목록 주소
+    // 피드 탭의 자료와, 수집할 수 있는 목록 주소. 읽지 않기로 한 주소(feed-sites.js)는 표에 수집기가 남아 있어도 뺀다.
     async function show() {
         const run = database();
         const results = await run([...feedSchema, [`SELECT 주소, 이름, 수집기 FROM 사이트_주소 WHERE 수집기 <> '' AND 구분 = '수동 모니터링'`]]);
-        const sources = values(results.at(-1)).map(([url, name, collector]) => ({ url, name, collector }));
+        const sources = values(results.at(-1)).filter(([url]) => collectorOf(url)).map(([url, name, collector]) => ({ url, name, collector }));
         const [feed, pending, conflicts] = await Promise.all([readFeed(run), nameTodo(), readConflicts(run)]);
         return { ...feed, sources, pending, conflicts };
     }
@@ -881,7 +919,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         ])).map(values);
         const [pending, conflicts] = await Promise.all([nameTodo(), readConflicts(run)]);
         return {
-            sources: sources.map(([url, name, collector]) => ({ url, name, collector })),
+            sources: sources.filter(([url]) => collectorOf(url)).map(([url, name, collector]) => ({ url, name, collector })),
             empty: empty.map(([url, title, site, date]) => ({ url, title, site, date })), pending, conflicts,
         };
     }

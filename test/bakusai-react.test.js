@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import {
-    bakusaiPageUrl, bakusaiReactionText, chunkReplies, cleanBakusaiReplies, groupBakusaiReplies, parseBakusaiPage,
+    bakusaiPageUrl, bakusaiReactionText, chunkReplies, cleanBakusaiReplies, groupBakusaiReplies, groupPrompt, mergePrompt, parseBakusaiPage,
     parseMergedGroups, parseReplyGroups, readBakusaiReplies,
 } from '../web/bakusai.js';
 
@@ -134,4 +134,10 @@ it('새 레스가 모두 뺄 레스({"none": true})거나 정리하고 남은 �
     expect(await groupBakusaiReplies({ title: 'スレ', replies: [], previous, ask })).toEqual({ groups: previous, calls: 0 });
     expect(ask).not.toHaveBeenCalled();
     await expect(groupBakusaiReplies({ title: 'スレ', replies, previous, ask: async () => '묶을 게 없습니다' })).rejects.toThrow('형식이 다른 답입니다("묶을 게 없습니다")');
+});
+
+it('묶기·합치기 프롬프트에 신상 이야기를 빼라는 규칙이 있다', () => {
+    for (const prompt of [groupPrompt('スレ', [{ no: 1, text: '本文' }]), mergePrompt('スレ', [{ id: 'a1', title: 'A', rank: 1, lines: [], note: '', nos: [1] }])]) {
+        expect(prompt).toContain('본명·주소·학교·직장·가족·남자관계 같은 신상 이야기는 빼');
+    }
 });

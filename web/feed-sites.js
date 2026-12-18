@@ -13,8 +13,10 @@ const COLLECTORS = [
     ['mayonakabin.com', /^\//, 'blog'],
     ['inven.co.kr', /^\/board\/webzine\/2097(\/\d+)?$/, 'blog'],
     // 사용자 Chrome으로 읽는 게시판(web/forum-sites.js)
-    ['etoland.co.kr', /^\/b\/(star02|star_pop|r_board)\/(list|view\/)/, 'blog'],
-    ['bakusai.com', /^\/thr_(tl|res)\//, 'blog'],
+    // 이토랜드는 이토성게(r_board)만 읽는다. 연예인(star02)·해외연예인(star_pop)은 추출 대상이 아니다(2026-12-18).
+    ['etoland.co.kr', /^\/b\/r_board\/(list|view\/)/, 'blog'],
+    // 바쿠사이는 여배우 게시판(bid=49)만 읽는다. AV총합(bid=245)은 수집 보류(2026-12-18): 다시 읽으려면 49를 (49|245)로 바꾼다.
+    ['bakusai.com', /^\/thr_(tl|res)\/([^/]+\/)*bid=49(\/|$)/, 'blog'],
 ];
 
 export function collectorOf(url) {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { sitesFromSheet } from '../web/feed-sites.js';
+import { collectorOf, sitesFromSheet } from '../web/feed-sites.js';
 
 const header = ['키', '구분', '이름', 'URL', '메모', '지침', '참고 건수', '마지막 검색일', '마지막 확인일', '미검출 일수', '추가일', '최종 참고일'];
 const row = (구분, 이름, url, 메모 = '', 지침 = '') => ['', 구분, 이름, url, 메모, 지침, '3', '', '', '', '2026-12-15', ''];
@@ -26,4 +26,22 @@ it('시트 줄을 도메인별 사이트와 하위 주소로 나누고 수집기
         ['KSK재팬-랭킹', '', '/category/rankings/'], ['KSK재팬-신인', 'ksk', '/ko/category/newcomers-ko/'],
         ['메모리레인-신인', 'memorylane', '/category/%ec%8b%a0%ec%9d%b8%ec%86%8c%ea%b0%9'], ['AVDBS-메인', '', '/'],
     ]);
+});
+
+it('읽지 않기로 한 게시판: 이토랜드 연예인·해외연예인과 바쿠사이 AV총합은 수집기를 붙이지 않는다', () => {
+    const bakusai = 'https://bakusai.com/thr_tl/acode=3';
+    const { addresses } = sitesFromSheet([header,
+        row('수동 모니터링', '이토성게', 'https://etoland.co.kr/b/r_board/list'),
+        row('수동 모니터링', '배우', 'https://etoland.co.kr/b/star02/list?category=%EB%B0%B0%EC%9A%B0'),
+        row('수동 모니터링', '해외연예인', 'https://etoland.co.kr/b/star_pop/list'),
+        row('수동 모니터링', '품번', `${bakusai}/ctrid=0/ctgid=122/bid=245/`),
+        row('수동 모니터링', '여배우', `${bakusai}/ctrid=0/ctgid=122/bid=49/`),
+    ]);
+    expect(addresses.map(a => [a.이름, a.수집기])).toEqual([['이토성게', 'blog'], ['배우', ''], ['해외연예인', ''], ['품번', ''], ['여배우', 'blog']]);
+    expect(collectorOf('https://etoland.co.kr/b/r_board/view/a-1')).toBe('blog');
+    expect(collectorOf('https://etoland.co.kr/b/star02/view/a-1')).toBe('');
+    expect(collectorOf(`${bakusai}/ctgid=122/bid=49/p=3/`)).toBe('blog');
+    expect(collectorOf('https://bakusai.com/thr_res/acode=3/ctgid=122/bid=49/tid=1/')).toBe('blog');
+    expect(collectorOf('https://bakusai.com/thr_res/acode=3/ctgid=122/bid=245/tid=1/')).toBe('');
+    expect(collectorOf(`${bakusai}/ctgid=122/bid=491/`)).toBe('');
 });
