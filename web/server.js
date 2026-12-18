@@ -23,6 +23,7 @@ import { createActresses } from './actresses.js';
 import { createPeople } from './people.js';
 import { claudeCli, notesWithClaude, reactionsWithClaude, summarizeNotes, summarizeReactions } from './claude.js';
 import { BOARD_HEADER, WORK_HEADER, boardRows, sheetChanges, workRows } from './muse-sheet.js';
+import { mirrorSheets } from './sheet-mirror.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
 import { agyCli, ask as askAgy, koreanNameWithAgy, notesWithAgy, reactionsWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
 import { askCli, grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
@@ -51,7 +52,7 @@ const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', impo
 // 보기 전용 PC(.env의 AVDICT_ROLE=viewer, docs/windows-viewer.md): 피드는 읽기만 하고 수집·AI 정리·뮤즈 시트 합치기·저장·팔로우는 하지 않는다.
 const VIEWER = (() => { try { return parseEnv(readFileSync(ENV_FILE, 'utf-8')).AVDICT_ROLE === 'viewer'; } catch { return false; } })();
 // 보기 전용 PC에서 막는 주소(DB나 시트에 쓰거나 사이트를 읽는 일)
-const WRITES = new Set(['/api/feed-collect', '/api/feed-notes', '/api/muse-sync', '/api/feed-name', '/api/feed-save', '/api/feed-follow', '/api/feed-stop',
+const WRITES = new Set(['/api/feed-collect', '/api/feed-notes', '/api/muse-sync', '/api/sheet-mirror', '/api/feed-name', '/api/feed-save', '/api/feed-follow', '/api/feed-stop',
     '/api/feed-post', '/api/feed-bakusai-react', '/api/feed-page', '/api/feed-work', '/api/feed-reactions', '/api/feed-sites']);
 const UNCENSORED = join(DATA, 'uncensored.json');
 const ACTRESS_CSV = actressCsv(ENV_FILE, DATA);
@@ -707,6 +708,8 @@ const API = {
     '/api/feed-oppai-progress': () => feed.oppaiProgress(),
     '/api/feed-notes': ({ limit }) => feed.fillNotes({ limit }),
     '/api/muse-sync': ({ dry }) => syncMuse({ dry: dry !== false }),
+    // DB 최신 자료를 구글 시트(작업 이력·작품 목록·배우 정보·뮤즈-가슴·뮤즈-배우반응·뮤즈-활동명)에 내보낸다. 기본은 dry(수만 셈).
+    '/api/sheet-mirror': ({ dry }) => mirrorSheets({ envFile: ENV_FILE, dataDir: DATA, dry: dry !== false }),
     // 서버를 켠 뒤 곳별로 Turso에서 읽은 행 수(많은 순)
     '/api/db-reads': () => Object.fromEntries([...readCounts].sort((a, b) => b[1] - a[1])),
     '/api/feed-post': ({ url, again }) => feed.collectPost({ url, again }),
@@ -816,7 +819,10 @@ server.listen(PORT, '127.0.0.1', () => {
     sheets.start();
     actorSheet.start();
     // 뮤즈 시트 합치기: 켜고 10분 뒤, 그 뒤 6시간마다(정리가 채워지는 대로 시트에 반영). SHEETS_URL이 없으면 건너뛴다.
-    const museSync = () => syncMuse({ dry: false }).then(r => console.log('뮤즈 시트 합침', JSON.stringify(r))).catch(err => console.log('뮤즈 시트 합치기 실패:', err.message));
+    // 합친 다음 DB 최신 자료를 시트에 내보낸다(web/sheet-mirror.js).
+    const museSync = () => syncMuse({ dry: false }).then(r => console.log('뮤즈 시트 합침', JSON.stringify(r))).catch(err => console.log('뮤즈 시트 합치기 실패:', err.message))
+        .then(() => mirrorSheets({ envFile: ENV_FILE, dataDir: DATA, dry: false, log: () => {} }))
+        .then(r => console.log('시트 내보냄', JSON.stringify(r))).catch(err => console.log('시트 내보내기 실패:', err.message));
     if (VIEWER) console.log('보기 전용 PC: 수집·AI 정리·뮤즈 시트 합치기를 하지 않습니다.');
     else setTimeout(() => { museSync(); setInterval(museSync, 6 * 3600000); }, 600000);
 });
