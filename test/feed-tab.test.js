@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, isClip, fillsFrame, samePosts, bodyTags, roleTexts, hashAction } from '../web/feed-tab.js';
+import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, isClip, fillsFrame, samePosts, bodyTags, roleTexts, hashAction, cachedData, diffKeyed, patchList } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
 const index = indexFeed({
@@ -205,4 +205,86 @@ it('주소의 #actor=: 배우 목록을 처음 열면 mount, 연 뒤에는 프�
     expect(hashAction('', false)).toBe('');
     expect(hashAction('#actor=', true)).toBe('');
     expect(hashAction('#other', true)).toBe('');
+});
+
+it('화면 보관본은 코드 버전이 같을 때만 쓴다', () => {
+    const record = { version: 'abc', data: { posts: [] } };
+    expect(cachedData(record, 'abc')).toEqual({ posts: [] });
+    expect(cachedData(record, 'def')).toBeNull();
+    expect(cachedData(record, '')).toBeNull();
+    expect(cachedData(undefined, 'abc')).toBeNull();
+});
+
+it('키별로 그대로·바뀜·새로·사라짐을 가른다', () => {
+    const before = [{ key: 'a', sig: '1' }, { key: 'b', sig: '1' }, { key: 'c', sig: '1' }];
+    const after = [{ key: 'n', sig: '1' }, { key: 'a', sig: '1' }, { key: 'c', sig: '2' }];
+    expect(diffKeyed(before, after)).toEqual({
+        list: [{ key: 'n', state: 'added' }, { key: 'a', state: 'same' }, { key: 'c', state: 'changed' }],
+        removed: ['b'],
+    });
+});
+
+// patchList가 쓰는 만큼만 흉내 낸 DOM
+function fakeList(names) {
+    const box = { kids: [] };
+    const node = (name) => {
+        const self = { name, moves: 0 };
+        self.remove = () => { box.kids.splice(box.kids.indexOf(self), 1); };
+        self.replaceWith = (other) => { box.kids[box.kids.indexOf(self)] = other; };
+        Object.defineProperty(self, 'nextSibling', { get: () => box.kids[box.kids.indexOf(self) + 1] ?? null });
+        return self;
+    };
+    Object.defineProperty(box, 'firstChild', { get: () => box.kids[0] ?? null });
+    box.insertBefore = (child, ref) => {
+        if (box.kids.includes(child)) { box.kids.splice(box.kids.indexOf(child), 1); child.moves++; }
+        box.kids.splice(ref ? box.kids.indexOf(ref) : box.kids.length, 0, child);
+    };
+    box.node = node;
+    box.kids = names.map(node);
+    return box;
+}
+
+it('바뀐 카드만 다시 그리고, 그대로인 카드는 옮기지 않으며, 뒤에 이어 읽은 카드는 그대로 둔다', () => {
+    const box = fakeList(['a', 'b', 'c', 'tail']);
+    const shown = box.kids.slice(0, 3).map(node => ({ key: node.name, sig: '1', item: node.name, node }));
+    const [a, , c, tail] = box.kids;
+    const drawn = [];
+    const render = (item) => { drawn.push(item); return box.node(`${item}*`); };
+    const result = patchList(box, shown, [{ key: 'n', sig: '1', item: 'n' }, { key: 'a', sig: '1', item: 'a' }, { key: 'c', sig: '2', item: 'c' }], render);
+    expect(drawn).toEqual(['n', 'c']);
+    expect(box.kids.map(node => node.name)).toEqual(['n*', 'a', 'c*', 'tail']);
+    expect(a.moves).toBe(0);
+    expect(tail.moves).toBe(0);
+    expect(box.kids).not.toContain(c);
+    expect(result.map(({ key }) => key)).toEqual(['n', 'a', 'c']);
+    expect(result[1].node).toBe(a);
+});
+
+it('keep이면 사라진 카드를 지우지 않고 새 목록 뒤에 남긴다', () => {
+    const box = fakeList(['a', 'b', 'tail']);
+    const shown = box.kids.slice(0, 2).map(node => ({ key: node.name, sig: '1', item: node.name, node }));
+    const result = patchList(box, shown, [{ key: 'n', sig: '1', item: 'n' }, { key: 'b', sig: '1', item: 'b' }], item => box.node(item), { keep: true });
+    expect(box.kids.map(node => node.name)).toEqual(['n', 'b', 'a', 'tail']);
+    expect(result.map(({ key }) => key)).toEqual(['n', 'b', 'a']);
+});
+
+it('홈 첫 묶음: 보관본으로 채우고 이어 읽기는 보관본의 next부터, 새로 받은 첫 묶음은 onFirst로 알린다', async () => {
+    const calls = [];
+    const firsts = [];
+    const api = (name, body) => { calls.push(body.before); return Promise.resolve({ posts: [{ url: body.before ?? 'top' }], actors: [{ ja: '新人', ko: '신인' }], next: 'n2' }); };
+    const pager = createPager(api, 20, (data, filter) => firsts.push([data.posts[0].url, filter]));
+    pager.reset({});
+    pager.seed({ posts: [{ url: 'saved' }], actors: [], works: [], next: 'c1' });
+    expect(pager.posts.map(p => p.url)).toEqual(['saved']);
+    await pager.more();
+    expect(calls).toEqual(['c1']);
+    expect(firsts).toEqual([]);
+    expect((await pager.fresh()).posts[0].url).toBe('top');
+    expect(firsts).toEqual([['top', {}]]);
+    expect(pager.actorBy.get('新人').ko).toBe('신인');
+    const round = pager.round;
+    const late = pager.fresh();
+    pager.reset({ code: 'X' });
+    expect(pager.round).toBe(round + 1);
+    expect(await late).toBeNull();
 });

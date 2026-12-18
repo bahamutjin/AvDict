@@ -127,3 +127,15 @@ it('배우 프로필 주소의 #actor=', () => {
     expect(actorFromHash('#actor=%E0%A4%A')).toBe('');
     expect(sortOf('missing')).toBe('missing');
 });
+
+it('보관본으로 채운 목록은 next부터 이어 읽고, 이미 있는 배우는 다시 넣지 않는다', async () => {
+    const calls = [];
+    const pager = createListPager(async (before) => { calls.push(before); return { items: [{ ja: 'b' }, { ja: 'c' }], next: null }; }, item => item.ja);
+    const round = pager.round;
+    pager.seed([{ ja: 'a' }, { ja: 'b' }], 40);
+    expect(pager.round).toBe(round);
+    expect((await pager.more()).map(item => item.ja)).toEqual(['c']);
+    expect(calls).toEqual([40]);
+    expect(pager.items.map(item => item.ja)).toEqual(['a', 'b', 'c']);
+    expect(pager.done()).toBe(true);
+});

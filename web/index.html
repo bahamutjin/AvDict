@@ -1126,7 +1126,9 @@ const subtitles = createSubtitles({
 });
 const gather = createGather({ api, say, job, watchProgress, pickFolder: async (start) => (await api('choose', { path: start })).path });
 // 보기 전용 PC인지 페이지를 열 때 한 번 묻는다(/api/role). 실패하면 수집용으로 본다.
-const viewer = api('role').then(({ viewer }) => viewer === true, () => false);
+const role = api('role');
+const viewer = role.then(({ viewer }) => viewer === true, () => false);
+const codeVersion = role.then(() => version, () => '');   // 피드 화면 보관본은 이 버전이 같을 때만 쓴다.
 let texts = roleTexts(false);
 viewer.then((on) => {
     texts = roleTexts(on);
@@ -1136,7 +1138,7 @@ viewer.then((on) => {
     $('role').hidden = false;
     if (onFeedTab() && !running) say(texts.hint);
 });
-const feedTab = createFeedTab({ api, say, job, viewer });
+const feedTab = createFeedTab({ api, say, job, viewer, version: codeVersion });
 const check = createCheck({ api, apiWithLogin, say, job, watchProgress, subtitles });
 // 두 탭이 함께 쓴다. 되돌린 뒤 양쪽 목록의 폴더명을 맞춘다.
 createUndo({

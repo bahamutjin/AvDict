@@ -1,6 +1,6 @@
 // 피드의 배우 목록·배우 프로필·저장·팔로우 화면. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
-// ctx = { api(path, body) → Promise(json), postCard(post, index) → HTMLElement, showHome(filter), openOppai(ja) }
-import { activeLabel, bodyTags, imageUrl, isWebUrl, latestRanks, mainPhoto, rankLabel } from './feed-tab.js';
+// ctx = { api(path, body) → Promise(json), postCard(post, index) → HTMLElement, showHome(filter), openOppai(ja), cache?: { read(key), write(key, data) } }
+import { activeLabel, bodyTags, imageUrl, isWebUrl, latestRanks, mainPhoto, patchList, rankLabel } from './feed-tab.js';
 import { parseSizes, sizesLabel } from './body-tags.js';
 
 // ---- 순수 함수(DOM 없이 시험한다) ----
@@ -108,10 +108,17 @@ export function createListPager(load, key = (item) => item) {
     const pager = {
         items: [], next: undefined, loading: false,
         done: () => pager.next === null,
+        get round() { return round; },
         reset() {
             round++;
             seen.clear();
             Object.assign(pager, { items: [], next: undefined, loading: false });
+        },
+        // 받은 것을 이것으로 바꾼다(화면 보관본이나 새로 받은 첫 쪽). 이어 읽기는 next부터
+        seed(items, next) {
+            seen.clear();
+            for (const item of items) seen.add(key(item));
+            Object.assign(pager, { items: [...items], next: next ?? null });
         },
         // 새로 받은 것. 더 읽을 것이 없거나 읽는 중이거나 reset됐으면 null
         async more() {
@@ -292,13 +299,16 @@ function setupPeople(section, ctx) {
     const end = make('div', { className: 'fp-end' });
     list.append(make('h2', { textContent: '배우' }), sorts, gapBar, note, grid, end);
     section.replaceChildren(list, profile);
-    state = { ctx, list, profile, sorts, gapBar, note, grid, sort: 'recent', body: [], gap: '', gapsLoad: null, started: false, opening: 0 };
+    state = { ctx, list, profile, sorts, gapBar, note, grid, sort: 'recent', body: [], gap: '', gapsLoad: null, started: false, opening: 0, region: [] };
     state.enlarge = makeViewer(section);
-    state.pager = createListPager(async (before) => {
+    state.load = async (before) => {
         if (state.sort === 'missing') return missingPage(state, before);
-        const { actors = [], next } = await state.ctx.api('/api/feed-actors', { before, limit: ACTOR_LIMIT, sort: state.sort, body: state.body });
-        return { items: actors, next };
-    }, actor => actor.ja);
+        const cached = isPlain(state) && before === null;   // 최근 언급 순 첫 쪽(몸매 거르기 없음)만 화면 보관
+        const result = await state.ctx.api('/api/feed-actors', { before, limit: ACTOR_LIMIT, sort: state.sort, body: state.body });
+        if (cached) state.ctx.cache?.write('actors', result);
+        return { items: result.actors ?? [], next: result.next };
+    };
+    state.pager = createListPager(state.load, actor => actor.ja);
     state.end = watchEnd(end, () => moreActors(state));
     sorts.append(...SORTS.map(([value, label]) => button(label, () => sortActors(state, value), { value })));
     gapBar.append(...[['', '전체'], ...GAPS].map(([value, label]) => button(label, () => chooseGap(state, value), { value })));
@@ -318,7 +328,40 @@ function sortActors(state, value) {
         { className: 'fp-body', ariaPressed: 'true', title: `${tag} 거르기를 끕니다` })));
     state.pager.reset();
     state.grid.replaceChildren();
-    moreActors(state);
+    state.region = [];
+    firstActors(state);
+}
+
+const isPlain = (state) => state.sort === 'recent' && !state.body.length;
+const actorEntry = (state) => (actor) => ({ key: actor.ja, sig: JSON.stringify(actor), item: actor, node: actorCard(state, actor) });
+
+// 최근 언급 순 첫 쪽은 지난 보관본을 바로 그리고, 뒤에서 새로 받아 바뀐 카드만 고친다.
+// 그대로인 카드는 노드를 건드리지 않아 스크롤 위치가 남는다. 다음 쪽을 이미 읽었으면 밀려난 카드는 지우지 않는다.
+async function firstActors(state) {
+    const { pager, ctx } = state;
+    const round = pager.round;
+    const saved = isPlain(state) && ctx.cache ? await ctx.cache.read('actors') : null;
+    if (round !== pager.round) return;
+    if (!saved?.actors?.length) return moreActors(state);
+    pager.seed(saved.actors, saved.next);
+    state.region = saved.actors.map(actorEntry(state));
+    state.grid.append(...state.region.map(({ node }) => node));
+    drawNote(state);
+    let fresh;
+    try {
+        fresh = await state.load(null);
+    } catch (err) {
+        if (round === pager.round) state.note.textContent = `배우 목록을 새로 읽지 못해 지난 화면을 보여 줍니다. (${err.message})`;
+        return;
+    }
+    if (round !== pager.round) return;
+    const tail = pager.items.slice(state.region.length);
+    const extended = tail.length > 0;
+    const tailKeys = new Set(tail.map(actor => actor.ja));
+    state.region = patchList(state.grid, state.region, fresh.items.filter(actor => !tailKeys.has(actor.ja)).map(actor => ({ key: actor.ja, sig: JSON.stringify(actor), item: actor })),
+        (actor) => actorCard(state, actor), { keep: extended });
+    pager.seed([...state.region.map(({ item }) => item), ...tail], extended ? pager.next : fresh.next);
+    drawNote(state);
 }
 
 // 부족한 순: 언급된 배우를 모두 읽어(최근 언급 순) 부족한 배우만 남기고, ACTOR_LIMIT명씩 보인다.
@@ -365,7 +408,8 @@ function chooseGap(state, gap) {
 
 async function moreActors(state) {
     const { pager, note, grid } = state;
-    if (!pager.items.length) note.textContent = '배우 목록을 읽는 중입니다.';
+    const first = !pager.items.length;
+    if (first) note.textContent = '배우 목록을 읽는 중입니다.';
     let actors;
     try {
         actors = await pager.more();
@@ -374,7 +418,15 @@ async function moreActors(state) {
         return;
     }
     if (!actors) return;
-    grid.append(...actors.map(actor => actorCard(state, actor)));
+    const entries = actors.map(actorEntry(state));
+    if (first) state.region = entries;
+    grid.append(...entries.map(({ node }) => node));
+    drawNote(state);
+}
+
+// 배우 수와 끝 표시. 끝이 아니면 목록 끝을 다시 지켜본다.
+function drawNote(state) {
+    const { pager, note } = state;
     note.textContent = !pager.items.length
         ? (state.sort === 'followed' ? '팔로우한 배우가 없습니다. 배우 카드의 팔로우를 누르세요.'
             : state.sort === 'missing' ? '정보가 부족한 배우가 없습니다.' : '보여 줄 배우가 없습니다.')

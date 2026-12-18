@@ -209,6 +209,22 @@ export function diffRows({ header, key, rows, fillOnly = false }, sheet) {
     return { changes, rows: rows.length, added, updated: changes.length - added, same: matched - (changes.length - added), sheetOnly: existing.size - matched };
 }
 
+// 포털-설정의 시각 줄을 고를지 정한다(안 바뀌면 다시 돌려도 바뀔 줄 0).
+// 내보낸 시각(stamp)은 포털 탭 어디든 보낸 줄이 있을 때, 탭별 바뀐 시각(stamps: 키 → 탭)은 그 탭에 보낸 줄이 있을 때만 남긴다.
+// 시트에 아직 없는 시각 줄은 그대로 보낸다(첫 내보내기 때 지금 시각으로 채움). changedBy: 앞서 비교한 포털 탭 → 보낼 줄 수
+export function stampRows({ rows, key, stamp, stamps = {} }, changedBy, sheet) {
+    const [top = [], ...data] = sheet;
+    const k = top.indexOf(key);
+    const has = new Set(k < 0 ? [] : data.map(row => String(row[k] ?? '')));
+    const any = [...changedBy.values()].some(total => total > 0);
+    return rows.filter((row) => {
+        const name = row[key];
+        if (name !== stamp && !Object.hasOwn(stamps, name)) return true;
+        if (!has.has(name)) return true;
+        return name === stamp ? any : (changedBy.get(stamps[name]) ?? 0) > 0;
+    });
+}
+
 // Turso 결과 → { header, rows(객체) }. SQL NULL은 ''.
 function toTable({ cols, rows }) {
     const header = cols.map(col => col.name).filter(name => name !== '_r');
@@ -300,15 +316,14 @@ export async function mirrorSheets({ envFile, dataDir, dry = true, log = console
         const backup = join(dataDir, 'backup', `sheets-${koreaNow().slice(0, 10).replaceAll('-', '')}`);
         mkdirSync(backup, { recursive: true });
         const tabs = {};
-        let portalChanged = 0;
+        const changedBy = new Map();   // 포털 탭 → 보낼 줄 수
         for (const found of tables) {
-            // 내보낸 시각은 다른 포털 탭이 바뀐 때만 고친다(안 바뀌면 다시 돌려도 바뀔 줄 0).
-            const table = found.stamp && !portalChanged ? { ...found, rows: found.rows.filter(row => row.키 !== found.stamp) } : found;
-            const sheet = await readSheet(target, table.name, send);
-            const file = join(backup, `${table.name}.json`);
+            const sheet = await readSheet(target, found.name, send);
+            const file = join(backup, `${found.name}.json`);
             if (!existsSync(file)) writeFileSync(file, JSON.stringify(sheet), { flag: 'wx' });
+            const table = found.stamp ? { ...found, rows: stampRows(found, changedBy, sheet) } : found;
             const { changes, ...counts } = diffRows(table, sheet);
-            if (table.portal) portalChanged += changes.length;
+            if (table.portal) changedBy.set(table.name, changes.length);
             tabs[table.name] = counts;
             log(`${table.name}: DB ${counts.rows}줄, 새 줄 ${counts.added}, 바뀔 줄 ${counts.updated}, 같음 ${counts.same}, 시트에만 ${counts.sheetOnly}`);
             if (dry) continue;

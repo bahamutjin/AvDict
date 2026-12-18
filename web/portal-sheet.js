@@ -11,10 +11,13 @@ import { activeLabel, galleryOf, latestRanks, mainPhoto, rankLabel } from './fee
 import { isGuessedKo, nameLines, oppaiLines, snsLinks, sortWorks } from './feed-people.js';
 import { SOURCE_AI, SOURCE_COMMUNITY, SOURCE_RULE } from './kana-ko.js';
 
-export const PORTAL_VERSION = 'v1.0';
+export const PORTAL_VERSION = 'v1.1';
 export const PORTAL_DATE = '2026-12-18';
 export const IMAGE_BASE = '이미지 기준 경로';   // 포털-설정에서 사용자가 값을 넣는 줄. AvDict는 값을 보내지 않는다.
 export const STAMP = '내보낸 시각';            // 다른 포털 탭이 바뀐 때만 고친다(안 바뀌면 다시 돌려도 바뀔 줄 0).
+// 탭별 바뀐 시각: 그 탭에 보낸(새·바뀐) 줄이 있을 때만 고친다. 미니앱은 이 값이 달라진 탭만 다시 읽는다.
+export const STAMPED_TABS = ['포털-글', '포털-배우', '포털-작품', '포털-요즘', '포털-이미지'];
+export const tabStamp = name => `${name} 바뀐 시각`;
 export const CELL_LIMIT = 2000000;             // 포털 탭 합계가 이보다 많으면 쓰지 않는다(구글 시트 전체 1000만 칸).
 const MAX_CHARS = 49000;                       // 구글 시트 칸 하나는 50,000자까지
 const ACTOR_WORKS = 60;                        // 배우 프로필 출연작 수(feed-view.js readActor와 같음)
@@ -187,7 +190,11 @@ export const GUIDE = [
     ['탭', '포털-요즘', '요즘 뜨는 배우·작품 각 20개(키: 종류|값). 「순위」는 종류 안의 차례입니다.', '종류: 배우 / 품번'],
     ['탭', '포털-이미지', '이미지 파일 한 줄(키: 상대 경로). 「종류」 글·작품·배우·가슴, 「대상 키」는 그 탭의 키(글 URL·품번·배우 대표 ja), 「순서」는 대상 안의 화면 차례(작은 수부터, 빈 번호가 있을 수 있음), 「파일 크기」는 바이트.', '같은 파일은 처음 나온 대상 한 줄만'],
     ['탭', '포털-이미지 가슴', '종류 「가슴」은 가슴 화면 상세의 사진입니다. 순서: 가슴 사진·얼굴 사진, 가슴 사진 목록, 자주 보는 플레이, 플레이별 갤러리(분류별). 포털-배우 「가슴 사진 수」가 그 배우의 줄 수입니다.', '가슴 배우가 포털-배우에 없으면 대상 키는 가슴 사이트의 일본어명'],
-    ['탭', '포털-설정', '키·값·설명. 「이미지 기준 경로」는 사용자가 휴대폰의 Syncthing 받은 폴더 경로를 넣습니다(AvDict가 덮어쓰지 않음). 「내보낸 시각」은 마지막으로 바뀐 줄을 보낸 한국 시각입니다.', ''],
+    ['탭', '포털-설정', '키·값·설명. 「이미지 기준 경로」는 사용자가 휴대폰의 Syncthing 받은 폴더 경로를 넣습니다(AvDict가 덮어쓰지 않음). 「내보낸 시각」은 마지막으로 바뀐 줄을 보낸 한국 시각입니다. 「포털-… 바뀐 시각」은 탭별 시각입니다(캐시 참고).', ''],
+    ['캐시', '탭별 바뀐 시각', `포털-설정의 ${STAMPED_TABS.map(name => `「${tabStamp(name)}」`).join('')}은 그 탭에 새 줄이나 바뀐 줄을 보낸 한국 시각(YYYY-MM-DD HH:MM)입니다. 보낸 줄이 없으면 고치지 않습니다. 줄이 처음 생길 때는 그때 시각입니다.`, '포털-지침·포털-설정은 탭별 시각이 없습니다(「지침 버전」으로 봅니다).'],
+    ['캐시', '보관', '미니앱은 마지막으로 읽은 탭 내용과 각 탭의 바뀐 시각을 기기에 화면용으로 보관합니다. 보관본은 시트의 사본일 뿐이며 시트에 쓰지 않습니다.', ''],
+    ['캐시', '열 때', '열면 보관본으로 바로 그린 뒤 포털-설정만 읽어, 바뀐 시각이 보관본과 다른 탭만 다시 읽습니다. 보관본이 없거나 「지침 버전」이 다르면 모든 탭을 다시 읽습니다.', ''],
+    ['캐시', '다시 그리기', '다시 읽은 탭은 키별로 보관본과 비교해 바뀐 카드만 다시 그리고, 새 키는 끼워 넣고, 없어진 키는 뺍니다. 스크롤 위치·펼친 카드·입력 중인 검색은 그대로 둡니다.', ''],
 ];
 
 export const guideRows = () => GUIDE.map(([part, item, content, note]) => ({ 키: `${part}|${item}`, 구분: part, 항목: item, 내용: content, 비고: note }));
@@ -199,6 +206,7 @@ export function settingRows({ now, counts }) {
         { 키: '지침 버전', 값: `${PORTAL_VERSION} / ${PORTAL_DATE}`, 설명: '포털-지침 참고' },
         ...Object.entries(counts).map(([name, total]) => ({ 키: `${name} 줄 수`, 값: String(total), 설명: '마지막 내보내기 때 AvDict가 만든 줄 수' })),
         { 키: STAMP, 값: now, 설명: '마지막으로 바뀐 줄을 보낸 한국 시각(바뀐 줄이 없으면 고치지 않음)' },
+        ...STAMPED_TABS.map(name => ({ 키: tabStamp(name), 값: now, 설명: `${name}에 새 줄이나 바뀐 줄을 보낸 한국 시각(보낸 줄이 없으면 고치지 않음). 미니앱은 이 값이 달라진 탭만 다시 읽습니다.` })),
     ];
 }
 
@@ -224,7 +232,7 @@ export function portalTables(portal, { now }) {
         { name: '포털-지침', header: GUIDE_HEADER, rows: guideRows() },
     ];
     const counts = Object.fromEntries(tables.slice(0, 5).map(table => [table.name, table.rows.length]));
-    tables.push({ name: '포털-설정', header: SETTING_HEADER, rows: settingRows({ now, counts }), stamp: STAMP });
+    tables.push({ name: '포털-설정', header: SETTING_HEADER, rows: settingRows({ now, counts }), stamp: STAMP, stamps: Object.fromEntries(STAMPED_TABS.map(name => [tabStamp(name), name])) });
     return tables.map(table => ({ ...table, key: '키', portal: true }));
 }
 

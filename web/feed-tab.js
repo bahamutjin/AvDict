@@ -142,34 +142,131 @@ export function roleTexts(viewer) {
 }
 
 // 홈 피드 묶음을 차례로 읽는다(/api/feed-posts). 거르기를 바꾸면 처음부터 다시 읽고, 늦게 온 옛 응답은 버린다.
-export function createPager(api, limit = 20) {
+// onFirst(응답, 거르기): 첫 묶음을 받을 때마다 부른다(화면 보관용).
+export function createPager(api, limit = 20, onFirst = () => {}) {
     let round = 0;
+    const learn = ({ actors = [], works = [] }) => {
+        for (const actor of actors) pager.actorBy.set(actor.ja, actor);
+        for (const work of works) pager.workBy.set(work.code, work);
+    };
     const pager = {
         posts: [], actorBy: new Map(), workBy: new Map(), filter: {}, next: undefined, loading: false,
         done: () => pager.next === null,
+        get round() { return round; },
         reset(filter = {}) {
             round++;
             Object.assign(pager, { posts: [], filter, next: undefined, loading: false });
+            return round;
+        },
+        // 보관본(지난번 첫 묶음)으로 채운다. 이어 읽기는 보관본의 next부터
+        seed(data) {
+            learn(data);
+            Object.assign(pager, { posts: [...data.posts], next: data.next ?? null });
+        },
+        // 첫 묶음을 새로 받는다(보관본을 보인 뒤 비교용). 거르기가 바뀌었으면 null
+        async fresh() {
+            const mine = round;
+            const data = await api('feed-posts', { before: null, limit, filter: pager.filter });
+            if (mine !== round) return null;
+            learn(data);
+            onFirst(data, pager.filter);
+            return data;
         },
         // 새로 받은 글. 더 읽을 것이 없거나 읽는 중이거나 거르기가 바뀌었으면 null
         async more() {
             if (pager.loading || pager.done()) return null;
             const mine = round;
+            const before = pager.next ?? null;
             pager.loading = true;
             try {
-                const { posts, actors = [], works = [], next } = await api('feed-posts', { before: pager.next ?? null, limit, filter: pager.filter });
+                const data = await api('feed-posts', { before, limit, filter: pager.filter });
                 if (mine !== round) return null;
-                for (const actor of actors) pager.actorBy.set(actor.ja, actor);
-                for (const work of works) pager.workBy.set(work.code, work);
-                pager.posts.push(...posts);
-                pager.next = next ?? null;
-                return posts;
+                learn(data);
+                if (before === null) onFirst(data, pager.filter);
+                pager.posts.push(...data.posts);
+                pager.next = data.next ?? null;
+                return data.posts;
             } finally {
                 if (mine === round) pager.loading = false;
             }
         },
     };
     return pager;
+}
+
+// ---- 화면 보관(처음 보이는 화면을 지난번 응답으로 바로 그리고, 뒤에서 새로 받아 바뀐 카드만 고친다) ----
+
+// 보관한 기록이 지금 코드 버전의 것일 때만 자료를 돌려준다. 버전이 다르면 버린다(null).
+export const cachedData = (record, version) => (record && version && record.version === version ? record.data : null);
+
+// 응답을 브라우저(IndexedDB)에 키별로 보관한다. 화면용 사본일 뿐이라 서버 자료가 정본이다.
+// version: 코드 버전(Promise<string>). 비었거나 IndexedDB를 못 쓰면 보관하지 않는다.
+export function createScreenCache(version, idb = globalThis.indexedDB) {
+    const db = new Promise((resolve) => {
+        if (!idb) return resolve(null);
+        const req = idb.open('avdict-screens', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('screens');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+    }).catch(() => null);
+    async function run(mode, work) {
+        const base = await db;
+        if (!base) return undefined;
+        return new Promise((resolve) => {
+            try {
+                const req = work(base.transaction('screens', mode).objectStore('screens'));
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve(undefined);
+            } catch {
+                resolve(undefined);
+            }
+        });
+    }
+    return {
+        async read(key) {
+            const [record, now] = await Promise.all([run('readonly', store => store.get(key)), version]);
+            return cachedData(record, now);
+        },
+        async write(key, data) {
+            const now = await version;
+            if (now) await run('readwrite', store => store.put({ version: now, at: Date.now(), data }, key));
+        },
+    };
+}
+
+// 키별 비교. before·after: [{ key, sig }]. list는 after 순서로 same(그대로)·changed(바뀜)·added(새로), removed는 사라진 키
+export function diffKeyed(before, after) {
+    const old = new Map(before.map(({ key, sig }) => [key, sig]));
+    const keys = new Set(after.map(({ key }) => key));
+    return {
+        list: after.map(({ key, sig }) => ({ key, state: !old.has(key) ? 'added' : old.get(key) === sig ? 'same' : 'changed' })),
+        removed: before.filter(({ key }) => !keys.has(key)).map(({ key }) => key),
+    };
+}
+
+// 목록 맨 앞의 카드들(shown: [{ key, sig, item, node }], 화면 순서)을 새 목록(after: [{ key, sig, item }])에 맞춘다.
+// 그대로인 카드는 노드를 건드리지 않아 펼친 상태가 남고, 바뀐 카드만 render로 다시 그린다.
+// keep: 사라진 카드를 지우지 않고 뒤에 남긴다(다음 묶음을 이미 읽어 밀려난 것일 수 있을 때). 돌려주는 값이 새 shown이다.
+export function patchList(container, shown, after, render, { keep = false } = {}) {
+    const { list, removed } = diffKeyed(shown, after);
+    const old = new Map(shown.map(entry => [entry.key, entry]));
+    const kept = keep ? removed.map(key => old.get(key)) : [];
+    if (!keep) for (const key of removed) old.get(key).node.remove();
+    const next = list.map(({ key, state }, i) => {
+        const { sig, item } = after[i];
+        if (state === 'same') return { ...old.get(key), item };
+        const node = render(item);
+        if (state === 'changed') old.get(key).node.replaceWith(node);
+        return { key, sig, item, node };
+    });
+    const ordered = [...next, ...kept];
+    // 이미 제자리인 노드는 옮기지 않는다(옮기면 재생 중인 움짤이 멈춘다).
+    let ref = container.firstChild;
+    for (const { node } of ordered) {
+        if (node === ref) ref = node.nextSibling;
+        else container.insertBefore(node, ref);
+    }
+    return ordered;
 }
 
 const TAGS = 12;
@@ -195,8 +292,13 @@ const photo = (path, alt, onerror) => (isClip(path)
 // 'mount': 배우 목록을 처음 열며 그 배우 프로필로(mountPeople이 주소를 읽는다), 'open': 프로필만 연다, '': 주소에 배우가 없다
 export const hashAction = (hash, started) => (!actorFromHash(hash) ? '' : started ? 'open' : 'mount');
 
-export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }) {
-    const pager = createPager(api);
+// version: 코드 버전(Promise<string>). 화면 보관본은 이 값이 같을 때만 쓴다.
+export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), version = Promise.resolve('') }) {
+    const cache = createScreenCache(version);
+    const plain = (filter = {}) => !filter.actor && !filter.code;
+    // 거르지 않은 홈 첫 묶음만 보관한다.
+    const pager = createPager(api, 20, (data, filter) => { if (plain(filter)) cache.write('posts', data); });
+    let region = [];   // 홈 첫 묶음 카드 [{ key, sig, item, node }]. 새 응답과 비교할 때 쓴다.
     let admin = null;   // /api/feed-admin 응답
     let started = false;
     let photos = [];   // 크게 보는 사진 목록
@@ -219,7 +321,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
     const showHome = (filter) => home(filter);
     const oppaiCtx = { api: (path, body) => api(path.replace(/^\/api\//, ''), body), openActor: (ja) => openProfile(ja) };
     const showOppai = (ja) => { go('feedOppai'); openOppai($('feedOppai'), oppaiCtx, ja); };
-    const people = { api: (path, body) => known(path.replace(/^\/api\//, ''), body), postCard: (post) => postCard(post), showHome, openOppai: showOppai };
+    const people = { api: (path, body) => known(path.replace(/^\/api\//, ''), body), postCard: (post) => postCard(post), showHome, openOppai: showOppai, cache };
     const openProfile = (ja) => { go('feedActors', false); openActor($('feedActors'), people, ja).catch(err => say(err.message, true)); };
     let peopleStarted = false;   // 배우 목록을 연 적이 있는지(처음 열 때만 mountPeople이 주소의 #actor=를 읽는다)
     // 주소의 #actor= 배우 프로필을 연다(배우 메뉴가 골라진다).
@@ -270,15 +372,46 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
     }
 
     // 홈 피드를 처음부터. filter: { actor } 또는 { code }
-    function home(filter = {}) {
-        pager.reset(filter);
+    // 거르지 않은 홈은 지난 첫 묶음(보관본)을 바로 그리고, 뒤에서 새로 받아 바뀐 카드만 고친다.
+    async function home(filter = {}) {
+        const mine = pager.reset(filter);
+        region = [];
         summaries.disconnect();
         $('feedCards').replaceChildren();
         const tag = filter.actor ? `#${nameOf(filter.actor)}` : filter.code ? `#${filter.code}` : '';
         $('feedFilter').hidden = !tag;
         $('feedFilter').firstElementChild.textContent = `${tag} 글만 보는 중`;
         go('feedHome');
-        more();
+        const saved = plain(filter) ? await cache.read('posts') : null;
+        if (mine !== pager.round) return;
+        if (!saved?.posts?.length) return more();
+        pager.seed(saved);
+        region = saved.posts.map(postEntry).map(entry => ({ ...entry, node: postCard(entry.item) }));
+        $('feedCards').append(...region.map(({ node }) => node));
+        await drawCount();
+        revalidate(mine);
+    }
+    const postEntry = (post) => ({ key: post.url, sig: postSig(post), item: post });
+    // 카드 모양을 바꾸는 값: 글 자체, 태그에 보이는 배우 이름, 품번의 작품 정보(표지·LTX·언급 수)
+    const postSig = (post) => JSON.stringify([post, post.actors.map(ja => pager.actorBy.get(ja)?.ko ?? ''), post.codes.map(code => pager.workBy.get(code) ?? null)]);
+
+    // 보관본을 그린 뒤 첫 묶음을 새로 받아 비교한다. 다음 묶음을 이미 읽었으면 밀려난 카드는 지우지 않는다.
+    async function revalidate(mine) {
+        let data;
+        try {
+            data = await pager.fresh();
+        } catch (err) {
+            if (mine === pager.round) say(`피드를 새로 읽지 못해 지난 화면을 보여 줍니다. (${err.message})`, true);
+            return;
+        }
+        if (!data || mine !== pager.round) return;
+        const tail = pager.posts.slice(region.length);
+        const extended = tail.length > 0;
+        const tailKeys = new Set(tail.map(post => post.url));
+        region = patchList($('feedCards'), region, data.posts.filter(post => !tailKeys.has(post.url)).map(postEntry), postCard, { keep: extended });
+        pager.posts = [...region.map(({ item }) => item), ...tail];
+        if (!extended) pager.next = data.next ?? null;
+        await drawCount();
     }
 
     async function more() {
@@ -293,7 +426,14 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
             return;
         }
         if (!posts) return;
-        $('feedCards').append(...posts.map(postCard));
+        const entries = posts.map(postEntry).map(entry => ({ ...entry, node: postCard(entry.item) }));
+        if (first) region = entries;
+        $('feedCards').append(...entries.map(({ node }) => node));
+        await drawCount();
+    }
+
+    // 글 수와 끝 표시. 끝이 아니면 목록 끝을 다시 지켜본다.
+    async function drawCount() {
         const { empty } = roleTexts(await viewer);
         // 배우·품번으로 걸렀는데 글이 없으면(마스터에만 있는 배우·품번) 그렇다고 알린다.
         const none = pager.filter?.code ? `${pager.filter.code} 품번의 글이 없습니다.` : pager.filter?.actor ? '이 배우의 글이 없습니다.' : empty;
@@ -319,17 +459,31 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false) }
         for (const node of $('feedTrendingList').querySelectorAll('.body button')) node.ariaPressed = String(chosenTags.includes(node.textContent));
     });
 
-    async function loadTrending() {
-        const { actors } = await api('feed-trending', {});
+    // 요즘 뜨는 배우: 보관본이 있으면 먼저 그리고, 새로 받으면 바뀐 줄만 고친다.
+    let trends = [];   // [{ key, sig, item, node }]
+    function trendItem(actor) {
+        const path = mainPhoto(actor.images ?? []);
+        const pick = button('', () => openProfile(actor.ja), { className: 'who', title: actor.ja });
+        pick.append(path ? photo(path, '', ({ target }) => target.remove()) : make('span', { className: 'blank', textContent: '?' }),
+            make('span', {}, make('strong', { textContent: actor.ko || actor.ja }), make('small', { textContent: `최근 30일 글 ${count(actor.recent ?? 0)}개` })));
+        return make('li', {}, pick, bodyBadges(actor.sizes));
+    }
+    function drawTrending(actors) {
         for (const actor of actors) pager.actorBy.set(actor.ja, actor);
-        $('feedTrendingList').replaceChildren(...actors.slice(0, TRENDING).map((actor) => {
-            const path = mainPhoto(actor.images ?? []);
-            const pick = button('', () => openProfile(actor.ja), { className: 'who', title: actor.ja });
-            pick.append(path ? photo(path, '', ({ target }) => target.remove()) : make('span', { className: 'blank', textContent: '?' }),
-                make('span', {}, make('strong', { textContent: actor.ko || actor.ja }), make('small', { textContent: `최근 30일 글 ${count(actor.recent ?? 0)}개` })));
-            return make('li', {}, pick, bodyBadges(actor.sizes));
-        }));
-        if (!actors.length) $('feedTrendingList').replaceChildren(make('li', { textContent: '아직 없습니다.' }));
+        if (!actors.length) {
+            trends = [];
+            $('feedTrendingList').replaceChildren(make('li', { textContent: '아직 없습니다.' }));
+            return;
+        }
+        if (!trends.length) $('feedTrendingList').replaceChildren();
+        trends = patchList($('feedTrendingList'), trends, actors.slice(0, TRENDING).map(actor => ({ key: actor.ja, sig: JSON.stringify(actor), item: actor })), trendItem);
+    }
+    async function loadTrending() {
+        const saved = trends.length ? null : await cache.read('trending');
+        if (saved?.actors?.length && !trends.length) drawTrending(saved.actors);
+        const data = await api('feed-trending', {});
+        cache.write('trending', data);
+        drawTrending(data.actors);
     }
 
     async function loadAdmin() {

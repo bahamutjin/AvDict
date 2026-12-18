@@ -4,10 +4,10 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { feedSchema } from '../web/feed-schema.js';
-import { diffRows } from '../web/sheet-mirror.js';
+import { diffRows, stampRows } from '../web/sheet-mirror.js';
 import { oppaiSections } from '../web/feed-oppai.js';
 import { readOppaiDetail, readOppaiImages } from '../web/feed-view.js';
-import { ACTOR_HEADER, cellCount, IMAGE_BASE, imageRefs, POST_HEADER, portalTables, readPortal, relative, STAMP, WORK_HEADER } from '../web/portal-sheet.js';
+import { ACTOR_HEADER, cellCount, IMAGE_BASE, imageRefs, POST_HEADER, portalTables, readPortal, relative, STAMP, STAMPED_TABS, tabStamp, WORK_HEADER } from '../web/portal-sheet.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
@@ -158,4 +158,42 @@ it('가슴 사진: 전체를 한 번에 읽은 것과 상세 화면이 같고, �
     expect(shown.chest.map(image => image.url)).toEqual(['c1']);
     expect(shown.plays.map(p => [p.name, p.images.map(image => image.url)])).toEqual([['A', ['p1']]]);
     expect(shown.gallery.map(g => [g.group, g.images.map(image => image.url)])).toEqual([['B', ['g1', 'g3', 'g4']], ['A', ['g2']]]);
+});
+
+it('포털-설정 탭별 바뀐 시각: 그 탭에 보낸 줄이 있을 때만 고치고, 시트에 없으면 지금 시각으로 채운다', () => {
+    const portal = { posts: [], postActors: new Map(), postWorks: new Map(), actors: [], works: [], trending: { actors: [], works: [] }, oppai: [], fileSizes: new Map() };
+    const settings = portalTables(portal, { now: '2026-12-18 10:00' }).at(-1);
+    expect(STAMPED_TABS).toEqual(['포털-글', '포털-배우', '포털-작품', '포털-요즘', '포털-이미지']);
+    for (const name of STAMPED_TABS) expect(settings.rows.find(row => row.키 === tabStamp(name))?.값).toBe('2026-12-18 10:00');
+    const keys = table => table.map(row => row.키).filter(key => key === STAMP || key.endsWith(' 바뀐 시각'));
+
+    // 첫 내보내기: 시트에 시각 줄이 없으면 바뀐 탭이 없어도 모두 보낸다.
+    expect(keys(stampRows(settings, new Map(STAMPED_TABS.map(name => [name, 0])), [['키', '값', '설명']]))).toEqual([STAMP, ...STAMPED_TABS.map(tabStamp)]);
+
+    // 시트에 있으면 보낸 줄이 있는 탭의 시각과 내보낸 시각만 남는다.
+    const sheet = [['키', '값', '설명'], ...[STAMP, ...STAMPED_TABS.map(tabStamp)].map(key => [key, '2026-12-17 09:00', ''])];
+    const changed = new Map([['포털-글', 3], ['포털-배우', 0], ['포털-작품', 0], ['포털-요즘', 0], ['포털-이미지', 0], ['포털-지침', 0]]);
+    expect(keys(stampRows(settings, changed, sheet))).toEqual([STAMP, tabStamp('포털-글')]);
+    expect(diffRows({ ...settings, rows: stampRows(settings, changed, sheet) }, sheet).changes.map(change => change.id.split('\u0001')[0]))
+        .toEqual(expect.arrayContaining([STAMP, tabStamp('포털-글')]));
+    // 아무 탭도 안 바뀌면 시각 줄은 하나도 보내지 않는다(다른 설정 줄은 그대로 비교).
+    const none = stampRows(settings, new Map([...changed].map(([name]) => [name, 0])), sheet);
+    expect(keys(none)).toEqual([]);
+    expect(none.some(row => row.키 === IMAGE_BASE)).toBe(true);
+    // 지침만 바뀌면 내보낸 시각만 고친다.
+    expect(keys(stampRows(settings, new Map([...changed].map(([name]) => [name, name === '포털-지침' ? 1 : 0])), sheet))).toEqual([STAMP]);
+});
+
+it('포털-지침: 캐시 규칙은 「캐시|…」 키로 넣어 사용자가 넣은 「화면|…」 줄과 겹치지 않는다', () => {
+    const portal = { posts: [], postActors: new Map(), postWorks: new Map(), actors: [], works: [], trending: { actors: [], works: [] }, oppai: [], fileSizes: new Map() };
+    const guide = portalTables(portal, { now: '2026-12-18 10:00' }).find(table => table.name === '포털-지침');
+    const cache = guide.rows.filter(row => row.키.startsWith('캐시|'));
+    expect(cache.map(row => row.항목)).toEqual(['탭별 바뀐 시각', '보관', '열 때', '다시 그리기']);
+    expect(cache.find(row => row.항목 === '보관').내용).toContain('시트에 쓰지 않습니다');
+    expect(guide.rows.some(row => row.키.startsWith('화면|'))).toBe(false);
+    // 시트에만 있는 사용자 줄은 보내지 않는다(지우지 않음).
+    const sheet = [guide.header, ...guide.rows.map(row => guide.header.map(title => row[title])), ['화면|라이트 모드(v1.1)', '화면', '라이트 모드(v1.1)', '사용자 내용', '']];
+    const result = diffRows(guide, sheet);
+    expect(result.changes).toEqual([]);
+    expect(result.sheetOnly).toBe(1);
 });
