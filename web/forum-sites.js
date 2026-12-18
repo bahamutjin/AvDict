@@ -3,7 +3,8 @@
 import { parseBakusaiList, parseBakusaiThread } from './bakusai.js';
 import { parseEtolandList, parseEtolandPost } from './etoland.js';
 
-const CODE = /(?<![A-Za-z0-9-])[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
+// 앞 숫자 접두 3자리(300NTK-387)까지 품번으로 본다. 접두 앞에 영문·숫자가 붙으면 품번으로 보지 않는다(web/scan.js extractCode 참고).
+const CODE = /(?<![A-Za-z0-9-])(?:\d{3})?[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
 // 제목의 'sone 991', 'SONE991'처럼 -가 빠진 품번(숫자 3~5자리). 제목에서만 찾는다.
 const LOOSE = /(?<![A-Za-z0-9-])([A-Z]{2,6})[\s-]?(\d{3,5})(?![A-Za-z0-9])/g;
 

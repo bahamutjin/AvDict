@@ -242,7 +242,7 @@ async function subtitles({ scanId, index, again }) {
 
 // 조회는 동기 방식(curl)이라 서버가 멈추지 않도록 CLI를 별도 프로세스로 실행한다.
 async function lookup(code, source = 'auto', again = false) {
-    if (!/^([A-Z]{2,}-\d{2,}|FC2-PPV-\d{5,})$/.test(code || '')) throw new Error('품번 형식이 아닙니다.');
+    if (!/^((\d{3})?[A-Z]{2,}-\d{2,}|FC2-PPV-\d{5,})$/.test(code || '')) throw new Error('품번 형식이 아닙니다.');
     const result = await run(process.execPath, [CLI, code, '--json', '--lang', 'kr', '--source', source, ...(again ? ['--refresh'] : [])]);
     if (result.code === 0) return { status: 'found', data: JSON.parse(result.stdout) };
 

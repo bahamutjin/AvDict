@@ -158,6 +158,6 @@ export function parseKskPost(html) {
         });
     }
     const text = bodyText($, content).join('\n');
-    const codes = [...new Set([...text.matchAll(/\b([A-Z]{2,6})-(\d{2,5})\b/g)].map(m => `${m[1]}-${m[2]}`))];
+    const codes = [...new Set([...text.matchAll(/\b(\d{3}[A-Z]{2,6}|[A-Z]{2,6})-(\d{2,5})\b/g)].map(m => `${m[1]}-${m[2]}`))];
     return { title, date, category, image, actors, codes, text };
 }

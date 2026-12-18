@@ -4,9 +4,12 @@ import { rootOf, upperDrive } from './paths.js';
 
 // 하이픈이 있는 품번을 우선한다. 예: hhd800.com@SSIS-001 → SSIS-001
 // 하이픈이 없으면 part01 같은 이름을 피하려고 숫자 3자리 이상만 인정한다.
+// 앞 숫자 접두(MGS 素人 품번 300NTK-387, 259LUXU-1497 등): 하이픈이 있는 꼴에서 영문 바로 앞에 붙은 숫자 3자리만 품번에 넣는다.
+// 접두 앞에 영문·숫자가 오면(20240510SSIS-001, 1080SSIS-001) 접두로 보지 않고 예전처럼 영문부터 품번으로 본다.
+// 하이픈 없는 꼴(118abp00123 같은 FANZA cid)은 접두를 넣지 않는다(예전 그대로 ABP-00123).
 const PATTERNS = [
-    /(?<![A-Za-z])([A-Za-z]{2,})-(\d{2,})/,
-    /(?<![A-Za-z])([A-Za-z]{2,})(\d{3,})/,
+    /(?:(?<![A-Za-z\d])(?<num>\d{3}))?(?<![A-Za-z])(?<letters>[A-Za-z]{2,})-(?<digits>\d{2,})/,
+    /(?<![A-Za-z])(?<letters>[A-Za-z]{2,})(?<digits>\d{3,})/,
 ];
 
 export function extractCode(name) {
@@ -15,8 +18,8 @@ export function extractCode(name) {
         return number ? `FC2-PPV-${number}` : null;
     }
     for (const pattern of PATTERNS) {
-        const match = name.match(pattern);
-        if (match) return `${match[1].toUpperCase()}-${match[2]}`;
+        const { num = '', letters, digits } = name.match(pattern)?.groups ?? {};
+        if (letters) return `${num}${letters.toUpperCase()}-${digits}`;
     }
     return null;
 }

@@ -13,7 +13,7 @@ import { toCsv, toRows } from './history.js';
 const run = promisify(execFile);
 const DATE = /(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})/;
 const DATE_LINE = new RegExp(`[:：]\\s*${DATE.source}`);
-const CODE_START = /^\s*(?:FC2|[a-z]{2,})[-_\s]*\d/i;
+const CODE_START = /^\s*(?:FC2|(?:\d{3})?[a-z]{2,})[-_\s]*\d/i;
 const DASH = /[-－―ー—–‐一]/;
 const KANA_KANJI = /[\u3040-\u30ff\u3400-\u9fff]/;
 const HANGUL = /[\uac00-\ud7a3]/g;

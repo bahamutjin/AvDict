@@ -10,7 +10,8 @@
 import { load } from 'cheerio';
 
 const POST = /^https:\/\/nanjotona\.blog\.jp\/archives\/\d+\.html$/;
-const CODE = /(?<![A-Za-z0-9-])[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
+// 앞 숫자 접두 3자리(300NTK-387)까지 품번으로 본다. 접두 앞에 영문·숫자가 붙으면 품번으로 보지 않는다(web/scan.js extractCode 참고).
+const CODE = /(?<![A-Za-z0-9-])(?:\d{3})?[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
 const IMAGE = /^https?:\/\/[^\s"'<>]+\.(?:jpe?g|png|webp|gif)(?:\?[^\s"'<>]*)?$/i;
 
 const clean = text => text.replace(/\s+/g, ' ').trim();

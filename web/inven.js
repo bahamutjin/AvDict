@@ -10,7 +10,8 @@ import { load } from 'cheerio';
 
 const BOARD = 'https://www.inven.co.kr/board/webzine/2097';
 const POST = /^https:\/\/www\.inven\.co\.kr\/board\/webzine\/2097\/(\d+)$/;
-const CODE = /(?<![A-Za-z0-9-])[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
+// 앞 숫자 접두 3자리(300NTK-387)까지 품번으로 본다. 접두 앞에 영문·숫자가 붙으면 품번으로 보지 않는다(web/scan.js extractCode 참고).
+const CODE = /(?<![A-Za-z0-9-])(?:\d{3})?[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
 // 한국어명(日本語名): '카와키타 사이카(河北彩花)'
 const NAMED = /([가-힣]{2,6}(?: [가-힣]{1,6}){0,2})\s?[(（]([\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー・]{2,12})[)）]/gu;
 

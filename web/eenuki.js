@@ -66,6 +66,6 @@ export function parseEenukiPost(html, known = new Set()) {
 
     const actor = actorOf(title, known);
     const tweets = actor ? parseTweets($, body, actor) : [];
-    const codes = [...new Set([title, ...tweets.map(({ text }) => text)].join('\n').match(/\b[A-Z]{2,6}-\d{3,5}\b/g))];
+    const codes = [...new Set([title, ...tweets.map(({ text }) => text)].join('\n').match(/\b(?:\d{3})?[A-Z]{2,6}-\d{3,5}\b/g))];
     return { title, date, image, actor, codes, images, tweets };
 }

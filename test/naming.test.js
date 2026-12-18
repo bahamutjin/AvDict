@@ -166,6 +166,8 @@ describe('titleBody', () => {
         [{ id: 'SSIS-001', title: 'SSIS-001 3日間。 葵つかさ 乙白さやか', actresses: ['葵つかさ（別名）', '乙白さやか'] }, '3日間。'],
         [{ id: 'SSIS-001', title: '葵つかさの休日', actresses: ['葵つかさ'] }, '葵つかさの休日'],
         [{ id: 'FC2-PPV-4445826', title: 'FC2-PPV-4445826', actresses: [] }, ''],
+        [{ id: '529STCV-396', title: 'STCV-396 【白GAL】', actresses: [] }, '【白GAL】'],
+        [{ id: 'STCV-396', title: '529STCV-396 【白GAL】', actresses: [] }, '【白GAL】'],
     ])('품번과 끝의 배우명을 뗀다: %o', (data, body) => expect(titleBody(data)).toBe(body));
 
     it('한국어 제목은 번역하지 않는다', () => {

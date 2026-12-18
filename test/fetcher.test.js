@@ -182,6 +182,31 @@ describe('fetcher.js', () => {
         expect(setCache).toHaveBeenCalledWith('SSIS-001', expect.objectContaining({ source: 'JAVBUS' }), 'javbus');
     });
 
+    it('search: 앞 숫자 접두 품번은 그대로 찾고, 없으면 숫자를 뗀 품번으로 같은 사이트에서 한 번 더 찾는다', async () => {
+        execFileSync.mockImplementation((_file, args) => {
+            const command = args.at(-1);
+            if (command === 'https://www.javbus.com/300NTK-387') return response(MOCK_404_HTML);
+            if (command === 'https://www.javbus.com/NTK-387') return response(MOCK_JAVBUS_HTML.replaceAll('SSIS-001', 'NTK-387'));
+            throw new Error(`Unexpected command: ${command}`);
+        });
+
+        const result = await search('300NTK-387', 'zh', 'javbus');
+
+        expect(result.id).toBe('NTK-387');
+        expect(execFileSync).toHaveBeenCalledTimes(2);
+        expect(setCache).toHaveBeenCalledWith('300NTK-387', expect.objectContaining({ source: 'JAVBUS' }), 'javbus');
+    });
+
+    it('search: 접두 없는 품번과 접두 품번으로 찾은 경우에는 다시 찾지 않는다', async () => {
+        execFileSync.mockReturnValue(response(MOCK_404_HTML));
+        expect(await search('SSIS-001', 'zh', 'javbus')).toBeNull();
+        expect(execFileSync).toHaveBeenCalledTimes(1);
+
+        execFileSync.mockClear().mockReturnValue(response(MOCK_JAVBUS_HTML.replaceAll('SSIS-001', '300NTK-387')));
+        expect((await search('300NTK-387', 'zh', 'javbus')).id).toBe('300NTK-387');
+        expect(execFileSync).toHaveBeenCalledTimes(1);
+    });
+
     it('search：手动指定数据源未命中时不会回退到其他数据源', async () => {
         execFileSync.mockImplementation((_file, args) => {
             const command = args.at(-1);

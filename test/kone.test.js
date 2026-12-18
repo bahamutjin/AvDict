@@ -103,3 +103,12 @@ it('품번 바로 뒤의 v 한 글자(LTX 영상 표시)는 받고, 낱말·버�
     expect(extractCodes('Ltx 모파 줄리아 모음 v45 344gb julia')).toEqual([]);
     expect(extractCodes('LTX MEYD-607 [4.27GB]')).toEqual(['MEYD-607']);
 });
+
+it('앞 숫자 접두 품번: 하이픈·공백으로 나뉜 꼴은 숫자 3자리까지, 붙여 쓴 cid 꼴은 예전처럼 접두를 뗀다', () => {
+    expect(extractCodes('[삭제] 300NTK-387 아야노 퍼플')).toEqual(['300NTK-387']);
+    expect(extractCodes('세나 히카리 FC2PPV-2714057(726ANKK-009) 리뉴얼')).toEqual(['FC2-PPV-2714057', '726ANKK-009']);
+    expect(extractCodes('259LUXU 1497 사장')).toEqual(['259LUXU-1497']);
+    expect(extractCodes('118abp00123')).toEqual(['ABP-00123']);
+    expect(extractCodes('20240510SSIS-001 1080SSIS-002')).toEqual(['SSIS-001', 'SSIS-002']);
+    expect(extractCodes('500GB 123 모음')).toEqual([]);
+});

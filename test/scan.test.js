@@ -17,6 +17,22 @@ describe('extractCode', () => {
         ['part01', null],
         ['정리 완료', null],
         ['신카와 소라(B87-W57-H86)', null],
+        // 앞 숫자 접두(MGS 素人): 하이픈 꼴이면 숫자 3자리까지 품번
+        ['[삭제] 300NTK-387 AAA(아쉽) 제목', '300NTK-387'],
+        ['[삭제]529STCV-396 AAAA 제목', '529STCV-396'],
+        ['259luxu-1497 AAAA', '259LUXU-1497'],
+        ['G:\\AV\\459TEN-059 AAAAA', '459TEN-059'],
+        // 하이픈 없는 FANZA cid는 접두를 떼던 예전 그대로
+        ['118abp00123', 'ABP-00123'],
+        ['1sdab00123', 'SDAB-00123'],
+        ['h_1234abc00123', 'ABC-00123'],
+        // 숫자가 3자리가 아니거나 앞에 영문·숫자가 붙으면 접두로 보지 않음
+        ['20240510SSIS-001', 'SSIS-001'],
+        ['1080SSIS-001', 'SSIS-001'],
+        ['13DSVR-1234', 'DSVR-1234'],
+        ['hhd800.com@SSIS-001', 'SSIS-001'],
+        ['x300NTK-387', 'NTK-387'],
+        ['FC2-PPV-1234567 300NTK-387', 'FC2-PPV-1234567'],
     ])('%s → %s', (name, code) => expect(extractCode(name)).toBe(code));
 });
 

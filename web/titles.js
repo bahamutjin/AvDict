@@ -3,8 +3,9 @@ import { cleanName } from '../lib/actress.js';
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // 번역할 본문: 앞의 품번과 끝의 배우명(읽는 법 포함)을 뗀다.
+// 품번의 앞 숫자 접두는 떼고 찾는다. 300NTK-387로 찾았어도 사이트 제목은 'NTK-387 …'일 수 있다(lib/fetcher.js search).
 export function titleBody({ id, title, actresses }) {
-    const body = title.replace(new RegExp(`^.*?${escape(id)}(?!\\d)[\\s\\-:\\[\\]()｜|]*`, 'i'), '').trim();
+    const body = title.replace(new RegExp(`^.*?${escape(id.replace(/^\d+(?=[A-Z])/i, ''))}(?!\\d)[\\s\\-:\\[\\]()｜|]*`, 'i'), '').trim();
     const names = actresses.map(cleanName).filter(Boolean).map(escape);
     if (!names.length) return body;
     return body.replace(new RegExp(`(?:\\s+(?:${names.join('|')})(?:\\s+[ぁ-んー]+)?)+$`), '').trim() || body;

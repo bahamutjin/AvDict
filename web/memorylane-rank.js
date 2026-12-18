@@ -6,7 +6,7 @@ import { load } from 'cheerio';
 
 const ORIGIN = 'https://memory-lane.co.kr';
 const HEAD = /^(\d{1,3})위\s+(.+\))$/;
-const CODE = /^[A-Z]{2,6}-\d{2,5}$/;
+const CODE = /^(?:\d{3})?[A-Z]{2,6}-\d{2,5}$/;
 
 // '한국어명(Roman, 일본어명)'. 'JULIA'처럼 로마자가 활동명이면 '줄리아(JULIA)'로만 적는다.
 function nameOf(text) {
@@ -88,7 +88,7 @@ export function parseMemoryLaneRanking(html) {
         const m = $(el).text().trim().match(HEAD);
         if (!m) return null;
         // 품번 순위의 '1위 MIDA-039(카에데 카렌, 아라타 아리나)'
-        const work = m[2].match(/^([A-Z]{2,6}-\d{2,5})\(([^(),]+)/);
+        const work = m[2].match(/^((?:\d{3})?[A-Z]{2,6}-\d{2,5})\(([^(),]+)/);
         const name = work ? { code: work[1], ko: work[2].trim() } : nameOf(m[2]);
         return name && { rank: Number(m[1]), ...name };
     };

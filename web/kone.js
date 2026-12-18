@@ -15,12 +15,14 @@ function postDate(raw, today) {
 }
 
 // 품번 바로 뒤의 v 한 글자(START-630v처럼 LTX 영상 표시)는 받는다. 뒤에 글자나 숫자가 더 오면 받지 않는다.
+// 앞 숫자 접두(300NTK-387, 259LUXU 1497): 영문 바로 앞의 숫자 3자리는 하이픈·공백으로 나뉜 꼴에서만 품번에 넣는다(web/scan.js extractCode와 같은 규칙).
+// 붙여 쓴 꼴(118abp00123 같은 FANZA cid)은 예전처럼 접두를 뗀다.
 export function extractCodes(title) {
     const codes = new Set();
-    const pattern = /(?<![a-z])(?:FC2[-_ ]*(?:PPV[-_ ]*)?(\d{5,})|([a-z]{2,})(?:[-\s]+(\d{2,})|(\d{3,})))v?(?![a-z\d]|\.\d)/gi;
-    for (const [, fc2, prefix, separated, joined] of title.matchAll(pattern)) {
+    const pattern = /(?<![a-z])(?:FC2[-_ ]*(?:PPV[-_ ]*)?(\d{5,})|(?:(?<![a-z\d])(\d{3}))?([a-z]{2,})(?:[-\s]+(\d{2,})|(\d{3,})))v?(?![a-z\d]|\.\d)/gi;
+    for (const [, fc2, num, prefix, separated, joined] of title.matchAll(pattern)) {
         if (fc2) codes.add('FC2-PPV-' + fc2);
-        else if (!/^(LTX|GB|MB|TB)$/i.test(prefix)) codes.add(prefix.toUpperCase() + '-' + (separated || joined));
+        else if (!/^(LTX|GB|MB|TB)$/i.test(prefix)) codes.add((separated && num ? num : '') + prefix.toUpperCase() + '-' + (separated || joined));
     }
     return [...codes];
 }

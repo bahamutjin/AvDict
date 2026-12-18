@@ -102,7 +102,8 @@ function imageUrl(src) {
 const SECRET = /https?:\/\/|www\.|\b[\w-]+\.(?:com|net|org|io|me|to|cc|co|kr|jp)\b|다운|받기|링크|클라우드|드라이브|mega|mediafire|pixeldrain|gofile|k2s|keep2share|rapidgator|tezfiles|fboom|katfile|nitroflare|filejoker|파일조|토렌트|torrent|magnet|웹하드|mybox|텔레그램|telegram|비번|비밀번호|암호|password|passwd|\bpw\b|압축|분할|\.(?:zip|rar|7z)\b|용량/i;
 // 인사·감사·광고 줄
 const CHATTER = /안녕|반갑|감사|고맙|즐감|즐거운|좋은\s*(?:하루|밤|주말|시간)|추천\s*(?:부탁|좀|꾹)|댓글|구독|퍼옴|펌|출처|광고|홍보|카톡|문의|가입|이벤트|쿠폰|바로가기|이용\s*안내/;
-const CODE = /(?<![A-Za-z0-9-])[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
+// 앞 숫자 접두 3자리(300NTK-387)까지 품번으로 본다. 접두 앞에 영문·숫자가 붙으면 품번으로 보지 않는다(web/scan.js extractCode 참고).
+const CODE = /(?<![A-Za-z0-9-])(?:\d{3})?[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
 const RELEASE = /(?:발매일?|출시일?|release(?:\s*date)?|発売日|配信開始日)\s*[:：]?\s*(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/i;
 const MAKER = /(?:제작사|메이커|maker|studio|스튜디오|레이블|label|メーカー|レーベル)\s*[:：]\s*([^\n|/]+)/i;
 

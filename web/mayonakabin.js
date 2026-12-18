@@ -12,7 +12,8 @@ import { load } from 'cheerio';
 import { fanzaCode } from './avloveko.js';
 
 const ORIGIN = 'https://mayonakabin.com';
-const CODE = /(?<![A-Za-z0-9-])[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
+// 앞 숫자 접두 3자리(300NTK-387)까지 품번으로 본다. 접두 앞에 영문·숫자가 붙으면 품번으로 보지 않는다(web/scan.js extractCode 참고).
+const CODE = /(?<![A-Za-z0-9-])(?:\d{3})?[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
 const SHOP = /fanza\.co|dmm\.co|duga\.jp|sokmil\.com|mgstage\.com/;
 
 const clean = text => text.replace(/\s+/g, ' ').trim();
@@ -26,7 +27,7 @@ function dateOf(text) {
 // 'SQTE-628' 그대로, 'mida00867' → 'MIDA-867'
 function codeOf(text) {
     const value = clean(text).normalize('NFKC');
-    return value.toUpperCase().match(/^[A-Z]{2,6}-\d{3,5}$/)?.[0] || fanzaCode(value);
+    return value.toUpperCase().match(/^(?:\d{3})?[A-Z]{2,6}-\d{3,5}$/)?.[0] || fanzaCode(value);
 }
 
 // '工藤あすか（27）'、'りの、あかり' → 이름 목록. '表記なし'는 빈 목록.
