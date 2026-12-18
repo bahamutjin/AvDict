@@ -20,11 +20,22 @@ const clean = text => text.replace(/\s+/g, ' ').trim();
 const half = text => text.normalize('NFKC');
 const pad = n => String(n).padStart(2, '0');
 
-// FANZA 작품 ID(cid)를 품번으로: '1sdam00184' → 'SDAM-184', 'h_1711maan01177' → 'MAAN-1177', 'tkk094' → 'TKK-094'
+// MGS 숫자 접두와 레이블 짝(300MIUM-161, 259LUXU-1892). cid가 이 짝 그대로 시작할 때만 접두를 남긴다.
+const MGS_PREFIX = {
+    stcv: '529', mium: '300', jac: '390', luxu: '259', suke: '428', ten: '459', ene: '550', ind: '534',
+    beaf: '567', ankk: '726', erofv: '546', ppz: '563', srya: '417', shinki: '467', ntk: '300', maan: '300',
+};
+
+// DMM·FANZA 작품 ID(cid)를 품번으로(web/oppai.js codeOfCid도 이 함수를 쓴다).
+// 앞 숫자는 대개 DMM 제작사 번호라 뗀다: '1sdam00184' → 'SDAM-184', '118abp00005' → 'ABP-005', 'h_1711maan01177' → 'MAAN-1177'.
+// FANZA의 1stcv·h_1711suke 등은 MGS 같은 품번과 다른 작품인 경우가 있어 접두를 붙이지 않는다.
+// 숫자 3자리 + 레이블이 MGS_PREFIX의 짝과 같을 때만 접두를 남긴다: '300mium161' → '300MIUM-161'(433neo처럼 짝이 아니면 뗌).
+// 끝의 영문 한 글자(h_706naac00025b)는 버린다. 'tkk094' → 'TKK-094'. 영문 1~8자·숫자 2~6자만 품번으로 본다(h_1651y00402 → 'Y-402', yrnknkjsero00267 → '')
 export function fanzaCode(cid) {
-    const m = String(cid || '').toLowerCase().replace(/^h_\d+/, '').replace(/^\d+/, '').match(/^([a-z]{2,8})(\d{2,6})$/);
+    const m = String(cid || '').toLowerCase().replace(/^h_\d+/, '').match(/^(\d*)([a-z]{1,8})(\d{2,6})[a-z]?$/);
     if (!m) return '';
-    return `${m[1].toUpperCase()}-${(m[2].replace(/^0+/, '') || '0').padStart(3, '0')}`;
+    const prefix = MGS_PREFIX[m[2]] === m[1] ? m[1] : '';
+    return `${prefix}${m[2].toUpperCase()}-${(m[3].replace(/^0+/, '') || '0').padStart(3, '0')}`;
 }
 
 // FANZA 링크 주소에서 cid를 꺼낸다(lurl 안의 id=… 또는 /cid=…/).

@@ -1,5 +1,6 @@
 // oppaimeikan.com(おっぱい名鑑) 배우 페이지 파서. 읽기는 scripts/oppai.mjs가 한다.
 // 별점(「5段階中5」「3段階中2」)은 5점 만점으로 바꾼다(소수 첫째 자리).
+import { fanzaCode } from './avloveko.js';
 
 const text = (html = '') => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#0?38;/g, '&')
     .replace(/&quot;/g, '"').replace(/&#039;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
@@ -10,11 +11,9 @@ export function toFive(label = '') {
     const m = label.match(/(\d+)段階中(\d+)/);
     return m ? Math.round((Number(m[2]) / Number(m[1])) * 50) / 10 : null;
 }
-// DMM 이미지 주소의 cid(1start00415, h_706naac00025b)를 품번(START-415, NAAC-025)으로
-export function codeOfCid(cid = '') {
-    const m = cid.replace(/^h_\d+/, '').replace(/^\d+(?=[a-z])/, '').match(/^([a-z]+)(\d+)[a-z]?$/);
-    return m ? `${m[1].toUpperCase()}-${String(Number(m[2])).padStart(3, '0')}` : '';
-}
+// DMM 이미지 주소의 cid(1start00415, h_706naac00025b)를 품번(START-415, NAAC-025)으로.
+// 규칙은 web/avloveko.js fanzaCode 하나만 쓴다(제작사 번호는 떼고, MGS 접두 짝 그대로일 때만 300MIUM-161처럼 남김).
+export const codeOfCid = (cid = '') => fanzaCode(cid);
 const cidOf = (url = '') => first(url, /\/digital\/video\/([^/]+)\//);
 
 // 한 섹션(<section ...>…</section>)을 h2 글자로 찾는다.

@@ -15,6 +15,16 @@ describe('おっぱい名鑑 파서', () => {
         expect(codeOfCid('jufe00618')).toBe('JUFE-618');
     });
 
+    it('DMM 제작사 번호는 떼고, MGS 접두 짝 그대로인 cid만 접두를 남긴다', () => {
+        expect(codeOfCid('1sdam00184')).toBe('SDAM-184');
+        expect(codeOfCid('h_1711maan01177')).toBe('MAAN-1177');
+        expect(codeOfCid('1stcv00596')).toBe('STCV-596');
+        expect(codeOfCid('433neo00123')).toBe('NEO-123');
+        expect(codeOfCid('300mium161')).toBe('300MIUM-161');
+        expect(codeOfCid('259luxu01892')).toBe('259LUXU-1892');
+        expect(codeOfCid('300luxu01892')).toBe('LUXU-1892');
+    });
+
     it('배우 페이지에서 특징·투표·갤러리·댓글·작품을 읽는다', () => {
         const html = `<article class="oppai" data-om-id="10304"><header class="ohead">
             <div><span class="ohead__real"><span class="slide"><img src="https://x/chest.jpg"><img src="https://x/chest2.jpg"></span></span> </div>

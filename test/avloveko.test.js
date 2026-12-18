@@ -43,6 +43,16 @@ it('FANZA 작품 ID를 품번으로 바꾼다', () => {
     expect(fanzaCode('')).toBe('');
 });
 
+it('FANZA 작품 ID: 제작사 번호는 떼고 MGS 접두 짝 그대로일 때만 남긴다(web/oppai.js codeOfCid와 같은 규칙)', () => {
+    expect(fanzaCode('1start00415')).toBe('START-415');
+    expect(fanzaCode('h_706naac00025b')).toBe('NAAC-025');
+    expect(fanzaCode('118abp00005')).toBe('ABP-005');
+    expect(fanzaCode('h_1736ntk00823')).toBe('NTK-823');
+    expect(fanzaCode('529stcv372')).toBe('529STCV-372');
+    expect(fanzaCode('300NTK387')).toBe('300NTK-387');
+    expect(fanzaCode('406mbraa00005')).toBe('MBRAA-005');
+});
+
 it('분류 목록에서 글 주소와 마지막 쪽을 읽는다', () => {
     const html = `<main><article><div class="post"><h1 class="entry-title">デビュー</h1></div>
       <aside><div class="kanren">${card('202701debut', '２０２７年１月')}${card('2026012debut', '２０２６年１２月')}${card('202701debut', '중복')}</div>
