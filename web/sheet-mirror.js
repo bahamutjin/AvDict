@@ -293,6 +293,8 @@ export async function mirrorSheets({ envFile, dataDir, dry = true, log = console
         const portal = portalTables(await readPortal(readOnlyRun(env, tursoOptions), dataDir), { now: koreaNow() });
         const cells = cellCount(portal);
         log(`포털 탭 ${portal.map(table => `${table.name} ${table.rows.length}줄×${table.header.length}열`).join(', ')}, 합계 ${cells}칸`);
+        const missing = Object.entries(portal.find(table => table.missing)?.missing ?? {});
+        if (missing.length) log(`포털-이미지: 맥에 파일이 없어 뺀 사진 ${missing.map(([kind, total]) => `${kind} ${total}`).join(', ')}`);
         if (cells > CELL_LIMIT) throw new Error(`포털 탭이 ${cells}칸이라 내보내지 않습니다(한도 ${CELL_LIMIT}칸).`);
         const tables = [...mirrorTables(await readDb(env, tursoOptions)), ...portal];
         const backup = join(dataDir, 'backup', `sheets-${koreaNow().slice(0, 10).replaceAll('-', '')}`);

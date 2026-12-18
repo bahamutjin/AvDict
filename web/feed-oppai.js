@@ -18,6 +18,17 @@ export function pickOppai(actors, { size = '', sort = 'score' } = {}) {
 export const stars = (rating) => (rating === null || rating === undefined ? '' : `${'★'.repeat(Math.round(rating))}${'☆'.repeat(5 - Math.round(rating))} ${rating.toFixed(1)}`);
 // 받아 둔 파일이 있으면 그것을, 아직이면 원본 주소를 쓴다.
 export const picture = ({ path, url }) => (path ? imageUrl(path) : url);
+// 상세 화면의 사진 묶음과 차례: 가슴 사진, 자주 보는 플레이(plays 차례), 플레이별 갤러리(처음 나온 분류 차례, 그 안은 저장 순서).
+// images: readOppaiImages(web/feed-view.js)의 한 배우 목록. 포털 내보내기(web/portal-sheet.js)도 쓴다.
+export function oppaiSections(images, plays = []) {
+    const kind = (k) => images.filter(i => i.kind === k);
+    const gallery = kind('갤러리');
+    return {
+        chest: kind('가슴'),
+        plays: plays.map(p => ({ ...p, images: kind('자주 보는 플레이').filter(i => i.group === p.name) })),
+        gallery: [...new Set(gallery.map(i => i.group))].map(group => ({ group, images: gallery.filter(i => i.group === group) })),
+    };
+}
 // 수집 진행 표시(/api/feed-oppai-progress). 전체를 모르면 받은 수만, 다 받으면 전체만 보인다.
 export const progressLabel = ({ done, total }) => (!total ? `${done}명` : done >= total ? `${total}명` : `${done}/${total}명`);
 
@@ -133,8 +144,8 @@ export function mountOppai(section, ctx) {
         } catch (err) { note.textContent = `불러오지 못했습니다. (${err.message})`; }
     }
     function detailView({ actor: a, parts, images, plays, comments, works }) {
-        const kind = (k) => images.filter(i => i.kind === k);
-        const groups = (k) => [...new Set(kind(k).map(i => i.group))];
+        const shown = oppaiSections(images, plays);
+        const galleryCount = shown.gallery.reduce((sum, { images: list }) => sum + list.length, 0);
         const pics = (items) => make('div', { className: 'op-pics' }, ...items.map(i => make('figure', {},
             make('a', { href: i.url, target: '_blank', rel: 'noreferrer' }, img(picture(i))), i.code && make('figcaption', { textContent: i.code }))));
         const total = a.natural + a.fake;
@@ -155,17 +166,17 @@ export function mountOppai(section, ctx) {
                         make('dd', {}, make('meter', { min: 0, max: 5, value: a.parts[key] })),
                         make('dd', { textContent: a.parts[key].toFixed(1) })])),
                     make('p', { textContent: `즐겨찾기 ${a.favorites} · 읽은 날 ${a.readAt}` }))),
-            kind('가슴').length > 1 && block(`가슴 사진 (${kind('가슴').length}장)`, pics(kind('가슴'))),
+            shown.chest.length > 1 && block(`가슴 사진 (${shown.chest.length}장)`, pics(shown.chest)),
             block('가슴 특징', make('dl', { className: 'op-spec' }, ...spec.flatMap(([label, value, color]) => [
                 make('dt', { textContent: label }),
                 make('dd', {}, color && make('span', { className: 'op-dot', style: `background:${color}` }), value || '-')]))),
             block(`천연도 (투표 ${total}표)`, total ? make('div', { className: 'op-vote' },
                 make('span', { style: `flex:${a.natural};background:#3a9d5d`, textContent: `천연 ${a.natural}` }),
                 make('span', { style: `flex:${a.fake};background:#c2547a`, textContent: `인공 ${a.fake}` })) : make('p', { textContent: '아직 표가 없습니다.' })),
-            plays.length > 0 && block('자주 보는 플레이', ...plays.flatMap(p => [
-                make('h4', { textContent: `${p.name} · ${p.works}편` }), pics(kind('자주 보는 플레이').filter(i => i.group === p.name))])),
-            kind('갤러리').length > 0 && block(`플레이별 갤러리 (${kind('갤러리').length}장)`, ...groups('갤러리').flatMap(g => [
-                make('h4', { textContent: `${g} · ${kind('갤러리').filter(i => i.group === g).length}장` }), pics(kind('갤러리').filter(i => i.group === g))])),
+            shown.plays.length > 0 && block('자주 보는 플레이', ...shown.plays.flatMap(p => [
+                make('h4', { textContent: `${p.name} · ${p.works}편` }), pics(p.images)])),
+            galleryCount > 0 && block(`플레이별 갤러리 (${galleryCount}장)`, ...shown.gallery.flatMap(({ group, images: list }) => [
+                make('h4', { textContent: `${group} · ${list.length}장` }), pics(list)])),
             block(`댓글 (${comments.length})`, comments.length ? make('ul', { className: 'op-list' }, ...comments.map(c =>
                 make('li', {}, make('small', { textContent: `${c.who} · ${c.date}` }), make('br'), c.text))) : make('p', { textContent: '댓글이 없습니다.' })),
             works.length > 0 && block(`출연작 (${works.length})`, make('table', { className: 'op-works' },

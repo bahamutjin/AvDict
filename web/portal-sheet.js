@@ -5,7 +5,8 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bodyTags } from './body-tags.js';
-import { postImages, readActorCounts, readActorPage, readFeed, readFeedPage, readOppaiList, readTrending, readWorkCodes, oppaiSummary } from './feed-view.js';
+import { postImages, readActorCounts, readActorPage, readFeed, readFeedPage, readOppaiImages, readOppaiList, readTrending, readWorkCodes, oppaiSummary } from './feed-view.js';
+import { oppaiSections } from './feed-oppai.js';
 import { activeLabel, galleryOf, latestRanks, mainPhoto, rankLabel } from './feed-tab.js';
 import { isGuessedKo, nameLines, oppaiLines, snsLinks, sortWorks } from './feed-people.js';
 import { SOURCE_AI, SOURCE_COMMUNITY, SOURCE_RULE } from './kana-ko.js';
@@ -25,7 +26,7 @@ export const POST_HEADER = ['키', '사이트', '분류', '요청 글', 'LTX', '
     '이미지 수', '대표 이미지', '갤러리'];
 export const ACTOR_HEADER = ['키', '배우(원문)', '배우(한국어)', '한국어명 추정', '한국어명 출처', '로마자', '다른 이름', '쓰리사이즈', '몸매 태그',
     '생년월일', '신장', '데뷔일', '레이블', '소속사', '출신', '활동 기간', '은퇴', 'SNS', '전체 글 수', '최근 30일 글 수', '🔥', '순위',
-    '팔로우', '출연작 수', '출연작 품번', '가슴', '가슴 사진', '팬 반응 소식', '팬 반응', '프로필 이미지', '사진 수'];
+    '팔로우', '출연작 수', '출연작 품번', '가슴', '가슴 사진', '가슴 사진 수', '팬 반응 소식', '팬 반응', '프로필 이미지', '사진 수'];
 export const WORK_HEADER = ['키', '품번', '제목(한국어)', '제목(일본어)', '배우(원문)', '배우(한국어)', '발매일', '제작사', 'LTX',
     '전체 글 수', '최근 30일 글 수', '🔥', '순위', '커버 이미지', '스크린샷 수'];
 export const TRENDING_HEADER = ['키', '종류', '값', '순위', '이름', '최근 30일 글 수', '전체 글 수', '🔥', '이미지'];
@@ -71,7 +72,7 @@ export async function readPortal(run, dataDir) {
 
     const { works } = await readFeed(run, { posts: [], codes: await readWorkCodes(run) });
     const trending = await readTrending(run, { limit: TRENDING });
-    const portal = { posts, postActors, postWorks, actors, works, trending, oppai };
+    const portal = { posts, postActors, postWorks, actors, works, trending, oppai, oppaiImages: await readOppaiImages(run) };
     const fileSizes = new Map();
     await Promise.all(imageRefs(portal).map(async ({ path }) => {
         const info = await stat(join(dataDir, 'feed', path)).catch(() => null);
@@ -114,7 +115,7 @@ export function actorRow(actor, works, oppaiBy) {
         '전체 글 수': String(actor.mentions), '최근 30일 글 수': String(actor.recent), '🔥': yes(actor.hot),
         순위: latestRanks(actor.ranks ?? []).map(rankLabel).join('\n'), 팔로우: yes(actor.followed),
         '출연작 수': cast.length ? String(cast.length) : '', '출연작 품번': cast.map(work => work.code).join(', '),
-        가슴: oppaiLines(oppai).map(([label, value]) => `${label} ${value}`).join('\n'), '가슴 사진': relative(oppai?.chest),
+        가슴: oppaiLines(oppai).map(([label, value]) => `${label} ${value}`).join('\n'), '가슴 사진': relative(oppai?.chest), '가슴 사진 수': '',
         '팬 반응 소식': clip(actor.reaction?.news ?? ''), '팬 반응': clip(actor.reaction?.mood ?? ''),
         '프로필 이미지': relative(mainPhoto(actor.images ?? [])), '사진 수': actor.images?.length ? String(actor.images.length) : '',
     };
@@ -139,8 +140,19 @@ export function trendingRows({ actors, works }) {
     ];
 }
 
-// 포털 탭에 나오는 이미지(상대 경로). 같은 파일은 처음 나온 곳(글 → 작품 → 배우 → 가슴) 한 줄만.
-export function imageRefs({ posts, works, actors, oppai }) {
+// 가슴 화면 상세에 보이는 사진 차례: 가슴 사진·얼굴 사진(머리), 가슴 사진 목록, 자주 보는 플레이, 플레이별 갤러리(web/feed-oppai.js oppaiSections).
+// 자주 보는 플레이 사진은 처음 나온 분류 차례로 둔다(화면은 가슴_플레이 차례지만 지금은 모두 경로가 없어 결과가 같음).
+export function oppaiPhotos(actor, images = []) {
+    const plays = [...new Set(images.filter(i => i.kind === '자주 보는 플레이').map(i => i.group))].map(name => ({ name }));
+    const { chest, plays: played, gallery } = oppaiSections(images, plays);
+    return [actor.chest, actor.face, ...chest.map(i => i.path), ...played.flatMap(p => p.images.map(i => i.path)), ...gallery.flatMap(g => g.images.map(i => i.path))];
+}
+
+// 포털 탭에 나오는 이미지(상대 경로). 같은 파일은 처음 나온 곳(글 → 작품 → 배우 → 가슴) 한 줄만. 순서는 대상 안의 화면 차례.
+// 가슴 사진의 대상 키는 포털-배우의 키(대표 ja). 가슴 배우가 포털-배우에 없으면 가슴의 ja.
+export function imageRefs({ posts, works, actors, oppai, oppaiImages = new Map() }) {
+    const mainOf = new Map();
+    for (const actor of actors) for (const ja of [actor.ja, ...(actor.names ?? []).map(name => name.ja)]) if (!mainOf.has(ja)) mainOf.set(ja, actor.ja);
     const refs = new Map();
     const add = (kind, target, paths) => paths.map(relative).filter(Boolean).forEach((path, i) => {
         if (!refs.has(path)) refs.set(path, { path, kind, target, order: i + 1 });
@@ -148,7 +160,7 @@ export function imageRefs({ posts, works, actors, oppai }) {
     for (const post of posts) add('글', post.url, post.images?.length ? post.images : [post.image]);
     for (const work of works) add('작품', work.code, [work.cover, ...work.shots]);
     for (const actor of actors) add('배우', actor.ja, (actor.images ?? []).map(image => image.path));
-    for (const actor of oppai) add('가슴', actor.ja, [actor.chest, actor.face]);
+    for (const actor of oppai) add('가슴', mainOf.get(actor.ja) ?? actor.ja, oppaiPhotos(actor, oppaiImages.get(actor.ja)));
     return [...refs.values()];
 }
 
@@ -163,7 +175,7 @@ export const GUIDE = [
     ['공통', '🔥', '최근 30일 글이 2개 이상인 배우·작품. 글은 🔥 배우나 작품이 나오면 🔥입니다.', '「SNS 모음」 글은 최근 30일 수에 세지 않습니다.'],
     ['이미지', '전체 경로', '이미지 파일 = 포털-설정 「이미지 기준 경로」 + \'/\' + 상대 경로. 상대 경로는 맥 data/feed(Syncthing 폴더 루트) 기준이고 구분자는 \'/\'입니다.', '이미지는 시트나 클라우드에 올리지 않습니다.'],
     ['이미지', '움짤', '.mp4로 끝나는 경로는 소리 없는 짧은 동영상(움짤)입니다. 반복 재생합니다.', ''],
-    ['이미지', '없는 파일', '포털-이미지 「파일 크기」가 빈칸이면 맥에 파일이 없습니다(받지 못한 사진). 보이지 않으면 건너뜁니다.', ''],
+    ['이미지', '없는 파일', '맥에 파일이 없는 사진(받지 못한 사진)은 포털-이미지에 넣지 않습니다. 다른 탭의 경로가 포털-이미지에 없으면 보이지 않는 사진이니 건너뜁니다.', ''],
     ['탭', '포털-글', '글 한 줄(키: 원문 URL). 홈 피드와 같은 글(코네 요청 글 중 같은 품번의 다른 글이 있는 것은 뺌)입니다. 홈 차례는 「글 날짜」 새로운 순, 같으면 키(URL) 역순입니다.', '카드: 사이트·분류·글 날짜, 메모, 제목(원문 링크), 요약, 배우·품번 태그, 갤러리, 정리, 조회·추천·댓글'],
     ['탭', '포털-글 카테고리', '「사이트」는 사이트 이름(코네, 메모리레인, ええぬき 등), 「분류」는 그 사이트의 게시판·글 분류(🌸 AV, 배우추천, SNS 모음 등)입니다. 포털의 사이트 거르기는 「사이트」, LTX만은 「LTX」, 🔥는 「🔥」 열로 합니다.', '「요청 글」: 제목에 요청이 든 코네 글'],
     ['탭', '포털-글 정리(JSON)', '배우·품번마다의 정리: [{"종류":"배우|품번","값":…,"메모":…,"요약":…,"평가 태그":[…]}]. 「메모」 열은 첫 메모(카드 맨 위 굵은 줄)입니다.', ''],
@@ -173,7 +185,8 @@ export const GUIDE = [
     ['탭', '포털-배우 한국어명', '「한국어명 추정」이 O이면 가나 읽기 규칙·AI로 추정한 이름이라 화면에 「추정」을 붙입니다.', ''],
     ['탭', '포털-작품', '품번 한 줄(키: 품번). 글에 나온 품번과 작품정보의 품번입니다. 품번이 같아도 다른 작품일 수 있어 제목·발매일을 함께 봅니다.', ''],
     ['탭', '포털-요즘', '요즘 뜨는 배우·작품 각 20개(키: 종류|값). 「순위」는 종류 안의 차례입니다.', '종류: 배우 / 품번'],
-    ['탭', '포털-이미지', '이미지 파일 한 줄(키: 상대 경로). 「종류」 글·작품·배우·가슴, 「대상 키」는 그 탭의 키(글 URL·품번·배우 ja), 「순서」는 대상 안의 차례, 「파일 크기」는 바이트.', '같은 파일은 처음 나온 대상 한 줄만'],
+    ['탭', '포털-이미지', '이미지 파일 한 줄(키: 상대 경로). 「종류」 글·작품·배우·가슴, 「대상 키」는 그 탭의 키(글 URL·품번·배우 대표 ja), 「순서」는 대상 안의 화면 차례(작은 수부터, 빈 번호가 있을 수 있음), 「파일 크기」는 바이트.', '같은 파일은 처음 나온 대상 한 줄만'],
+    ['탭', '포털-이미지 가슴', '종류 「가슴」은 가슴 화면 상세의 사진입니다. 순서: 가슴 사진·얼굴 사진, 가슴 사진 목록, 자주 보는 플레이, 플레이별 갤러리(분류별). 포털-배우 「가슴 사진 수」가 그 배우의 줄 수입니다.', '가슴 배우가 포털-배우에 없으면 대상 키는 가슴 사이트의 일본어명'],
     ['탭', '포털-설정', '키·값·설명. 「이미지 기준 경로」는 사용자가 휴대폰의 Syncthing 받은 폴더 경로를 넣습니다(AvDict가 덮어쓰지 않음). 「내보낸 시각」은 마지막으로 바뀐 줄을 보낸 한국 시각입니다.', ''],
 ];
 
@@ -193,13 +206,21 @@ export function settingRows({ now, counts }) {
 export function portalTables(portal, { now }) {
     const koOf = new Map([...portal.postActors.values(), ...portal.actors].map(actor => [actor.ja, actor.ko]));
     const oppaiBy = new Map(portal.oppai.map(actor => [actor.ja, actor]));
+    // 맥에 파일이 없는 사진은 넣지 않고 종류별로 센다.
+    const refs = imageRefs(portal);
+    const images = refs.filter(({ path }) => portal.fileSizes.has(path));
+    const missing = {};
+    for (const { kind, path } of refs) if (!portal.fileSizes.has(path)) missing[kind] = (missing[kind] ?? 0) + 1;
+    const breastCount = new Map();
+    for (const { kind, target } of images) if (kind === '가슴') breastCount.set(target, (breastCount.get(target) ?? 0) + 1);
     const tables = [
         { name: '포털-글', header: POST_HEADER, rows: portal.posts.map(post => postRow(post, portal.postActors, portal.postWorks)) },
-        { name: '포털-배우', header: ACTOR_HEADER, rows: portal.actors.map(actor => actorRow(actor, portal.works, oppaiBy)) },
+        { name: '포털-배우', header: ACTOR_HEADER, rows: portal.actors.map(actor => ({
+            ...actorRow(actor, portal.works, oppaiBy), '가슴 사진 수': text(breastCount.get(actor.ja) || '') })) },
         { name: '포털-작품', header: WORK_HEADER, rows: portal.works.map(work => workRow(work, ja => koOf.get(ja) || '')) },
         { name: '포털-요즘', header: TRENDING_HEADER, rows: trendingRows(portal.trending) },
-        { name: '포털-이미지', header: IMAGE_HEADER, rows: imageRefs(portal).map(({ path, kind, target, order }) => ({
-            키: path, 종류: kind, '대상 키': target, 순서: String(order), '파일 크기': text(portal.fileSizes?.get(path)) })) },
+        { name: '포털-이미지', header: IMAGE_HEADER, rows: images.map(({ path, kind, target, order }) => ({
+            키: path, 종류: kind, '대상 키': target, 순서: String(order), '파일 크기': String(portal.fileSizes.get(path)) })), missing },
         { name: '포털-지침', header: GUIDE_HEADER, rows: guideRows() },
     ];
     const counts = Object.fromEntries(tables.slice(0, 5).map(table => [table.name, table.rows.length]));

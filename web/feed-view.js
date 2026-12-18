@@ -458,11 +458,22 @@ export async function readOppaiList(run) {
     const actors = await oppaiRows(run);
     return { actors: actors.sort((a, b) => b.score - a.score || b.favorites - a.favorites), parts: SCORE_PARTS };
 }
+// 가슴_이미지: ja → 사진 목록(저장 순서). ja를 주면 그 배우만, 없으면 전체 배우분을 한 번에 읽는다.
+// 화면에서의 묶음과 차례는 web/feed-oppai.js oppaiSections
+export async function readOppaiImages(run, ja) {
+    const one = ja !== undefined;
+    const [rows] = (await run([[`SELECT ja, 종류, 분류, 순서, "원본 주소", 품번, 경로 FROM 가슴_이미지 ${one ? 'WHERE ja = ?' : ''} ORDER BY rowid`, one ? [ja] : []]])).map(values);
+    const by = new Map();
+    for (const [who, kind, group, order, url, code, path] of rows) {
+        if (!by.has(who)) by.set(who, []);
+        by.get(who).push({ kind, group, order: Number(order), url, code, path });
+    }
+    return by;
+}
 export async function readOppaiDetail(run, { ja }) {
     const [actor] = await oppaiRows(run, 'WHERE g.ja = ?', [ja]);
     if (!actor) throw new Error('가슴 정보가 없는 배우입니다.');
-    const [images, plays, comments, works, known] = await run([
-        ['SELECT 종류, 분류, 순서, "원본 주소", 품번, 경로 FROM 가슴_이미지 WHERE ja = ? ORDER BY rowid', [ja]],
+    const [plays, comments, works, known] = await run([
         ['SELECT 코드, 플레이, "작품 수" FROM 가슴_플레이 WHERE ja = ? ORDER BY "작품 수" DESC, rowid', [ja]],
         ['SELECT 번호, 작성자, 날짜, 내용 FROM 가슴_댓글 WHERE ja = ? ORDER BY 날짜, 번호', [ja]],
         ['SELECT 품번, 제목, 발매일, 플레이, 평점, "평가 수", "기사 주소", 이미지 FROM 가슴_작품 WHERE ja = ? ORDER BY 발매일 DESC, 품번', [ja]],
@@ -472,7 +483,7 @@ export async function readOppaiDetail(run, { ja }) {
     return {
         actor: { ...actor, similar: actor.similar.map(name => ({ name, ja: knownBy.get(name) ?? '' })) },
         parts: SCORE_PARTS,
-        images: values(images).map(([kind, group, order, url, code, path]) => ({ kind, group, order: Number(order), url, code, path })),
+        images: (await readOppaiImages(run, ja)).get(ja) ?? [],
         plays: values(plays).map(([code, name, works]) => ({ code, name, works: Number(works) })),
         comments: values(comments).map(([id, who, date, text]) => ({ id: Number(id), who, date, text })),
         works: values(works).map(([code, title, date, plays, rating, reviews, article, image]) => ({
