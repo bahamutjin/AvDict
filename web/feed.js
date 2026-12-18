@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join, posix } from 'node:path';
 import { extractCodes, koreaToday, parseKoneList, parseKonePost } from './kone.js';
@@ -14,7 +14,7 @@ import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema } from './feed-schema.js';
 import { nameCandidates } from './stage-names.js';
-import { readActor, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
+import { postImages, readActor, readActorCounts, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
 import { createRawStore } from './feed-raw.js';
 import { savePostMedia } from './media.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
@@ -833,19 +833,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return { ...feed, sources, pending, conflicts };
     }
 
-    // 카드 갤러리: 대표 이미지가 있는 글 폴더의 사진(1, 2, 3… 순, 최대 10장).
-    // 같은 폴더를 다른 글과 나눠 쓰면(이름 뒤에 _해시가 붙은 파일이 있음) 섞이지 않게 대표 이미지만 쓴다.
+    // 카드 갤러리: 대표 이미지가 있는 글 폴더의 사진(최대 10장은 화면이 자름, web/feed-tab.js galleryOf). 규칙은 feed-view.js postImages
     async function withImages(list) {
-        await Promise.all(list.map(async (post) => {
-            post.images = post.image ? [post.image] : [];
-            if (!/^feed\/[^/]+\.[^/]+\//.test(post.image ?? '')) return;
-            const dir = posix.dirname(post.image);
-            const names = await readdir(join(dataDir, dir)).catch(() => []);
-            if (names.some(name => /^\d+_[0-9a-f]{8}\./.test(name))) return;
-            const shots = names.filter(name => /^\d+\.(jpe?g|png|webp|gif|avif|mp4)$/i.test(name)).sort((a, b) => parseInt(a) - parseInt(b));
-            // 카드는 10장까지 보이고(web/feed-tab.js galleryOf), 크게 보기는 전체를 넘겨 본다.
-            if (shots.length > 1) post.images = shots.map(name => `${dir}/${name}`);
-        }));
+        await Promise.all(list.map(async (post) => { post.images = await postImages(dataDir, post.image); }));
     }
     const pictured = async (result) => {
         await withImages([...(result.posts ?? []), ...(result.related ?? []), ...(result.post ? [result.post] : [])]);
@@ -878,12 +868,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     let ranking = null;
     async function actorList({ before, limit, sort, body }) {
         const run = await ready();
-        if (!ranking || ranking.until <= Date.now()) {
-            const [rows] = (await run([[`SELECT COALESCE(NULLIF(m.main, ''), v.값), SUM(v."전체 글 수"), SUM(v."최근 30일 글 수") FROM 언급_순위 v
-                LEFT JOIN 배우정보 m ON m.ja = v.값 WHERE v.종류 = '배우' GROUP BY 1 ORDER BY 3 DESC, 2 DESC`]])).map(values);
-            const [sizes] = (await run([["SELECT ja, sizes FROM 배우정보 WHERE sizes <> ''"]])).map(values);
-            ranking = { counts: rows, sizes: new Map(sizes), until: Date.now() + 600000 };
-        }
+        if (!ranking || ranking.until <= Date.now()) ranking = { ...await readActorCounts(run), until: Date.now() + 600000 };
         return readActorPage(run, ranking.counts, { before, limit, sort, body }, ranking.sizes);
     }
     // 수집 관리: 수집할 목록 주소, 같은 사람 확인, 값 차이, 배우·품번이 하나도 안 나온 글(최근 100개)

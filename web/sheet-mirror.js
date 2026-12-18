@@ -4,12 +4,14 @@
 //   작품 목록은 시트에 있는 줄의 빈 칸만 채운다(fillOnly).
 // - 시트를 먼저 읽어 바뀐 줄만 500줄씩 보낸다. 시트에 없는 탭·열은 sheets.gs가 만든다.
 // - 실행할 때마다(dry 포함) 그날 처음 읽은 시트 내용을 data/backup/sheets-YYYYMMDD/<탭>.json에 남긴다(덮지 않음).
+// - 피드 탭(JAV 포털) 화면 내용은 「포털-*」 탭으로 함께 내보낸다(web/portal-sheet.js). 포털 탭 합계가 CELL_LIMIT칸을 넘으면 쓰지 않는다.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { parseEnv } from 'util';
 import { rowIds } from './gsheet.js';
 import { SOURCE_AI, SOURCE_COMMUNITY, SOURCE_RULE } from './kana-ko.js';
 import { tursoRun, tursoTarget } from './turso.js';
+import { CELL_LIMIT, cellCount, portalTables, readPortal } from './portal-sheet.js';
 
 export const KO_SOURCE = '한국어명 출처';
 // 한국어명을 추정으로 채웠다는 표시(scripts/fill-ko-names.mjs). 마스터 source의 다른 값(쓰리사이즈 출처 등)은 옮기지 않는다.
@@ -235,14 +237,23 @@ const QUERIES = {
     periods: 'SELECT * FROM 배우_글정보 ORDER BY ja, "출처 주소"',
 };
 
-// Turso에서 읽기만 한다(SELECT만 보냄).
-export async function readDb(env, options) {
+// Turso에 SELECT만 보내는 run(statements => 결과). SELECT·WITH가 아닌 문장은 보내지 않는다.
+export function readOnlyRun(env, options) {
     const target = tursoTarget(env.TURSO_URL);
     if (!target || !env.TURSO_TOKEN) throw new Error('.env에 TURSO_URL과 TURSO_TOKEN이 없습니다.');
+    return statements => {
+        const bad = statements.find(([sql]) => !/^\s*(SELECT|WITH)\b/i.test(sql));
+        if (bad) return Promise.reject(new Error(`시트 내보내기는 DB를 읽기만 합니다: ${bad[0].slice(0, 40)}`));
+        return tursoRun(target, env.TURSO_TOKEN, statements, options).catch(err => {
+            throw new Error(err.message.replaceAll(env.TURSO_TOKEN, '[숨김]'));
+        });
+    };
+}
+
+// Turso에서 읽기만 한다(SELECT만 보냄).
+export async function readDb(env, options) {
     const names = Object.keys(QUERIES);
-    const results = await tursoRun(target, env.TURSO_TOKEN, names.map(name => [QUERIES[name]]), options).catch(err => {
-        throw new Error(err.message.replaceAll(env.TURSO_TOKEN, '[숨김]'));
-    });
+    const results = await readOnlyRun(env, options)(names.map(name => [QUERIES[name]]));
     const db = {};
     names.forEach((name, i) => {
         const table = toTable(results[i]);
@@ -279,15 +290,23 @@ export async function mirrorSheets({ envFile, dataDir, dry = true, log = console
         const env = parseEnv(readFileSync(envFile, 'utf-8'));
         if (!dry && env.AVDICT_ROLE === 'viewer') throw new Error('보기 전용 PC라서 시트에 내보내지 않습니다(.env AVDICT_ROLE=viewer).');
         const target = sheetsUrl(env);
-        const tables = mirrorTables(await readDb(env, tursoOptions));
+        const portal = portalTables(await readPortal(readOnlyRun(env, tursoOptions), dataDir), { now: koreaNow() });
+        const cells = cellCount(portal);
+        log(`포털 탭 ${portal.map(table => `${table.name} ${table.rows.length}줄×${table.header.length}열`).join(', ')}, 합계 ${cells}칸`);
+        if (cells > CELL_LIMIT) throw new Error(`포털 탭이 ${cells}칸이라 내보내지 않습니다(한도 ${CELL_LIMIT}칸).`);
+        const tables = [...mirrorTables(await readDb(env, tursoOptions)), ...portal];
         const backup = join(dataDir, 'backup', `sheets-${koreaNow().slice(0, 10).replaceAll('-', '')}`);
         mkdirSync(backup, { recursive: true });
         const tabs = {};
-        for (const table of tables) {
+        let portalChanged = 0;
+        for (const found of tables) {
+            // 내보낸 시각은 다른 포털 탭이 바뀐 때만 고친다(안 바뀌면 다시 돌려도 바뀔 줄 0).
+            const table = found.stamp && !portalChanged ? { ...found, rows: found.rows.filter(row => row.키 !== found.stamp) } : found;
             const sheet = await readSheet(target, table.name, send);
             const file = join(backup, `${table.name}.json`);
             if (!existsSync(file)) writeFileSync(file, JSON.stringify(sheet), { flag: 'wx' });
             const { changes, ...counts } = diffRows(table, sheet);
+            if (table.portal) portalChanged += changes.length;
             tabs[table.name] = counts;
             log(`${table.name}: DB ${counts.rows}줄, 새 줄 ${counts.added}, 바뀔 줄 ${counts.updated}, 같음 ${counts.same}, 시트에만 ${counts.sheetOnly}`);
             if (dry) continue;

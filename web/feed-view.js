@@ -1,4 +1,6 @@
 // 피드 탭에 보여 줄 자료: 글, 글이나 순위에 나온 배우와 품번
+import { readdir } from 'node:fs/promises';
+import { join, posix } from 'node:path';
 import { bodyTags } from './body-tags.js';
 import { oppaiScore, SCORE_PARTS } from './oppai.js';
 const values = result => result.rows.map(row => row.map(cell => cell.value ?? ''));
@@ -343,6 +345,34 @@ export async function readActorPage(run, counts, { before = 0, limit = 40, sort 
     const shown = actors.filter(actor => order.has(actor.ja)).sort((a, b) => order.get(a.ja) - order.get(b.ja));
     for (const actor of shown) actor.followed = follows.has(actor.ja);
     return { actors: shown, next: start + page.length < list.length ? start + page.length : null };
+}
+
+// 배우 목록의 순서(readActorPage의 counts)와 몸매 태그용 쓰리사이즈. 언급_순위를 대표 이름으로 묶어 최근 30일 글 수 순.
+export async function readActorCounts(run) {
+    const [counts, sizes] = (await run([
+        [`SELECT COALESCE(NULLIF(m.main, ''), v.값), SUM(v."전체 글 수"), SUM(v."최근 30일 글 수") FROM 언급_순위 v
+            LEFT JOIN 배우정보 m ON m.ja = v.값 WHERE v.종류 = '배우' GROUP BY 1 ORDER BY 3 DESC, 2 DESC`],
+        ["SELECT ja, sizes FROM 배우정보 WHERE sizes <> ''"],
+    ])).map(values);
+    return { counts, sizes: new Map(sizes) };
+}
+
+// 피드에 보일 수 있는 품번 전체: 글에 나온 품번과 작품정보의 품번(배우 프로필의 출연작)
+export async function readWorkCodes(run) {
+    const [rows] = (await run([[`SELECT 값 FROM 언급_순위 WHERE 종류 = '품번' UNION SELECT 품번 FROM 작품정보`]])).map(values);
+    return rows.map(([code]) => code);
+}
+
+// 글 카드 갤러리 사진: 대표 이미지가 있는 글 폴더의 사진(1, 2, 3… 순). 경로는 data 아래 '/' 경로.
+// 같은 폴더를 다른 글과 나눠 쓰면(이름 뒤에 _해시가 붙은 파일이 있음) 섞이지 않게 대표 이미지만 쓴다.
+export async function postImages(dataDir, image) {
+    const own = image ? [image] : [];
+    if (!/^feed\/[^/]+\.[^/]+\//.test(image ?? '')) return own;
+    const dir = posix.dirname(image);
+    const names = await readdir(join(dataDir, dir)).catch(() => []);
+    if (names.some(name => /^\d+_[0-9a-f]{8}\./.test(name))) return own;
+    const shots = names.filter(name => /^\d+\.(jpe?g|png|webp|gif|avif|mp4)$/i.test(name)).sort((a, b) => parseInt(a) - parseInt(b));
+    return shots.length > 1 ? shots.map(name => `${dir}/${name}`) : own;
 }
 
 // 배우 프로필: 배우 자료, 출연작(작품_배우), 그 배우가 나온 최근 글 20개.
