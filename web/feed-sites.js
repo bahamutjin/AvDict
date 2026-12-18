@@ -17,6 +17,8 @@ const COLLECTORS = [
     ['etoland.co.kr', /^\/b\/r_board\/(list|view\/)/, 'blog'],
     // 바쿠사이는 여배우 게시판(bid=49)만 읽는다. AV총합(bid=245)은 수집 보류(2026-12-18): 다시 읽으려면 49를 (49|245)로 바꾼다.
     ['bakusai.com', /^\/thr_(tl|res)\/([^/]+\/)*bid=49(\/|$)/, 'blog'],
+    // JKF는 AV女優 - 最新作品(type-535-640)만 읽는다.
+    ['jkforum.net', /^\/p\/(type-535-640|thread-\d+-\d+-\d+)\.html$/, 'blog'],
 ];
 
 export function collectorOf(url) {
@@ -28,7 +30,7 @@ export function collectorOf(url) {
 const LANGUAGES = {
     'etoland.co.kr': 'ko', 'kone.gg': 'ko', 'avdbs.com': 'ko', 'memory-lane.co.kr': 'ko', 'avloveko.com': 'ko',
     'blog.kskjapan-store.com': 'ko', 'bakusai.com': 'ja', 'av-kenkyukai.com': 'ja', 'eenuki.ldblog.jp': 'ja',
-    'mayonakabin.com': 'ja', 'yoruoshikatsu.com': 'ja', 'nanjotona.blog.jp': 'ja', 'lihkg.com': 'zh', 'disp.cc': 'zh',
+    'mayonakabin.com': 'ja', 'yoruoshikatsu.com': 'ja', 'nanjotona.blog.jp': 'ja', 'lihkg.com': 'zh', 'disp.cc': 'zh', 'jkforum.net': 'zh',
 };
 
 const domainOf = url => new URL(url).hostname.replace(/^www\./, '');

@@ -1,7 +1,8 @@
-// 로그인·사람 확인이 필요한 게시판(이토랜드, 바쿠사이)을 블로그 수집(web/feed.js collectBlog) 모양으로 바꾼다.
+// 로그인·사람 확인이 필요하거나 브라우저로만 그려지는 게시판(이토랜드, 바쿠사이, JKF)을 블로그 수집(web/feed.js collectBlog) 모양으로 바꾼다.
 // 페이지는 사용자 Chrome(확장 프로그램)으로 읽고, 글 하나씩 차례로 읽는다.
 import { bakusaiLastPage, bakusaiListPage, bakusaiListPageUrl, parseBakusaiList, parseBakusaiThread } from './bakusai.js';
 import { parseEtolandList, parseEtolandPost } from './etoland.js';
+import { JK_MINOR, jkforumPage, jkforumPageUrl, parseJkforumList, parseJkforumPost } from './jkforum.js';
 
 // 앞 숫자 접두 3자리(300NTK-387)까지 품번으로 본다. 접두 앞에 영문·숫자가 붙으면 품번으로 보지 않는다(web/scan.js extractCode 참고).
 const CODE = /(?<![A-Za-z0-9-])(?:\d{3})?[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
@@ -55,6 +56,12 @@ export function bakusaiScreen(url, title, known = new Set()) {
     const rest = actorsIn(text, known).reduce((left, { ja }) => left.replace(spaced(ja), '\n'), text);
     if (MINOR.test(text) || MAYBE_NAME.test(rest)) return '미성년자·신상 관련 제목';
     return isReviewBoard(url) && !actorsIn(title, known).length ? '제목에 아는 배우가 없음' : '';
+}
+
+// JKF 글을 읽지 않을 이유. 목록에서는 제목만, 글을 연 뒤에는 본문까지 본다. 읽어도 되면 ''.
+export function jkforumScreen(url, title, known, text = '') {
+    const all = `${title}\n${text}`.normalize('NFKC');
+    return MINOR.test(all) || JK_MINOR.test(all) ? '미성년자 관련 글' : '';
 }
 
 export function bakusaiPost(html, known = new Set(), url = '') {
@@ -113,5 +120,12 @@ export const FORUMS = {
         screen: bakusaiScreen, needsSummary: isReviewBoard,
         // reactions: 스레드의 모든 쪽 레스를 반응 묶음으로 요약한다(web/feed.js threadReactions).
         author: '바쿠사이', onlyTagged: true, browser: true, reactions: true, isList: path => path.startsWith('/thr_tl/'),
+    },
+    'jkforum.net': {
+        list: parseJkforumList, post: (html, known) => parseJkforumPost(html, known), page: jkforumPageUrl, startPage: jkforumPage, screen: jkforumScreen,
+        // ready: 화면이 그려졌는지 볼 요소. wait: 다음 쪽을 읽기 전에 쉬는 시간(분당 5쪽 이하).
+        ready: { list: 'a[href*="/p/thread-"] h2', post: '.jkf-editor-viewer' }, wait: 12500,
+        // translate: 요약 대신 본문 번역과 원문을 함께 저장한다.
+        author: 'JKF', postAuthor: true, browser: true, translate: true, isList: path => path.startsWith('/p/type-'),
     },
 };

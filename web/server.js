@@ -32,6 +32,7 @@ import { isCensored, parseWords, toTranslate, translateInOrder } from './uncenso
 import { watchVersion } from './version.js';
 import { updateWorks, worksIn } from './works.js';
 import { createFeed } from './feed.js';
+import { translateJkforum } from './jkforum.js';
 import { checkPost, ocrReader } from './post-ocr.js';
 import { readCounts, readLabel } from './turso.js';
 import { createBridge } from './bridge.js';
@@ -496,6 +497,12 @@ const feed = createFeed({
         claude: claudeCli() && (text => groupRepliesWithClaude(text, claudeCli())),
         grok: grokCli() && (text => askCli(text, grokCli(), answer => answer, 300000)),
     }),
+    // JKF 본문 번역: agy, 실패하면 Claude, 그다음 Grok CLI. 로그인한 기본 계정을 쓴다(env를 그대로 넘김).
+    translatePost: post => translateJkforum(post, [
+        agyCli() && (text => askAgy(text, agyCli(), { seconds: 180, check: answer => answer })),
+        claudeCli() && (text => groupRepliesWithClaude(text, claudeCli(), { seconds: 300, env: process.env })),
+        grokCli() && (text => askCli(text, grokCli(), answer => answer, 300000)),
+    ]),
     // 배우 정보에서 묶은 뒤 Turso와 맞춰야 피드에도 보인다.
     async linkNames(names) {
         for (const { ja, main, ko } of names) {

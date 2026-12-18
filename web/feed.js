@@ -156,8 +156,9 @@ const summaryLine = (summary, { ja, ko }) => (summary.split('\n').find(line => l
 // summarize(글): 블로그 본문 요약. 없거나 실패하면 요약 없이 저장한다.
 // notes(글): 글 × 배우·품번 정리(summarizeNotes). 뮤즈 시트와 같은 메모·요약·평가 태그를 만든다.
 // groupReplies(글): 바쿠사이 스레드 레스를 반응 묶음(JSON 줄)으로 나누는 AI 호출(web/bakusai.js의 groupPrompt, agy → Claude → Grok CLI). 없으면 바쿠사이도 summarize를 쓴다.
+// translatePost({ title, text, codes }): 외국어 글(JKF)의 제목·본문 번역. 실패하면 그 글은 저장하지 않고 다음 수집 때 다시 읽는다.
 // checkImage({ url, image, query }): 코네 글 대표 이미지의 글자를 읽어 DB와 대조하고 빈 칸을 채운다(web/post-ocr.js의 checkPost, 맥만).
-export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, checkImage, groupReplies, viewer = false }) {
+export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, checkImage, groupReplies, translatePost, viewer = false }) {
     let cache;
     // 공개 사이트 글의 원문. 파서를 고친 뒤 사이트에 다시 접속하지 않고 다시 읽는다(코네는 남기지 않음).
     const raw = createRawStore(join(dataDir, 'feed-raw'));
@@ -659,7 +660,11 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         const run = database();
         await run(feedSchema);
         // 로그인·사람 확인이 필요한 게시판은 사용자 Chrome으로 하나씩 읽는다(분당 20개 이하).
-        const readPage = site.browser ? async (address) => { const html = await fetchPage(address, 'body'); await new Promise(r => setTimeout(r, 3000)); return html; } : fetchText;
+        const readPage = site.browser ? async (address) => {
+            const html = await fetchPage(address, site.ready?.[site.isList(new URL(address).pathname) ? 'list' : 'post'] ?? 'body');
+            await new Promise(r => setTimeout(r, site.wait ?? 3000));
+            return html;
+        } : fetchText;
         const first = await readPage(url);
         // 글 주소에도 다른 글 카드가 있어 목록인지는 주소로 정한다.
         const single = !site.isList(new URL(url).pathname);
@@ -698,7 +703,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                 const html = single ? first : site.browser ? await readPage(address) : await fetchPost(address);
                 const post = site.post(html, known, address);
                 if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
-                const reason = site.screen?.(address, post.title, known);
+                const reason = site.screen?.(address, post.title, known, post.text);
                 if (reason) {
                     filtered.push({ url: address, title: post.title, reason });
                     return;
@@ -730,6 +735,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                         if (redo || /사람 확인/.test(err.message) || site.needsSummary(address)) throw err;
                         result.reactionError = err.message;
                     }
+                } else if (site.translate) {
+                    const ko = translatePost && post.text ? await translatePost(post) : '';
+                    summary = [ko, `[원문]\n${post.title}\n${post.text}`].filter(Boolean).join('\n\n');
                 } else if (summarize && post.text) summary = await summarize(post.text).catch(() => '');
                 // 요약이 목적인 글은 요약이 없으면 저장하지 않고 다음 수집 때 다시 읽는다.
                 if (site.needsSummary?.(address) && !summary) throw new Error('팬 평가를 요약하지 못했습니다.');
@@ -744,7 +752,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                     result.media = [...(result.media ?? []), { url: address, saved: media.paths.length, small: media.small, failed: media.failed, clips: media.clips, clipErrors: media.clipErrors }];
                     image = media.paths.length ? { path: media.paths[0], count: media.paths.length } : null;
                 } else image = post.image && URL.canParse(post.image) ? await coverImage(run, post.image, host, address).catch(() => null) : null;
-                const statements = articleRows({ url: address, domain: host, source: url, category: post.category || '', title: post.title, author: site.author, date: post.date, summary, image });
+                const statements = articleRows({ url: address, domain: host, source: url, category: post.category || '', title: post.title, author: (site.postAuthor && post.author) || site.author, date: post.date, summary, image });
                 for (const code of post.codes) statements.push(tagRow(address, '품번', code));
                 const saved = await savedImages(run);
                 for (const actor of actors) {
@@ -1270,8 +1278,18 @@ async function fetchText(url) {
     return response.text();
 }
 
+// JKF 첨부 주소(/attachment/<번호>)는 사이트의 이미지 서버(mymyatt.net)로 한 번 넘긴다. 다른 곳으로 넘기면 받지 않는다.
+async function imageAddress(src, referer) {
+    if (!/^https:\/\/jkforum\.net\/attachment\/\d+$/.test(src)) return src;
+    const response = await fetch(src, { headers: { 'User-Agent': AGENT, Referer: referer }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    await response.body?.cancel();
+    const next = response.headers.get('location') ?? '';
+    if (!/^https:\/\/(?:[\w-]+\.)?mymyatt\.net\//.test(next)) throw new Error(`이미지 주소를 받지 못했습니다(HTTP ${response.status}).`);
+    return next;
+}
+
 async function download(src, referer = 'https://kone.gg/') {
-    const response = await fetch(src, {
+    const response = await fetch(await imageAddress(src, referer), {
         headers: { 'User-Agent': AGENT, Referer: referer },
         redirect: 'error', signal: AbortSignal.timeout(15000),
     });
