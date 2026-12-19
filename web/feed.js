@@ -157,8 +157,9 @@ const summaryLine = (summary, { ja, ko }) => (summary.split('\n').find(line => l
 // notes(글): 글 × 배우·품번 정리(summarizeNotes). 뮤즈 시트와 같은 메모·요약·평가 태그를 만든다.
 // groupReplies(글): 바쿠사이 스레드 레스를 반응 묶음(JSON 줄)으로 나누는 AI 호출(web/bakusai.js의 groupPrompt, agy → Claude → Grok CLI). 없으면 바쿠사이도 summarize를 쓴다.
 // translatePost({ title, text, codes }): 외국어 글(JKF)의 제목·본문 번역. 실패하면 그 글은 저장하지 않고 다음 수집 때 다시 읽는다.
+// digestPost({ title, text, codes }): PLAYNO1 글의 판정과 한국어 제목·요약(web/playno1.js playno1Digest). 없거나 실패하면 저장하지 않고 다음 수집 때 다시 읽는다.
 // checkImage({ url, image, query }): 코네 글 대표 이미지의 글자를 읽어 DB와 대조하고 빈 칸을 채운다(web/post-ocr.js의 checkPost, 맥만).
-export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, checkImage, groupReplies, translatePost, viewer = false }) {
+export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, checkImage, groupReplies, translatePost, digestPost, viewer = false }) {
     let cache;
     // 공개 사이트 글의 원문. 파서를 고친 뒤 사이트에 다시 접속하지 않고 다시 읽는다(코네는 남기지 않음).
     const raw = createRawStore(join(dataDir, 'feed-raw'));
@@ -670,34 +671,45 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     const searchNames = names => new Set(names.map(name => name.ja).filter(ja => (/\p{sc=Han}/u.test(ja) ? ja.length >= 2 : ja.length >= 4)));
 
     // redo: 바쿠사이 스레드 하나의 다시 분석. 태그는 제목의 배우와 평가가 있는 배우만 붙이고, AI가 실패하면 아무것도 저장하지 않는다.
-    async function collectBlog({ url, pages = 1, again = false, fresh = false, redo = false }) {
+    // since('YYYY-MM-DD'): 목록에 날짜가 있는 사이트(PLAYNO1)에서 이 날짜보다 오래된 글이 나오면 그만 읽는다. 쪽수를 안 주면 그 날짜까지 모두.
+    async function collectBlog({ url, since = '', pages = since ? Infinity : 1, again = false, fresh = false, redo = false }) {
         const domain = new URL(url).hostname;
         const site = BLOGS[domain] ?? BLOGS[`www.${domain}`] ?? BLOGS[domain.replace(/^www\./, '')];
         if (!site) throw new Error('수집할 수 있는 주소가 아닙니다.');
+        if (since && (!site.needsSince || !/^\d{4}-\d\d-\d\d$/.test(since))) throw new Error('since를 쓸 수 없는 사이트이거나 날짜 모양(YYYY-MM-DD)이 다릅니다.');
         const run = database();
         await run(feedSchema);
         // 글 주소에도 다른 글 카드가 있어 목록인지는 주소로 정한다.
         const single = !site.isList(new URL(url).pathname);
         if (single) url = await savedUrl(run, site, url);
+        else if (site.needsSince && !since) throw new Error('이 사이트의 목록은 since(YYYY-MM-DD)를 함께 줘야 읽습니다.');
         // 로그인·사람 확인이 필요한 게시판은 사용자 Chrome으로 하나씩 읽는다(분당 20개 이하).
         const readPage = site.browser ? async (address) => {
             const html = await fetchPage(address, site.ready?.[site.isList(new URL(address).pathname) ? 'list' : 'post'] ?? 'body');
             await new Promise(r => setTimeout(r, site.wait ?? 3000));
             return html;
+        } : site.read ? async (address) => {
+            const page = await site.read(address, site.wait);
+            // 옛 주소가 새 주소로 넘어갔으면 새 주소로 저장한다.
+            if (single) url = page.url;
+            await new Promise(r => setTimeout(r, site.wait));
+            return page.html;
         } : fetchText;
         const first = await readPage(url);
         const list = single ? null : site.list(first, url);
         let urls = list?.urls ?? [];
-        const done = await readUrls(run, new URL(urls[0] ?? url).hostname);
+        const done = await readUrls(run, site.domain ?? new URL(urls[0] ?? url).hostname);
         if (single) urls = [url];
         else {
             // 쪽 번호가 있는 목록 주소(바쿠사이 p=3)는 그 쪽부터 pages쪽을 읽는다.
             const start = site.startPage?.(url) ?? 1;
+            const dateOf = address => list.titles.find(([item]) => item === address)?.[2] ?? '';
             urls = [...new Set(await listPages(urls, Math.min(pages, list.lastPage - start + 1), async (n) => {
                 const more = site.list(await readPage(site.page(url, start + n - 1)), url);
                 list.titles?.push(...more.titles);
                 return more.urls;
-            }, address => !done.has(address), again))];
+            }, address => !done.has(address), again, since ? found => dateOf(found.at(-1)) >= since : undefined))];
+            if (since) urls = urls.filter(address => !dateOf(address) || dateOf(address) >= since);
         }
         // 목록 제목으로 거른 글은 열지 않고 DB에도 적지 않는다(배우가 나중에 추가되면 읽는다).
         const filtered = [];
@@ -713,18 +725,38 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         await run(seenRows(urls));
         const todo = urls.filter(address => again === true || !done.has(address));
         const result = { found: urls.length, read: 0, skipped: urls.length - todo.length, failed: [], empty: [], ...(site.screen ? { filtered } : {}) };
-        await mapLimit(todo, site.browser ? 1 : PUBLIC_LIMIT, async address => {
+        // 저장하지 않기로 한 글. 다음 수집 때 다시 읽지 않게 '건너뜀'으로 적고, 제목과 예전에 저장한 내용은 남기지 않는다.
+        const leaveOut = (address, date) => run([[`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", "글 날짜", 상태, "찾은 날", "읽은 날") VALUES (?, ?, '', '', ?, '건너뜀', ?, ?)
+            ON CONFLICT (주소) DO UPDATE SET 상태 = '건너뜀', 제목 = '', "정규화 제목" = '', 요약 = '', "대표 이미지" = '', "이미지 수" = 0, "읽은 날" = excluded."읽은 날"`,
+            [address, site.domain, date, koreaToday(), koreaToday()]], ['DELETE FROM 게시글_태그 WHERE "게시글 주소" = ?', [address]]]);
+        let blocked = '';
+        await mapLimit(todo, site.browser || site.read ? 1 : PUBLIC_LIMIT, async (address, i) => {
             try {
+                if (blocked) throw new Error(blocked);
+                if (site.read) console.log(`${site.author} ${i + 1}/${todo.length} ${address}`);
                 const names = await actorNames(run);
                 const byKo = new Map(names.filter(name => name.ko).map(name => [name.ko, name.ja]));
                 const known = domain.includes('inven') || site.koNames ? byKo : searchNames(names);
-                const html = single ? first : site.browser ? await readPage(address) : await fetchPost(address);
+                const html = single ? first : site.browser || site.read ? await readPage(address) : await fetchPost(address);
                 const post = site.post(html, known, address);
                 if (!post.title) throw new Error('글 제목을 찾지 못했습니다.');
                 const reason = site.screen?.(address, post.title, known, post.text);
                 if (reason) {
                     filtered.push({ url: address, title: post.title, reason });
+                    if (site.digest) await leaveOut(address, post.date);
                     return;
+                }
+                if (since && post.date.slice(0, 10) < since) return;
+                // 옛 주소와 새 주소로 각각 들어온 같은 글: 옛 화면은 제목이 잘리거나 고치기 전이고 시각도 1분쯤 달라, 작성 시각이 10분 안이면 같은 글로 본다.
+                // 한 번 건너뛴 글을 다시 읽을 때(again)는 저장된 글과만 견준다.
+                if (site.digest) {
+                    const [same] = await run([[`SELECT 1 FROM 게시글 WHERE 도메인 = ? AND 주소 <> ? AND "읽은 날" IS NOT NULL AND (상태 = '읽음' OR ? = '처음')
+                        AND ABS(julianday("글 날짜") - julianday(?)) * 1440 < 10 LIMIT 1`, [site.domain, address, done.has(address) ? '다시' : '처음', post.date]]]);
+                    if (same.rows.length) {
+                        await leaveOut(address, post.date);
+                        result.skipped++;
+                        return;
+                    }
                 }
                 if (redo) Object.assign(post, { actors: actorsIn(post.title, known), codes: [] });
                 const main = ja => names.find(name => name.ja === ja)?.main || ja;
@@ -736,7 +768,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                     result.empty.push(address);
                     return;
                 }
-                const host = new URL(address).hostname;
+                const host = site.domain ?? new URL(address).hostname;
                 // 바쿠사이 스레드는 모든 쪽의 레스를 반응 묶음으로 요약한다. 사람 확인 오류는 그대로 넘기고, AI가 실패하면 지난 요약을 둔다.
                 let summary = '';
                 let reactions;
@@ -753,6 +785,17 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                         if (redo || /사람 확인/.test(err.message) || site.needsSummary(address)) throw err;
                         result.reactionError = err.message;
                     }
+                } else if (site.digest) {
+                    const digest = await digestPost?.(post);
+                    if (!digest) throw new Error('글을 판정할 AI가 없습니다.');
+                    if (digest.exclude) {
+                        filtered.push({ url: address, title: post.title, reason: `AI 판정: ${digest.exclude}` });
+                        await leaveOut(address, post.date);
+                        return;
+                    }
+                    // 원문 제목과 본문은 남기지 않는다.
+                    ({ title: post.title, summary } = digest);
+                    if (digest.childhood) post.image = '';
                 } else if (site.translate) {
                     const ko = translatePost && post.text ? await translatePost(post) : '';
                     summary = [ko, `[원문]\n${post.title}\n${post.text}`].filter(Boolean).join('\n\n');
@@ -771,6 +814,9 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                     image = media.paths.length ? { path: media.paths[0], count: media.paths.length } : null;
                 } else image = post.image && URL.canParse(post.image) ? await coverImage(run, post.image, address).catch(() => null) : null;
                 const statements = articleRows({ url: address, domain: host, source: url, category: post.category || '', title: post.title, author: (site.postAuthor && post.author) || site.author, date: post.date, summary, image });
+                // 건너뛴 글을 다시 읽어 저장할 때 빈 제목이 남지 않게 그 줄을 먼저 지운다.
+                if (site.digest) statements.unshift([`DELETE FROM 게시글 WHERE 주소 = ? AND 상태 = '건너뜀'`, [address]]);
+                if (site.digest) statements.push(['INSERT OR IGNORE INTO 사이트 (도메인, 이름, 언어) VALUES (?, ?, ?)', [host, site.author, site.language]]);
                 for (const code of post.codes) statements.push(tagRow(address, '품번', code));
                 const saved = await savedImages(run);
                 for (const actor of actors) {
@@ -802,6 +848,8 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                 result.read++;
                 if (!redo && !actors.length && !post.codes.length) result.empty.push(address);
             } catch (err) {
+                // 사이트가 막으면 남은 글은 읽지 않는다.
+                if (err.blocked) blocked = err.message;
                 result.failed.push({ url: address, error: err.message });
             }
         });
@@ -1014,10 +1062,10 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     }
 
     // 공개 사이트의 목록 주소 하나를 읽는다. 어느 수집기인지는 주소로 정한다(feed-sites.js).
-    async function collect({ url, pages, again, offline }) {
+    async function collect({ url, pages, again, offline, since }) {
         const collector = { ksk: collectKsk, memorylane: collectMemoryLane, kenkyukai: collectKenkyukai, eenuki: collectEenuki, blog: collectBlog }[collectorOf(url)];
         if (!collector) throw new Error('수집할 수 있는 목록 주소가 아닙니다.');
-        return collector({ url, pages, again, offline });
+        return collector({ url, pages, again, offline, since });
     }
 
     // 글에 나왔는데 일본어 제목이 없는 품번. 많은 글에 나온 것부터. FC2는 fillWork가 조회하지 않으므로 뺀다.
@@ -1224,13 +1272,12 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
 
 // 목록의 2쪽부터 last쪽까지 읽어 first 뒤에 붙인다. 한 쪽의 글이 모두 이미 읽은 글이면(isNew가 모두 false)
 // 그 뒤 쪽은 읽지 않는다. 목록은 최근 글부터이므로 그 뒤는 예전에 읽은 글이다. again이면 끝까지 읽는다.
-async function listPages(first, last, readPage, isNew, again) {
+// more(한 쪽의 글): 다음 쪽을 읽을지 다르게 정할 때(날짜 하한) 준다.
+async function listPages(first, last, readPage, isNew, again, more = found => again === true || found.some(isNew)) {
     const items = [...first];
-    let fresh = first.some(isNew);
-    for (let page = 2; page <= last && (again === true || fresh); page++) {
-        const found = await readPage(page);
+    for (let page = 2, found = first; page <= last && more(found); page++) {
+        found = await readPage(page);
         items.push(...found);
-        fresh = found.some(isNew);
     }
     return items;
 }

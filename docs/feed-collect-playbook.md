@@ -65,3 +65,19 @@
 | 마요나카빈(mayonakabin.com) | 본문(`.post_content`)에서 쇼핑몰 링크가 아닌 사진(표본에는 없음). 대표 이미지는 사이트가 만든 og:image(eyecatch) | FANZA·DUGA·ソクミル 링크 작품 사진, 샘플 동영상(iframe), 목차(`.p-toc`), 관련 글, 사이드바(`#sidebar`), 18세 확인 창 |
 | 인벤 오픈이슈(inven.co.kr/board/webzine/2097) | 글 본문(`#powerbbsContent`) 첨부 사진(`?MW=` 크기 지정은 뗌) | 머리 광고(`.googleSubjectAd`), 추천·공유 버튼, 작성자 프로필·서명, 댓글, 인벤 아이콘·이모티콘(`static.inven.co.kr`), 다른 주소로 가는 링크 사진, 동영상 |
 | JKF(jkforum.net AV女優 - 最新作品) | 본문(`.jkf-editor-viewer`) 첨부 사진 전부(`/attachment/<번호>`) | 이모티콘(`sticker`), 아바타, 댓글, 다른 주소로 가는 링크 사진, 추천 글 칸, 동영상(iframe) |
+| PLAYNO1(avno1tw.com, 옛 주소 playno1.com) | 본문(`.content-inner`, 옛 화면 `#article_content`)의 첫 사진 한 장. `image.avno1tw.com/images/`와 `avno1tw.com/wp-content/uploads/`만 | 둘째부터의 사진, 다른 주소로 가는 링크 사진, 동영상. 글에 배우의 어린 시절·중·고교 이야기가 있으면 첫 사진도 받지 않음 |
+
+## 5. 날짜를 정해 직접 읽는 사이트 (PLAYNO1, 2026-12-19)
+
+- 「새 글 가져오기」에는 없다(`web/feed-sites.js`의 `MANUAL`). 모을 범위를 사용자가 정하면 `MANUAL`에서 뺀다. 그때는 화면이 `since`를 함께 보내게 해야 한다.
+- 목록은 `since`(YYYY-MM-DD)를 함께 줘야 읽는다. 그 날짜보다 오래된 글이 나오면 다음 쪽을 읽지 않는다. 멈췄으면 같은 요청을 다시 보낸다(저장·제외한 글은 건너뜀).
+
+```bash
+curl -sS -H 'Content-Type: application/json' http://localhost:4310/api/feed-collect \
+  -d '{"url":"https://avno1tw.com/topics/%e5%85%a8%e9%83%a8%e6%96%87%e7%ab%a0","since":"2026-12-13"}'
+```
+
+- 글 하나는 `url`에 글 주소만 준다. 옛 주소(`/article-<번호>-1.html`, `portal.php?mod=view&aid=<번호>`)는 새 주소로 맞춘다. 넘겨 주지 않는 옛 화면 글은 작성 시각이 10분 안인 글이 이미 있으면 같은 글로 본다.
+- 하나씩 6초 쉬며 읽는다. 사람 확인·403·429·503이 나오면 남은 글도 읽지 않는다.
+- 본문 원문과 번역문은 DB·시트·`feed-raw`에 남기지 않는다. `제목`은 한국어 제목, `요약`은 핵심 3~5줄이다.
+- 거름: 규칙(`MINOR`, `JK_MINOR`)에 걸리면 제외하고, 나머지는 요약 AI가 함께 판정한다(미성년·아역·신상·유출). 판정이 없거나 AI가 모두 실패하면 저장하지 않고 `failed`로 준다. 본문을 읽고 제외한 글은 제목 없이 `건너뜀`으로만 적는다.
