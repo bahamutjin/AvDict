@@ -42,6 +42,41 @@ const CLOSE_TERMINAL = [
     'end run',
 ];
 
+// ps 출력에서 사용자가 쓰는 Chrome 본체의 PID를 고른다. 화면 시험이 띄운 Chrome(--headless, --user-data-dir)과 Helper는 뺀다.
+const userChrome = processes => processes.split('\n')
+    .filter(line => !/ --(headless|user-data-dir)\b/.test(line))
+    .map(line => line.match(/^\s*(\d+) +\/\S*\/Google Chrome\.app\/Contents\/MacOS\/Google Chrome(?: |$)/)?.[1]).find(Boolean);
+
+// 맥: Chrome에 이미 열린 같은 화면의 탭을 새로고침하고 앞으로 가져온다. 새로고침했으면 found를 출력한다.
+// 주소 뒤에 #나 ?가 붙은 탭도 같은 화면으로 보고, /javer처럼 다른 화면은 건드리지 않는다.
+// 이름으로 부르면 시험용 headless Chrome에 붙기도 하므로, PID로 부를 수 있는 JXA(osascript -l JavaScript)로 쓴다.
+const RELOAD_TAB = `function run([pid, url]) {
+    const chrome = Application(Number(pid));
+    let found = null;
+    for (const w of chrome.windows()) {
+        try {
+            const id = w.id();
+            const active = w.activeTabIndex();
+            w.tabs.url().forEach((address, i) => {
+                if (address !== url && !address.startsWith(url + '#') && !address.startsWith(url + '?')) return;
+                // 처음 찾은 탭을 쓰되, 그 창에서 보고 있는 탭이 있으면 그것을 먼저 쓴다.
+                if (!found || (!found.active && i + 1 === active)) found = { id, tab: i + 1, active: i + 1 === active };
+            });
+        } catch (err) {}
+    }
+    if (!found) return '';
+    const win = chrome.windows.byId(found.id);
+    win.tabs[found.tab - 1].reload();
+    // 새로고침한 뒤에는 앞으로 가져오지 못해도 새 탭을 또 열지 않게 오류를 넘긴다.
+    try {
+        win.activeTabIndex = found.tab;
+        win.minimized = false;
+        win.index = 1;
+        chrome.activate();
+    } catch (err) {}
+    return 'found';
+}`;
+
 // 쓰는 함수를 넘겨 시험할 수 있게 한다. platform은 process.platform 값('win32', 'darwin').
 export function createPlatform({ platform = process.platform, run = spawn, exists = existsSync, env = process.env,
     list = readdirSync, real = realpathSync, output = quiet, self = { pid: process.pid, ppid: process.ppid },
@@ -118,16 +153,28 @@ export function createPlatform({ platform = process.platform, run = spawn, exist
         child.unref();
     }
 
+    // 맥: 이미 열린 탭을 새로고침했으면 true. Chrome이 꺼져 있거나 못 찾았거나 실패하면(자동화 권한 거절 포함) false.
+    async function reloadTab(url) {
+        try {
+            const pid = userChrome(await output('ps', ['-xwwo', 'pid=,command=']));
+            return Boolean(pid) && (await output('osascript', ['-l', 'JavaScript', '-e', RELOAD_TAB, pid, url])).trim() === 'found';
+        } catch { return false; }
+    }
+
     // 사이트 조회에 Chrome이 필요하므로 기본 브라우저가 아닌 Chrome으로 연다. 없을 때만 기본 브라우저를 쓴다.
+    // 맥은 이미 열린 탭이 있으면 새로고침만 하고, 없으면 새 탭을 연다.
     function openPage(url, onFail = () => {}) {
         if (mac) {
-            const child = run('open', ['-a', 'Google Chrome', url], { stdio: 'ignore' });
-            child.on('error', onFail);
-            child.on('exit', (code) => {
-                if (!code) return;
-                const other = run('open', [url], { stdio: 'ignore' });
-                other.on('error', onFail);
-                other.on('exit', (again) => { if (again) onFail(); });
+            reloadTab(url).then((reloaded) => {
+                if (reloaded) return;
+                const child = run('open', ['-a', 'Google Chrome', url], { stdio: 'ignore' });
+                child.on('error', onFail);
+                child.on('exit', (code) => {
+                    if (!code) return;
+                    const other = run('open', [url], { stdio: 'ignore' });
+                    other.on('error', onFail);
+                    other.on('exit', (again) => { if (again) onFail(); });
+                });
             });
             return;
         }

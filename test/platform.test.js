@@ -79,13 +79,74 @@ describe('맥', () => {
     it('Chrome으로 페이지를 열고, Chrome이 없으면 기본 브라우저로 연다', async () => {
         const { run, calls } = fakeRun([1, 0]);
         const failed = [];
-        createPlatform({ platform: 'darwin', run }).openPage('http://localhost:4310/', () => failed.push(true));
+        // output을 넘기지 않으면 실제 Chrome을 조작한다. ''는 Chrome이 꺼져 있는 경우다.
+        createPlatform({ platform: 'darwin', run, output: async () => '' }).openPage('http://localhost:4310/', () => failed.push(true));
         await new Promise(resolve => setTimeout(resolve, 10));
         expect(calls.map(({ file, args }) => [file, args])).toEqual([
             ['open', ['-a', 'Google Chrome', 'http://localhost:4310/']],
             ['open', ['http://localhost:4310/']],
         ]);
         expect(failed).toEqual([]);
+    });
+
+    const APP = '/Applications/Google Chrome.app/Contents';
+    const HEADLESS = `  300 ${APP}/MacOS/Google Chrome --headless=new --remote-debugging-port=0 --user-data-dir=/tmp/x\n`;
+    const HELPER = `  301 ${APP}/Frameworks/Google Chrome Framework.framework/Versions/1/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper --type=gpu-process\n`;
+    const PROCESSES = `${HEADLESS}${HELPER}  302 /bin/zsh -c ${APP}/MacOS/Google Chrome\n  812 ${APP}/MacOS/Google Chrome\n`;
+    const PAGE = 'http://localhost:4310/';
+
+    // ps에는 processes를, osascript에는 answer()의 값을 돌려주고 페이지를 연다.
+    async function openWith(processes, answer) {
+        const { run, calls } = fakeRun([0]);
+        const asked = [];
+        const output = async (file, args) => {
+            asked.push([file, args]);
+            return file === 'ps' ? processes : answer();
+        };
+        createPlatform({ platform: 'darwin', run, output }).openPage(PAGE);
+        await new Promise(resolve => setTimeout(resolve, 10));
+        return { opened: calls.map(({ file, args }) => [file, args]), asked };
+    }
+    const NEW_TAB = [['open', ['-a', 'Google Chrome', PAGE]]];
+
+    it('사용자의 Chrome에 이미 열린 탭이 있으면 새로고침만 하고 새 탭을 열지 않는다', async () => {
+        const { opened, asked } = await openWith(PROCESSES, () => 'found\n');
+        expect(opened).toEqual([]);
+        expect(asked.map(([file]) => file)).toEqual(['ps', 'osascript']);
+        expect(asked[1][1].slice(0, 3)).toEqual(['-l', 'JavaScript', '-e']);
+        expect(asked[1][1].slice(-2)).toEqual(['812', PAGE]);
+    });
+
+    it('시험용 headless Chrome만 있으면 osascript를 부르지 않고 새 탭을 연다', async () => {
+        const { opened, asked } = await openWith(HEADLESS + HELPER, () => 'found\n');
+        expect(opened).toEqual(NEW_TAB);
+        expect(asked.map(([file]) => file)).toEqual(['ps']);
+    });
+
+    it('열린 탭을 못 찾거나 osascript가 실패하면 새 탭을 한 번만 연다', async () => {
+        for (const answer of [() => '\n', () => '', () => { throw new Error('실패'); }]) {
+            expect((await openWith(PROCESSES, answer)).opened).toEqual(NEW_TAB);
+        }
+    });
+
+    it('탭을 고르는 스크립트: 활성 탭을 먼저 고르고, 다른 화면은 빼고, 하나만 새로고침한다', async () => {
+        const script = (await openWith(PROCESSES, () => '')).asked[1][1][3];
+        // 창마다 [활성 탭 번호, 주소들]. 새로고침한 탭을 '창:탭'으로 준다.
+        const pick = (windows, broken = false) => {
+            const reloaded = [];
+            const list = windows.map(([active, urls], id) => ({
+                id: () => id,
+                activeTabIndex: () => active,
+                tabs: Object.assign(urls.map((_, i) => ({ reload: () => reloaded.push(`${id}:${i + 1}`) })), { url: () => urls }),
+            }));
+            const chrome = { windows: Object.assign(() => list, { byId: id => list[id] }), activate: () => { if (broken) throw new Error('실패'); } };
+            const result = new Function('Application', `${script}; return run;`)(pid => (pid === 812 ? chrome : null))(['812', PAGE]);
+            return [result, reloaded];
+        };
+        expect(pick([[1, ['https://a.com/', `${PAGE}#feed`]], [2, [PAGE, `${PAGE}?a=1`]], [1, [PAGE]]])).toEqual(['found', ['1:2']]);
+        expect(pick([[1, ['https://a.com/', `${PAGE}#feed`, PAGE]]])).toEqual(['found', ['0:2']]);
+        expect(pick([[1, [`${PAGE}javer`, 'http://localhost:43100/']]])).toEqual(['', []]);
+        expect(pick([[1, [PAGE]]], true)).toEqual(['found', ['0:1']]);
     });
 
     it('시동 디스크를 뺀 /Volumes 아래 볼륨을 다른 드라이브로 준다', () => {
@@ -107,8 +168,9 @@ describe('윈도우', () => {
         const { run, calls } = fakeRun();
         const env = { ProgramFiles: 'C:\\PF', LOCALAPPDATA: 'C:\\L' };
         const chrome = join('C:\\L', 'Google', 'Chrome', 'Application', 'chrome.exe');
-        createPlatform({ platform: 'win32', run, env, exists: file => file === chrome }).openPage('http://localhost:4310/');
-        createPlatform({ platform: 'win32', run, env, exists: () => false }).openPage('http://localhost:4310/');
+        const output = async () => { throw new Error('윈도우에서는 osascript를 부르지 않는다'); };
+        createPlatform({ platform: 'win32', run, env, output, exists: file => file === chrome }).openPage('http://localhost:4310/');
+        createPlatform({ platform: 'win32', run, env, output, exists: () => false }).openPage('http://localhost:4310/');
         expect(calls.map(({ file, args }) => [file, args])).toEqual([
             [chrome, ['http://localhost:4310/']],
             ['explorer.exe', ['http://localhost:4310/']],
