@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 import { REACTION_PRIORITY, REACTION_SKIP } from './bakusai.js';
 import { checked, PROMPT } from './grok.js';
+import { isRefusal } from './titles.js';
 
 // 제목은 외부 사이트에서 온 글이므로 파일·명령·MCP 도구를 막는다.
 // plan 모드는 번역 대신 "계획을 작성했습니다"라고 답할 때가 있어 쓰지 않고, 답을 JSON 형식으로만 받는다.
@@ -59,29 +60,36 @@ export async function ask(prompt, cli, { check = checked, seconds = 60 } = {}) {
 
 export const translateWithAgy = (title, cli) => ask(PROMPT + title, cli);
 
+// 아래 세 부탁은 { prompt, check } 모양이며 askInOrder(web/claude.js)가 agy → Claude → Grok 순서로 보낸다.
 // 일본어 배우명을 한국어 발음으로 적는다. 한자 이름은 읽는 법이 다를 수 있다.
-export async function koreanNameWithAgy(ja, cli) {
-    const ko = await ask('다음 일본 배우 이름을 한국어 발음으로 음차해줘. 성과 이름 사이는 띄어 써.\n'
-        + `설명 없이 한국어 표기만 한 줄로 답해.\n이름: ${ja}`, cli);
-    if (!/^[가-힣]+( [가-힣]+)*$/.test(ko)) throw new Error(`한국어 배우명으로 쓸 수 없는 답입니다: ${ko}`);
-    return ko;
-}
+export const koreanName = ja => ({
+    prompt: '다음 일본 배우 이름을 한국어 발음으로 음차해줘. 성과 이름 사이는 띄어 써.\n'
+        + `설명 없이 한국어 표기만 한 줄로 답해.\n이름: ${ja}`,
+    check(text) {
+        const ko = checked(text, 'AI');
+        if (!/^[가-힣]+( [가-힣]+)*$/.test(ko)) throw new Error(`한국어 배우명으로 쓸 수 없는 답입니다: ${ko}`);
+        return ko;
+    },
+});
 
 // 폴더명에 들어가게 번역 제목을 줄인다.
-export const shortenWithAgy = (titleKo, cli, length) => ask(
-    `다음 작품 제목을 핵심 내용만 남겨 공백 포함 ${length}자 이내의 자연스러운 한국어 제목으로 줄여줘.\n`
-    + `원문에 없는 내용은 넣지 말고, 설명 없이 줄인 제목만 한 줄로 답해.\n제목: ${titleKo}`, cli);
-
-const checkSummary = (summary, name) => {
-    const result = (summary || '').trim();
-    if (!/[가-힣]/.test(result)) throw new Error(`${name} 요약 실패: 요약하지 않았습니다.`);
-    return result;
-};
+export const shortTitle = (titleKo, length) => ({
+    prompt: `다음 작품 제목을 핵심 내용만 남겨 공백 포함 ${length}자 이내의 자연스러운 한국어 제목으로 줄여줘.\n`
+    + `원문에 없는 내용은 넣지 말고, 설명 없이 줄인 제목만 한 줄로 답해.\n제목: ${titleKo}`,
+    check: text => checked(text, 'AI'),
+});
 
 // 블로그 글을 소제목마다 한두 문장으로 요약한다. 지나치게 줄이지 않고 이름·품번·날짜는 그대로 둔다.
-export const summarizeWithAgy = (text, cli) => ask('다음 블로그 글을 한국어로 요약해줘. 소제목(또는 배우)마다 1~2문장으로, 의미가 잘 전달될 만큼만 줄여.\n'
+export const blogSummary = text => ({
+    prompt: '다음 블로그 글을 한국어로 요약해줘. 소제목(또는 배우)마다 1~2문장으로, 의미가 잘 전달될 만큼만 줄여.\n'
     + '배우 이름, 품번, 날짜, 제작사·소속사 이름은 원문 그대로 쓰고, 원문에 없는 내용은 넣지 마.\n'
-    + '각 항목은 "- "로 시작하는 줄로 써.\n글:\n' + text.slice(0, 30000), cli, { seconds: 180, check: checkSummary });
+    + '각 항목은 "- "로 시작하는 줄로 써.\n글:\n' + text.slice(0, 30000),
+    check(answer) {
+        const summary = (answer || '').trim();
+        if (!/[가-힣]/.test(summary) || isRefusal(summary.split('\n')[0])) throw new Error('AI 요약 실패: 요약하지 않았습니다.');
+        return summary;
+    },
+});
 
 // 답에서 소식, 반응, 작품 소개, 대표 글 번역을 나눈다. 번호는 1부터.
 export function parseReactions(answer) {

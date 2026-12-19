@@ -76,6 +76,9 @@ async function firstSuccess(runs, call) {
     return null;
 }
 
+// 부탁({ prompt, check }, web/agy.js의 koreanName 등)을 차례로 보낸다. 실패하거나 검사에 걸린 답이면 다음 AI로 넘어간다. 모두 없으면 null.
+export const askInOrder = ({ prompt, check }, { agy, claude, grok }) => firstSuccess([agy, claude, grok], async run => check(await run(prompt)));
+
 // Gemini로 요약하고, 없거나 실패하면(사용량 한도 등) Claude가 이어받는다. 둘 다 없으면 null(게시물만 저장).
 export const summarizeReactions = (actor, posts, { agy, claude }) => firstSuccess([agy, claude], run => run(actor, posts));
 

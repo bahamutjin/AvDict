@@ -2,7 +2,8 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { claudeCli, groupEnv, groupReplies, groupRepliesWithClaude, reactionsWithClaude, summarizeReactions } from '../web/claude.js';
+import { blogSummary, koreanName, shortTitle } from '../web/agy.js';
+import { askInOrder, claudeCli, groupEnv, groupReplies, groupRepliesWithClaude, reactionsWithClaude, summarizeReactions } from '../web/claude.js';
 
 let dir;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'claude-')); });
@@ -62,4 +63,25 @@ it('반응 묶기: Gemini → Claude → Grok 순서로, 실패하거나 형식�
     await expect(groupReplies('글', { agy, claude, grok })).rejects.toThrow(/바쿠사이 반응 요약 실패: 형식이 다른 답.*사용량 한도 \/ cancelled/);
     expect([agy, claude, grok].map(run => run.mock.calls.length)).toEqual([2, 2, 1]);
     await expect(groupReplies('글', {})).rejects.toThrow('없습니다');
+});
+
+it('배우명·제목 줄이기·블로그 요약: agy가 실패하거나 쓸 수 없는 답이면 Claude, 그다음 Grok이 이어받는다', async () => {
+    const quota = async () => { throw new Error('한도'); };
+    const cases = [
+        [koreanName('市川京子'), '이치카와 쿄코', '이치카와 쿄코(市川京子)'],
+        [shortTitle('혼자 떠난 긴 여행', 10), '혼자 여행', '번역불가'],
+        [blogSummary('本文'), '- 첫째\n- 둘째', '죄송하지만 요약할 수 없습니다.'],
+    ];
+    for (const [request, good, bad] of cases) {
+        const claude = vi.fn(async () => good);
+        const grok = vi.fn(async () => good);
+        expect(await askInOrder(request, { agy: async () => good, claude, grok })).toBe(good);
+        expect(claude).not.toHaveBeenCalled();
+        expect(await askInOrder(request, { agy: quota, claude, grok })).toBe(good);
+        expect(claude).toHaveBeenCalledWith(request.prompt);
+        expect(grok).not.toHaveBeenCalled();
+        expect(await askInOrder(request, { agy: quota, claude: async () => bad, grok })).toBe(good);
+        await expect(askInOrder(request, { agy: quota, claude: async () => bad })).rejects.toThrow('한도 / ');
+        expect(await askInOrder(request, {})).toBe(null);
+    }
 });

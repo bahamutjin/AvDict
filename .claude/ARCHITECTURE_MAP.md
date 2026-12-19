@@ -51,5 +51,5 @@ test/                Vitest
 
 ## Flows
 
-- 배우 찾기: 저장된 배우 자료 → av-wiki → JAVDB·JavLibrary → agy 한국어 표기(추정). AVDBS는 읽지 않고 링크만 준다
+- 배우 찾기: 저장된 배우 자료 → av-wiki → JAVDB·JavLibrary → agy → Claude → Grok 한국어 표기(추정). AVDBS는 읽지 않고 링크만 준다
 - 번역: agy → Gemini API → Grok

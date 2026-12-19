@@ -21,11 +21,11 @@ import { renameFolder } from './rename.js';
 import { checkWritable, replaceFile } from './save.js';
 import { createActresses } from './actresses.js';
 import { createPeople } from './people.js';
-import { claudeCli, groupReplies, groupRepliesWithClaude, notesWithClaude, reactionsWithClaude, summarizeNotes, summarizeReactions } from './claude.js';
+import { askInOrder, claudeCli, groupReplies, groupRepliesWithClaude, notesWithClaude, reactionsWithClaude, summarizeNotes, summarizeReactions } from './claude.js';
 import { BOARD_HEADER, WORK_HEADER, boardRows, museChanges, workRows } from './muse-sheet.js';
 import { mirrorSheets } from './sheet-mirror.js';
 import { geminiKey, translateWithGemini } from './gemini.js';
-import { agyCli, ask as askAgy, koreanNameWithAgy, notesWithAgy, reactionsWithAgy, shortenWithAgy, summarizeWithAgy, translateWithAgy } from './agy.js';
+import { agyCli, ask as askAgy, blogSummary, koreanName, notesWithAgy, reactionsWithAgy, shortTitle, translateWithAgy } from './agy.js';
 import { askCli, grokCli, grokKey, translateWithCli, translateWithGrok } from './grok.js';
 import { isKorean, titleBody } from './titles.js';
 import { isCensored, parseWords, toTranslate, translateInOrder } from './uncensor.js';
@@ -58,7 +58,13 @@ const WRITES = new Set(['/api/feed-collect', '/api/feed-notes', '/api/muse-sync'
 const UNCENSORED = join(DATA, 'uncensored.json');
 const ACTRESS_CSV = actressCsv(ENV_FILE, DATA);
 const store = createPeople(DATA, { csv: ACTRESS_CSV });
-const toKorean = async ja => (agyCli() ? koreanNameWithAgy(ja, agyCli()).catch(() => '') : '');
+// 짧은 부탁을 agy, 실패하면 Claude, 그다음 Grok CLI에 보낸다. 쓸 AI가 없으면 null.
+const askAi = (request, seconds = 60) => askInOrder(request, {
+    agy: agyCli() && (text => askAgy(text, agyCli(), { seconds, check: answer => answer })),
+    claude: claudeCli() && (text => groupRepliesWithClaude(text, claudeCli(), { seconds })),
+    grok: grokCli() && (text => askCli(text, grokCli(), answer => answer, seconds * 1000)),
+});
+const toKorean = async ja => await askAi(koreanName(ja)).catch(() => '') ?? '';
 const actresses = createActresses(join(DATA, 'actress_names.json'), store, toKorean);
 const subtitleStore = createSubtitleStore(join(DATA, 'subtitles.json'));
 const library = createLibrary(join(DATA, 'library.json'), {
@@ -325,12 +331,12 @@ async function translateTitle({ code, again }) {
 
 // 폴더명에 넣기에 긴 번역 제목을 줄인다.
 async function shortenTitle({ code, folder = '' }) {
-    const agy = agyCli();
-    if (!agy) throw new Error('제목을 줄이려면 agy가 필요합니다.');
     const { data } = await lookup(code);   // 이미 조회한 품번은 캐시에서 읽는다.
     const titleKo = data && titleOf(data).titleKo;
     if (!titleKo) throw new Error('먼저 제목을 번역하세요.');
-    return { titleShort: await shortenWithAgy(titleKo, agy, titleRoom(headOf(folder, code), actresses.castOf(code, data)[0])) };
+    const titleShort = await askAi(shortTitle(titleKo, titleRoom(headOf(folder, code), actresses.castOf(code, data)[0])));
+    if (!titleShort) throw new Error('제목을 줄이려면 agy, Claude, Grok CLI 중 하나가 필요합니다.');
+    return { titleShort };
 }
 
 // 미리보기에서 확인한 이름으로 실제 폴더명을 바꾼다.
@@ -486,11 +492,11 @@ async function chooseSize({ ja, site }) {
 const fetchPage = (url, readySelector) => bridge.read(url, readySelector);
 // 코네 글 사진의 글자를 읽어 작품 정보 빈 칸을 채운다(맥에서 수집할 때만, web/post-ocr.js).
 const readImage = VIEWER ? null : ocrReader(fileURLToPath(new URL('..', import.meta.url)));
-// 블로그 글 요약은 Gemini AI Pro(agy)에 맡긴다. 없으면 요약 없이 저장한다.
+// 블로그 글 요약은 agy, 실패하면 Claude, 그다음 Grok CLI에 맡긴다. 모두 없으면 요약 없이 저장한다.
 const feed = createFeed({
     envFile: ENV_FILE, fetchPage, dataDir: DATA, describeWork, viewer: VIEWER,
     checkImage: readImage ? args => checkPost({ ...args, read: readImage, dataDir: DATA }) : undefined,
-    summarize: text => (agyCli() ? summarizeWithAgy(text, agyCli()) : Promise.resolve('')),
+    summarize: async text => await askAi(blogSummary(text), 180) ?? '',
     // 바쿠사이 스레드 반응 묶기: agy, 실패하면 Claude, 그다음 Grok CLI. 레스가 많아 길게 기다린다. 묶음은 web/bakusai.js가 검증한다.
     groupReplies: prompt => groupReplies(prompt, {
         agy: agyCli() && (text => askAgy(text, agyCli(), { seconds: 300, check: answer => answer })),
