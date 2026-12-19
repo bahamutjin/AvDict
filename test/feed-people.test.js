@@ -90,6 +90,8 @@ it('가슴 요약 줄: 빈 값은 빼고, 가슴 정보가 없으면 빈 목록'
     expect(oppaiLines({ size: '거유', shape: '둥근', naturalRatio: 0.8, natural: 8, fake: 2, score: 3.456 })).toEqual([
         ['크기', '거유'], ['모양', '둥근'], ['천연 비율', '80% (8:2)'], ['종합 평점', '3.5 / 5']]);
     expect(oppaiLines({ size: '', shape: '', naturalRatio: null, natural: 0, fake: 0, score: 3 })).toEqual([['종합 평점', '3.0 / 5']]);
+    expect(oppaiLines({ size: '', shape: '', naturalRatio: NaN, natural: 0, fake: 0, score: 3 })).toEqual([['종합 평점', '3.0 / 5']]);
+    expect(oppaiLines({ size: '', shape: '', naturalRatio: 0, natural: 0, fake: 5, score: null })).toEqual([['천연 비율', '0% (0:5)']]);
 });
 
 it('부족한 정보: 한국어명(추정도 있음으로), 컵, 대표 사진', () => {

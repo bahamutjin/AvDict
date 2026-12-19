@@ -29,6 +29,7 @@
   <main>
     <div id="notice" hidden><p></p><button type="button" id="toSettings" class="phone">설정 열기</button></div>
     <section id="home" hidden>
+      <input type="search" class="query" name="home" aria-label="글 찾기" placeholder="제목, 배우, 품번" autocomplete="off" autocapitalize="off" spellcheck="false">
       <div class="bar">
         <select id="site" aria-label="사이트"></select>
         <select id="category" aria-label="분류"></select>
@@ -36,14 +37,14 @@
         <button type="button" class="chip" id="hot" aria-pressed="false">🔥</button>
       </div>
     </section>
-    <section id="find" hidden>
-      <input type="search" id="query" aria-label="찾을 말" placeholder="제목, 배우, 품번" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <div class="seg" role="group" aria-label="찾을 종류" id="findKind"></div>
+    <section id="actors" hidden>
+      <input type="search" class="query" name="actors" aria-label="배우 찾기" placeholder="배우 이름" autocomplete="off" autocapitalize="off" spellcheck="false">
     </section>
-    <section id="actors" hidden></section>
-    <section id="trend" hidden>
-      <div class="seg" role="group" aria-label="요즘 종류" id="trendKind"></div>
+    <section id="works" hidden>
+      <input type="search" class="query" name="works" aria-label="작품 찾기" placeholder="제목, 배우, 품번" autocomplete="off" autocapitalize="off" spellcheck="false">
     </section>
+    <section id="trend" hidden></section>
+    <section id="detail" hidden></section>
     <section id="settings" hidden>
       <h2 class="phone">기준 경로</h2>
       <p class="soft phone">Syncthing으로 받은 폴더입니다. 이 안의 _portal/portal.json과 사진을 읽습니다.</p>
@@ -54,7 +55,7 @@
     </section>
   </main>
   <nav id="nav" class="dock" aria-label="화면 고르기"></nav>
-  <nav id="parts" class="dock" aria-label="본문 구역" hidden><button type="button" id="fold">목록</button><div id="strip"></div></nav>
+  <nav id="parts" class="dock" aria-label="본문 구역" hidden><button type="button" id="fold"></button><div id="strip"></div></nav>
 </div>
 <div id="viewer" role="dialog" aria-modal="true" aria-label="사진 크게 보기" hidden>
   <div class="frame">

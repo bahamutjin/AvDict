@@ -82,6 +82,42 @@ export function digestsOf(value) {
     }
 }
 
+// ---- 배우·작품이 나온 글 ----
+
+// 글(차례대로) → 배우·작품마다의 글. of('배우', 대표 일본어명) 또는 of('작품', 품번)
+export function indexPosts(posts) {
+    const groups = new Map();
+    const add = (key, row) => {
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+    };
+    for (const row of posts) {
+        for (const ja of new Set(listOf(row['배우(원문)']))) add(`배우|${ja}`, row);
+        for (const code of new Set(listOf(row['품번']))) add(`작품|${code}`, row);
+    }
+    return { of: (kind, key) => groups.get(`${kind}|${key}`) ?? [] };
+}
+
+// 글에서 그 배우·작품을 다룬 부분 { memo, summary }. 따로 정리한 것이 없으면 글 전체의 요약
+export function noteOf(row, kind, key) {
+    const item = digestsOf(row['정리(JSON)']).find(digest => digest['종류'] === (kind === '작품' ? '품번' : kind) && digest['값'] === key);
+    return item?.['메모'] || item?.['요약'] ? { memo: item['메모'] ?? '', summary: item['요약'] ?? '' } : { memo: '', summary: row['요약'] };
+}
+
+// 작품 상세에서 글을 나누는 성격. 값은 포털-글의 「사이트」이고, 여기 없는 사이트는 「자료」다.
+const POST_GROUPS = {
+    '분석·기사': ['jkforum.net', '메모리레인', 'KSK재팬', 'PLAYNO1', '마요나카빈', 'AV연구회', 'AV러브코'],
+    소식: ['ええぬき'],
+    반응: ['바쿠사이'],
+    자료: [],
+};
+// [[성격, 글 목록]]. 빈 성격은 뺀다.
+export function groupPosts(posts) {
+    const groups = Object.fromEntries(Object.keys(POST_GROUPS).map(name => [name, []]));
+    for (const row of posts) groups[Object.keys(POST_GROUPS).find(name => POST_GROUPS[name].includes(row['사이트'])) ?? '자료'].push(row);
+    return Object.entries(groups).filter(([, list]) => list.length);
+}
+
 // ---- 사진 ----
 
 // 포털-이미지 → 대상별 경로(순서대로). has: 휴대폰에 있을 사진인지(없는 경로는 건너뜀)
@@ -98,6 +134,8 @@ export function indexImages(images) {
 const usable = (paths, index) => [...new Set(paths)].filter(path => index.has(path));
 export const postPhotos = (row, index) => usable([...linesOf(row['갤러리']), ...index.of('글', row['키'])], index);
 export const workPhotos = (row, index) => usable([row['커버 이미지'], ...index.of('작품', row['키'])], index);
+// 작품 자체 사진과, 그 작품 하나만 다룬 글의 사진
+export const relatedPhotos = (row, posts, index) => [...new Set([...workPhotos(row, index), ...posts.filter(post => post['품번'] === row['키']).flatMap(post => postPhotos(post, index))])];
 export const actorPhotos = (row, index) => ({
     profile: usable([row['프로필 이미지'], ...index.of('배우', row['키'])], index),
     breast: usable([row['가슴 사진'], ...index.of('가슴', row['키'])], index),

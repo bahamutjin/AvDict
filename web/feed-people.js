@@ -85,7 +85,7 @@ export const isGuessedKo = (actor) => Boolean(actor?.ko) && GUESS_SOURCES.includ
 // 배우 프로필의 가슴 요약 줄 [이름, 값]. 빈 값은 뺀다. 가슴 정보가 없으면 빈 목록
 export function oppaiLines(oppai) {
     if (!oppai) return [];
-    const ratio = oppai.naturalRatio === null || oppai.naturalRatio === undefined ? '' : `${Math.round(oppai.naturalRatio * 100)}% (${oppai.natural}:${oppai.fake})`;
+    const ratio = Number.isFinite(oppai.naturalRatio) ? `${Math.round(oppai.naturalRatio * 100)}% (${oppai.natural}:${oppai.fake})` : '';
     return [['크기', oppai.size], ['모양', oppai.shape], ['천연 비율', ratio], ['종합 평점', Number.isFinite(oppai.score) ? `${oppai.score.toFixed(1)} / 5` : '']]
         .filter(([, value]) => value);
 }

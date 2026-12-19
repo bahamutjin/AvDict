@@ -1,8 +1,8 @@
 // 안드로이드 앱(android/)과 /javer가 같이 쓰는 화면(web/javer/)의 순수 함수. 자료는 모두 지어낸 것이다.
 import { describe, expect, it } from 'vitest';
 import { ACTOR_HEADER, IMAGE_HEADER, POST_HEADER, TRENDING_HEADER, WORK_HEADER } from '../web/portal-sheet.js';
-import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, imageUrl, indexImages, indexSearch, parsePortal, partAt, placeAt, postPhotos,
-    rowsOf, search, snsOf, sortActors, sortPosts, topShown, trendingOf, turnedAt, watchPhoto, workPhotos } from '../web/javer/logic.js';
+import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, groupPosts, imageUrl, indexImages, indexPosts, indexSearch, noteOf, parsePortal, partAt, placeAt,
+    postPhotos, relatedPhotos, rowsOf, search, snsOf, sortActors, sortPosts, topShown, trendingOf, turnedAt, watchPhoto, workPhotos } from '../web/javer/logic.js';
 
 const tab = (header, ...items) => ({ header, rows: items.map(item => header.map(name => item[name] ?? '')) });
 const portal = (more = {}) => ({ format: 1, guideVersion: 'v1.2', changedAt: Object.fromEntries(TABS.map(name => [name, '2026-01-01 09:00'])),
@@ -58,6 +58,34 @@ describe('사진', () => {
         expect(postPhotos({ 키: 'u', 갤러리: 'c.jpg\nnone.jpg' }, index)).toEqual(['c.jpg', 'a.jpg', 'b.jpg']);
         expect(workPhotos({ 키: 'AAA-001', '커버 이미지': 'c.jpg' }, index)).toEqual(['c.jpg']);
         expect(actorPhotos({ 키: '花', '프로필 이미지': '', '가슴 사진': 'none.jpg' }, index)).toEqual({ profile: ['p.jpg'], breast: ['o.jpg'] });
+    });
+});
+
+describe('배우·작품의 글', () => {
+    const post = (키, more) => ({ 키, ...more });
+    const rows = [...rowsOf(tab(POST_HEADER, post('u1', { 사이트: '코네', '배우(원문)': '花, 月', 품번: 'AAA-001' }), post('u2', { 사이트: '바쿠사이', '배우(원문)': '花' }),
+        post('u3', { 사이트: 'jkforum.net', 품번: 'AAA-001, BBB-002' }), post('u4', { 사이트: '새 사이트', 품번: 'AAA-001' }), post('u5', { 사이트: 'ええぬき' }))).values()];
+    const keys = (list) => list.map(row => row['키']);
+
+    it('배우와 품번마다 글을 차례대로 모은다', () => {
+        const index = indexPosts(rows);
+        expect([keys(index.of('배우', '花')), keys(index.of('작품', 'AAA-001')), index.of('배우', 'AAA-001')]).toEqual([['u1', 'u2'], ['u1', 'u3', 'u4'], []]);
+    });
+    it('성격별로 나누고, 모르는 사이트는 자료, 빈 성격은 뺀다', () => {
+        expect(groupPosts(rows).map(([name, list]) => [name, keys(list)])).toEqual([['분석·기사', ['u3']], ['소식', ['u5']], ['반응', ['u2']], ['자료', ['u1', 'u4']]]);
+        expect(groupPosts([])).toEqual([]);
+    });
+    it('그 배우·작품의 정리를 쓰고, 없으면 글 전체의 요약', () => {
+        const row = { 요약: '전체', '정리(JSON)': JSON.stringify([{ 종류: '배우', 값: '花', 메모: '꽃', 요약: '' }, { 종류: '품번', 값: 'AAA-001', 메모: '', 요약: '작품' }]) };
+        expect(noteOf(row, '배우', '花')).toEqual({ memo: '꽃', summary: '' });
+        expect(noteOf(row, '작품', 'AAA-001')).toEqual({ memo: '', summary: '작품' });
+        expect(noteOf(row, '배우', '月')).toEqual({ memo: '', summary: '전체' });
+    });
+    it('관련 사진은 작품 사진 뒤에 그 작품만 다룬 글의 사진을 겹치지 않게 더한다', () => {
+        const image = (키, 종류, target) => ({ 키, 종류, '대상 키': target, 순서: '1' });
+        const index = indexImages(rowsOf(tab(IMAGE_HEADER, image('c.jpg', '작품', 'AAA-001'), image('1.jpg', '글', 'u1'), image('3.jpg', '글', 'u3'))));
+        const posts = [{ ...rows[0], 갤러리: 'c.jpg\n1.jpg' }, rows[2]];
+        expect(relatedPhotos({ 키: 'AAA-001', '커버 이미지': 'c.jpg' }, posts, index)).toEqual(['c.jpg', '1.jpg']);
     });
 });
 
