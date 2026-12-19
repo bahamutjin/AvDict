@@ -1,6 +1,8 @@
 // 피드의 배우 목록·배우 프로필·저장·팔로우 화면. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
-// ctx = { api(path, body) → Promise(json), postCard(post, index) → HTMLElement, showHome(filter), openOppai(ja), cache?: { read(key), write(key, data) } }
-import { activeLabel, bodyTags, castKind, imageUrl, isWebUrl, latestRanks, mainPhoto, patchList, postFor, rankLabel } from './feed-tab.js';
+// ctx = { api(path, body) → Promise(json), postCard(post, focus?) → HTMLElement(focus { kind, value }: 그 배우·품번의 소개 문장을 앞에), showHome(filter), openOppai(ja), cache?: { read(key), write(key, data) },
+//   go(route): 화면 이동(주소 기록을 남김. 배우 목록 { pane: 'actors' }, 프로필 { pane: 'actors', actor }), showBodyTag(tag): 몸매 태그 거르기 }
+import { activeLabel, bodyTags, castKind, latestRanks, mainPhoto, patchList, postFor, rankLabel, sortRanks } from './feed-tab.js';
+import { button, enlarge, imageUrl, isWebUrl, link, make } from './feed-ui.js';
 import { parseSizes, sizesLabel } from './body-tags.js';
 
 // ---- 순수 함수(DOM 없이 시험한다) ----
@@ -189,10 +191,9 @@ const STYLE = `
 #feed .fp-posts{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:640px}
 #feed .fp-cards{display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));gap:16px;align-items:start}
 #feed[data-columns="1"] .fp-cards{max-width:900px;margin:0 auto}
-#feed .fp-viewer{width:min(1100px,94vw);padding:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--radius)}
-#feed .fp-viewer::backdrop{background:rgb(0 0 0/.7)}
-#feed .fp-viewer img{display:block;width:100%;height:min(76vh,900px);object-fit:contain}
-#feed .fp-viewer .fp-bar{justify-content:center;margin:12px 0 0}
+#feed .fp-ranks{margin-top:8px}#feed .fp-ranks table{width:100%;min-width:0;margin:8px 0 0;border-collapse:collapse;font-size:14px}
+#feed .fp-ranks th,#feed .fp-ranks td{padding:4px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+#feed .fp-ranks th{color:var(--soft);font-weight:400;white-space:nowrap}#feed .fp-ranks td:nth-child(-n+3){white-space:nowrap}#feed .fp-ranks a{color:var(--main)}
 @media(max-width:720px){#feed .fp-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}#feed .fp-cards{grid-template-columns:minmax(0,1fr)}#feed .fp-face.big{width:110px;height:110px}}
 `;
 
@@ -201,13 +202,6 @@ function addStyle() {
     document.head.append(Object.assign(document.createElement('style'), { id: 'feed-people-style', textContent: STYLE }));
 }
 
-const make = (tag, props, ...children) => {
-    const node = Object.assign(document.createElement(tag), props);
-    node.append(...children.filter(child => child || child === 0));
-    return node;
-};
-const button = (textContent, onclick, props, ...children) => make('button', { type: 'button', textContent, onclick, ...props }, ...children);
-const link = (textContent, url, props) => (isWebUrl(url ?? '') ? make('a', { textContent, href: url, target: '_blank', rel: 'noreferrer', ...props }) : make('span', { textContent, ...props }));
 const block = (title, ...children) => make('section', { className: 'fp-block' }, make('h3', { textContent: title }), ...children);
 const guessTag = (actor) => isGuessedKo(actor) && make('span', { className: 'fp-guess', textContent: ' 추정', title: '읽기나 AI로 추정한 한국어명' });
 
@@ -253,32 +247,6 @@ function watchEnd(end, more) {
     };
 }
 
-// 사진 크게 보기 창(section마다 하나)
-function makeViewer(section) {
-    let photos = [];
-    let at = 0;
-    const img = make('img', { alt: '' });
-    const label = make('span');
-    const prev = button('◀ 이전', () => turn(-1));
-    const next = button('다음 ▶', () => turn(1));
-    const dialog = make('dialog', { className: 'fp-viewer' }, img, make('div', { className: 'fp-bar' }, prev, label, next, button('닫기', () => dialog.close())));
-    dialog.onkeydown = ({ key }) => { if (key === 'ArrowLeft') turn(-1); else if (key === 'ArrowRight') turn(1); };
-    section.append(dialog);
-    function turn(step) {
-        at = (at + step + photos.length) % photos.length;
-        img.src = imageUrl(photos[at].path);
-        img.alt = `${photos[at].name} 사진`;
-        label.textContent = `${photos[at].name} ${at + 1}/${photos.length}`;
-        prev.hidden = next.hidden = photos.length < 2;
-    }
-    return (paths, index, name) => {
-        photos = paths.map(path => ({ path, name }));
-        at = index;
-        turn(0);
-        dialog.showModal();
-    };
-}
-
 // ---- 배우 목록과 프로필 ----
 
 const people = new WeakMap();   // section → 화면 상태
@@ -300,7 +268,6 @@ function setupPeople(section, ctx) {
     list.append(make('h2', { textContent: '배우' }), sorts, gapBar, note, grid, end);
     section.replaceChildren(list, profile);
     state = { ctx, list, profile, sorts, gapBar, note, grid, sort: 'recent', body: [], gap: '', gapsLoad: null, started: false, opening: 0, region: [] };
-    state.enlarge = makeViewer(section);
     state.load = async (before) => {
         if (state.sort === 'missing') return missingPage(state, before);
         const cached = isPlain(state) && before === null;   // 최근 언급 순 첫 쪽(몸매 거르기 없음)만 화면 보관
@@ -442,7 +409,7 @@ function actorCard(state, actor) {
     const gaps = state.sort === 'missing' ? gapsOf(actor) : [];
     // 태그는 눌러서 거르므로 프로필 버튼 밖에 둔다(버튼 안에 버튼을 넣을 수 없다).
     return make('article', { className: 'fp-user' },
-        button('', () => openActor(state.list.parentElement, state.ctx, actor.ja), { className: 'fp-open', title: `${name} 프로필 보기` },
+        button('', () => state.ctx.go({ pane: 'actors', actor: actor.ja }), { className: 'fp-open', title: `${name} 프로필 보기` },
             face(actor.images), make('strong', { textContent: name }, guessTag(actor)), actor.ko && make('small', { textContent: actor.ja }),
             sizesLabel(actor.sizes) && make('small', { textContent: sizesLabel(actor.sizes) })),
         tags.length > 0 && make('span', { className: 'body' }, ...tags.map(tag => bodyButton(state, tag, actor.sizes))),
@@ -465,14 +432,8 @@ function copyButton(ja, say) {
         }
     }, { className: 'fp-copy', title: `${ja} 프로필로 바로 가는 주소를 복사합니다` });
 }
-// 주소의 #actor=를 바꾼다(새 기록을 남기지 않음). ja가 비면 지운다.
-function setHash(ja) {
-    if (actorFromHash(location.hash) === ja || (!ja && !location.hash)) return;
-    history.replaceState(null, '', ja ? actorHash(ja) : `${location.pathname}${location.search}`);
-}
 
 function showList(state) {
-    setHash('');
     state.profile.hidden = true;
     state.list.hidden = false;
     if (!state.started) {
@@ -482,17 +443,8 @@ function showList(state) {
 }
 
 // 배우 목록. 처음 부를 때 최근 언급 순으로 읽는다. 다시 부르면 목록으로 돌아온다.
-// 처음 부를 때 주소에 #actor=가 있으면 그 배우 프로필을 연다.
 export function mountPeople(section, ctx) {
-    const state = setupPeople(section, ctx);
-    const ja = !state.started && actorFromHash(location.hash);
-    if (ja) {
-        state.started = true;
-        sortActors(state, state.sort);
-        openActor(section, ctx, ja);
-        return;
-    }
-    showList(state);
+    showList(setupPeople(section, ctx));
 }
 
 // 몸매 태그를 거르기에 넣거나 빼고 배우 목록을 보인다(카드·프로필·요즘 뜨는 배우의 태그를 눌렀을 때).
@@ -503,16 +455,15 @@ export function showBodyTag(section, ctx, tag) {
     showList(state);
     sortActors(state, state.sort);
 }
-const bodyButton = (state, tag, sizes) => button(tag, () => showBodyTag(state.list.parentElement, state.ctx, tag), {
+const bodyButton = (state, tag, sizes) => button(tag, () => state.ctx.showBodyTag(tag), {
     className: 'badge mark', ariaPressed: String(state.body.includes(tag)),
     title: `${sizes} · ${state.body.includes(tag) ? `${tag} 거르기 끄기` : `${tag} 배우만 보기(고른 태그와 함께)`}` });
 
-// 배우 프로필을 목록 대신 보인다. "← 배우 목록"으로 돌아간다.
+// 배우 프로필을 목록 대신 보인다. "← 배우 목록"으로 돌아간다. 주소(#actor=)는 부르는 쪽(ctx.go)이 바꾼다.
 export async function openActor(section, ctx, ja) {
     const state = setupPeople(section, ctx);
     const mine = ++state.opening;
-    const back = button('← 배우 목록', () => showList(state), { className: 'fp-back' });
-    setHash(ja);
+    const back = button('← 배우 목록', () => ctx.go({ pane: 'actors' }), { className: 'fp-back' });
     state.list.hidden = true;
     state.profile.hidden = false;
     state.profile.replaceChildren(back, make('p', { className: 'fp-note', textContent: `${ja} 프로필을 읽는 중입니다.` }));
@@ -552,7 +503,7 @@ function profileView(state, { actor, works = [], posts = [] }) {
         sns.length > 0 && make('div', { className: 'fp-links', ariaLabel: 'SNS' }, ...sns.map(({ label, url, title }) => link(label, url, { title })))));
 
     const gallery = paths.length > 0 && block(`사진 ${paths.length}장`, make('div', { className: 'fp-gallery' }, ...paths.map((path) => {
-        const node = button('', () => state.enlarge(paths, paths.indexOf(path), name), { ariaLabel: `${name} 사진 크게 보기` });
+        const node = button('', () => enlarge(paths, paths.indexOf(path), name), { ariaLabel: `${name} 사진 크게 보기` });
         // 불러오지 못한 사진은 빼고 크게 본다.
         node.append(make('img', { loading: 'lazy', alt: '', src: imageUrl(path), onerror: () => { paths.splice(paths.indexOf(path), 1); node.remove(); } }));
         return node;
@@ -563,7 +514,7 @@ function profileView(state, { actor, works = [], posts = [] }) {
 
     const more = button('이 배우의 글 더 보기', () => ctx.showHome({ actor: actor.ja }), { className: 'fp-back' });
     const postBlock = block('이 배우가 나온 글', posts.length
-        ? make('div', { className: 'fp-posts' }, ...posts.map((post, index) => ctx.postCard(postFor(post, actor.ja), index)))
+        ? make('div', { className: 'fp-posts' }, ...posts.map(post => ctx.postCard(postFor(post, actor.ja), { kind: '배우', value: actor.ja })))
         : make('p', { className: 'fp-note', textContent: '아직 이 배우가 나온 글이 없습니다.' }), posts.length > 0 && more);
 
     return [head, status,
@@ -571,10 +522,22 @@ function profileView(state, { actor, works = [], posts = [] }) {
         oppaiBlock(ctx, actor.oppai),
         gallery,
         reactionBlock(actor.reaction),
-        ranks.length > 0 && block('순위', make('div', { className: 'fp-links' }, ...ranks.map(rank => make('span', { className: 'fp-badge', textContent: rankLabel(rank) })))),
+        ranks.length > 0 && block('순위', make('div', { className: 'fp-links' }, ...ranks.map(rank => make('span', { className: 'fp-badge', textContent: rankLabel(rank), title: rank.comment ?? '' }))),
+            rankHistory(actor.ranks)),
         workGrid,
         postBlock,
     ].filter(Boolean);
+}
+
+// 전체 순위 이력(최근 기간부터): 기간·출처·순위·코멘트·출처 링크. 펼칠 때 표를 만든다.
+function rankHistory(ranks) {
+    const box = make('details', { className: 'fp-ranks' }, make('summary', { textContent: `전체 순위 이력 ${ranks.length.toLocaleString('ko')}건` }));
+    box.addEventListener('toggle', () => box.append(make('table', {},
+        make('thead', {}, make('tr', {}, ...['기간', '출처', '순위', '코멘트', '링크'].map(textContent => make('th', { textContent })))),
+        make('tbody', {}, ...sortRanks(ranks).map(({ period, source, rank, comment, url }) => make('tr', {},
+            make('td', { textContent: period }), make('td', { textContent: source }), make('td', { textContent: `${rank}위` }),
+            make('td', { textContent: comment ?? '' }), make('td', {}, isWebUrl(url ?? '') && link('출처', url))))))), { once: true });
+    return box;
 }
 
 // 가슴 요약: 사진 1장, 크기·모양·천연 비율·종합 평점, 가슴 화면 상세로 가는 버튼. 가슴 정보가 없으면 그리지 않는다.
@@ -646,10 +609,9 @@ export function mountSaved(section, ctx) {
             return;
         }
         if (!posts) return;
-        const start = pager.items.length - posts.length;
-        cards.append(...posts.map((post, i) => state.ctx.postCard(post, start + i)));
+        cards.append(...posts.map(post => state.ctx.postCard(post)));
         note.textContent = !pager.items.length
-            ? (state.tab === 'followed' ? '팔로우한 배우·품번·사이트의 글이 없습니다.' : '저장한 글이 없습니다. 홈 카드의 🔖 저장을 누르세요.')
+            ? (state.tab === 'followed' ? '팔로우한 배우·품번·사이트의 글이 없습니다.' : '저장한 글이 없습니다. 글 카드의 🔖 저장을 누르세요.')
             : `글 ${pager.items.length.toLocaleString('ko')}개${pager.done() ? ' · 끝까지 봤습니다' : ''}`;
         watch.again(pager.done());
     }

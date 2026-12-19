@@ -1,6 +1,6 @@
 // 피드의 가슴 화면: おっぱい名鑑(oppaimeikan.com)에서 읽은 배우 목록과 상세. 외부 자료라서 textContent로만 넣는다.
-// ctx = { api(path, body) → Promise(json), openActor(ja) }
-import { imageUrl, isWebUrl } from './feed-tab.js';
+// ctx = { api(path, body) → Promise(json), openActor(ja), go(route): 화면 이동(주소 기록을 남김), backLabel(), back(): 상세에서 돌아가기 }
+import { button, imageUrl, link, make } from './feed-ui.js';
 import { bustLabel } from './body-tags.js';
 import { isGuessedKo } from './feed-people.js';
 
@@ -9,10 +9,21 @@ export const OPPAI_SORTS = [['score', '종합 평점'], ['favorites', '즐겨찾
 const SORT_KEY = {
     score: a => a.score, favorites: a => a.favorites, natural: a => a.naturalRatio ?? -1, size: a => a.sizeRating ?? 0, debut: a => a.debut,
 };
-// 크기 코드(여러 개면 쉼표)로 거르고 정렬한다.
-export function pickOppai(actors, { size = '', sort = 'score' } = {}) {
+// 천연 비율 거르기. 투표가 없는 배우(naturalRatio가 null)는 '전체'에서만 보인다.
+export const NATURALS = [['', '전체'], ['70', '천연 70% 이상'], ['50', '천연 50% 이상'], ['low', '천연 50% 미만']];
+const naturalOk = (ratio, natural) => !natural || (ratio !== null && ratio !== undefined && (natural === 'low' ? ratio < 0.5 : ratio * 100 >= Number(natural)));
+// 모양 이름 목록(여러 개면 쉼표로 적혀 있다)
+const shapesOf = (a) => String(a.shape ?? '').split(/,\s*/).filter(Boolean);
+// 모양 거르기에 보일 값 [[모양, 배우 수]], 많은 순
+export function shapeChoices(actors) {
+    const counts = new Map();
+    for (const a of actors) for (const shape of shapesOf(a)) counts.set(shape, (counts.get(shape) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'));
+}
+// 크기 코드(여러 개면 쉼표)·모양·천연 비율로 거르고 정렬한다.
+export function pickOppai(actors, { size = '', sort = 'score', shape = '', natural = '' } = {}) {
     const key = SORT_KEY[sort] ?? SORT_KEY.score;
-    return actors.filter(a => !size || a.sizeCode.split(',').includes(size))
+    return actors.filter(a => (!size || a.sizeCode.split(',').includes(size)) && (!shape || shapesOf(a).includes(shape)) && naturalOk(a.naturalRatio, natural))
         .sort((a, b) => (key(b) > key(a) ? 1 : key(b) < key(a) ? -1 : b.score - a.score));
 }
 export const stars = (rating) => (rating === null || rating === undefined ? '' : `${'★'.repeat(Math.round(rating))}${'☆'.repeat(5 - Math.round(rating))} ${rating.toFixed(1)}`);
@@ -35,6 +46,7 @@ export const progressLabel = ({ done, total }) => (!total ? `${done}명` : done 
 const STYLE = `
 #feed .op-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}
 #feed .op-bar button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:var(--on)}
+#feed .op-label{min-width:2.5em;color:var(--soft)}
 #feed .op-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(180px*var(--grid-scale,1))),1fr));gap:12px}
 #feed .op-card{height:auto;align-items:stretch;display:flex;flex-direction:column;gap:4px;min-height:0;padding:0 0 8px;text-align:left;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;font-size:calc(16px*var(--card-scale,1))}
 #feed .op-card .op-chest{width:100%;aspect-ratio:2/1;object-fit:cover;background:var(--field)}
@@ -74,13 +86,6 @@ function addStyle() {
     if (document.getElementById('feed-oppai-style')) return;
     document.head.append(Object.assign(document.createElement('style'), { id: 'feed-oppai-style', textContent: STYLE }));
 }
-const make = (tag, props, ...children) => {
-    const node = Object.assign(document.createElement(tag), props);
-    node.append(...children.filter(child => child || child === 0));
-    return node;
-};
-const button = (textContent, onclick, props, ...children) => make('button', { type: 'button', textContent, onclick, ...props }, ...children);
-const link = (textContent, url) => (isWebUrl(url ?? '') ? make('a', { textContent, href: url, target: '_blank', rel: 'noreferrer' }) : make('span', { textContent }));
 const img = (src, className = '') => (src ? make('img', { src, className, loading: 'lazy', alt: '', onerror: ({ target }) => { target.style.visibility = 'hidden'; } }) : make('span', { className }));
 const block = (title, ...children) => make('section', { className: 'op-block' }, make('h3', { textContent: title }), ...children);
 const tags = (a) => make('span', { className: 'op-tags' }, ...[a.size, a.shape && `${a.shape} 모양`, a.areolaColor && `유륜 ${a.areolaColor}`, a.nippleType && a.nippleType !== '보통' && `${a.nippleType} 유두`]
@@ -92,35 +97,43 @@ const bust = (a) => bustLabel(a.sizes) && make('small', { className: 'op-bust', 
 const guess = (a) => isGuessedKo(a) && make('small', { className: 'op-bust', textContent: ' 추정', title: '읽기나 AI로 추정한 한국어명' });
 
 const mounted = new WeakMap();   // section → { showList: 목록으로 돌아가기, open(ja): 상세 }
-// 가슴 화면을 열고 그 배우의 상세를 보인다(배우 프로필의 "가슴 상세 보기").
+// 가슴 화면을 열고 그 배우의 상세를 보인다(배우 프로필의 "가슴 상세 보기", 주소의 #oppai=).
 export function openOppai(section, ctx, ja) {
-    mountOppai(section, ctx);
+    if (!mounted.has(section)) mountOppai(section, ctx);
     return mounted.get(section).open(ja);
 }
 export function mountOppai(section, ctx) {
     addStyle();
     if (mounted.has(section)) return mounted.get(section).showList();
-    const state = { size: '', sort: 'score', actors: [], parts: [] };
+    const state = { size: '', shape: '', natural: '', sort: 'score', actors: [], parts: [] };
     const sizeBar = make('div', { className: 'op-bar', ariaLabel: '크기' });
+    const shapeBar = make('div', { className: 'op-bar', ariaLabel: '모양' });
+    const naturalBar = make('div', { className: 'op-bar', ariaLabel: '천연 비율' });
     const sortBar = make('div', { className: 'op-bar', ariaLabel: '정렬' });
     const note = make('p', { role: 'status' });
     const grid = make('div', { className: 'op-grid' });
-    const list = make('div', {}, make('h2', {}, '가슴 名鑑 ', make('small', { className: 'op-progress' })), sizeBar, sortBar, note, grid);
+    const list = make('div', {}, make('h2', {}, '가슴 名鑑 ', make('small', { className: 'op-progress' })), sizeBar, shapeBar, naturalBar, sortBar, note, grid);
     const detail = make('div', { hidden: true });
     section.replaceChildren(list, detail);
 
-    function bar(node, items, key) {
-        node.replaceChildren(...items.map(([value, label]) => button(label, () => { state[key] = value; draw(); }, { ariaPressed: String(state[key] === value) })));
+    // 줄 앞에 이름(크기·모양·천연·정렬)을 붙여 무엇을 고르는지 보인다.
+    function bar(node, items, key, title) {
+        node.replaceChildren(make('small', { className: 'op-label', textContent: title }),
+            ...items.map(([value, label]) => button(label, () => { state[key] = value; draw(); }, { ariaPressed: String(state[key] === value) })));
     }
     function draw() {
-        bar(sizeBar, SIZES, 'size');
-        bar(sortBar, OPPAI_SORTS, 'sort');
+        const shapes = shapeChoices(state.actors);
+        bar(sizeBar, SIZES, 'size', '크기');
+        bar(shapeBar, [['', '전체'], ...shapes.map(([shape, count]) => [shape, `${shape} ${count}`])], 'shape', '모양');
+        shapeBar.hidden = !shapes.length;
+        bar(naturalBar, NATURALS, 'natural', '천연');
+        bar(sortBar, OPPAI_SORTS, 'sort', '정렬');
         const shown = pickOppai(state.actors, state);
         note.textContent = `${shown.length}명 · 종합 평점 = ${state.parts.map(([, label, weight]) => `${label} ${Math.round(weight * 100)}%`).join(' + ')}`;
         grid.replaceChildren(...shown.map(card));
     }
     function card(a) {
-        return button('', () => open(a.ja), { className: 'op-card', title: `${nameOf(a)} 자세히 보기` },
+        return button('', () => ctx.go({ pane: 'oppai', oppai: a.ja }), { className: 'op-card', title: `${nameOf(a)} 자세히 보기` },
             img(a.chest && imageUrl(a.chest), 'op-chest'),
             make('span', { className: 'op-who' }, img(a.face && imageUrl(a.face), 'op-face'),
                 make('span', {}, make('span', { className: 'op-line' }, make('strong', { textContent: nameOf(a), title: nameOf(a) }), guess(a), bust(a)),
@@ -154,7 +167,7 @@ export function mountOppai(section, ctx) {
             ['유륜 색', a.areolaColor, a.areolaColorValue], ['유두 크기', `${a.nippleSize} ${stars(a.nippleSizeRating)}`], ['유두 모양', a.nippleType],
         ];
         return [
-            make('div', { className: 'op-bar' }, button('← 목록', showList), a.ja && button('배우 프로필', () => ctx.openActor(a.ja)), link('おっぱい名鑑에서 보기', a.url)),
+            make('div', { className: 'op-bar' }, button(ctx.backLabel(), () => ctx.back()), a.ja && button('배우 프로필', () => ctx.openActor(a.ja)), link('おっぱい名鑑에서 보기', a.url)),
             make('div', { className: 'op-head' },
                 img(a.chest && imageUrl(a.chest)),
                 make('div', {},
@@ -186,7 +199,7 @@ export function mountOppai(section, ctx) {
                     make('td', { textContent: w.date }), make('td', { textContent: w.plays.join(', ') }),
                     make('td', { textContent: w.rating === null ? '' : `${stars(w.rating)} (${w.reviews})` })))))),
             a.similar.length > 0 && block(`닮은 가슴 (${a.similarKey})`, make('div', { className: 'op-bar' }, ...a.similar.map(s =>
-                (s.ja ? button(s.name, () => open(s.ja)) : make('span', { textContent: s.name }))))),
+                (s.ja ? button(s.name, () => ctx.go({ pane: 'oppai', oppai: s.ja })) : make('span', { textContent: s.name }))))),
         ].filter(Boolean);
     }
 

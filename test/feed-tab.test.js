@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, isClip, fillsFrame, samePosts, bodyTags, roleTexts, hashAction, cachedData, castKind, diffKeyed, patchList, postFor } from '../web/feed-tab.js';
+import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, isClip, fillsFrame, samePosts, bodyTags, roleTexts, cachedData, cleanFilter, siteChoices, categoryChoices, routeHash, routeFromHash, isFeedHash, noteLines, castKind, diffKeyed, patchList, postFor } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
 const index = indexFeed({
@@ -198,13 +198,46 @@ it('보기 전용 PC는 제목·표시가 다르고 수집 관리 안내를 넣�
     expect(collector.empty).toBe('보여 줄 글이 없습니다. 수집 관리에서 새 글을 가져오세요.');
 });
 
-it('주소의 #actor=: 배우 목록을 처음 열면 mount, 연 뒤에는 프로필만 open, 배우가 없으면 할 일 없음', () => {
-    const hash = `#actor=${encodeURIComponent('相沢みなみ')}`;
-    expect(hashAction(hash, false)).toBe('mount');
-    expect(hashAction(hash, true)).toBe('open');
-    expect(hashAction('', false)).toBe('');
-    expect(hashAction('#actor=', true)).toBe('');
-    expect(hashAction('#other', true)).toBe('');
+it('화면 주소: 메뉴·배우 프로필·가슴 상세·거른 글 목록을 # 부분에 적고 되읽는다', () => {
+    const ja = '相沢みなみ';
+    // 예전부터 쓰던 #actor= 바로 가기는 그대로 배우 프로필
+    expect(routeHash({ pane: 'actors', actor: ja })).toBe(`#actor=${encodeURIComponent(ja)}`);
+    expect(routeFromHash(`#actor=${encodeURIComponent(ja)}`)).toEqual({ pane: 'actors', actor: ja });
+    expect(routeFromHash(routeHash({ pane: 'oppai', oppai: ja }))).toEqual({ pane: 'oppai', oppai: ja });
+    for (const pane of ['explore', 'actors', 'oppai', 'saved', 'admin']) expect(routeFromHash(routeHash({ pane }))).toEqual({ pane });
+    const filter = { site: 'kone.gg', category: '후기 & 정보', days: '7', ltx: true, actor: ja, code: 'ABC-001' };
+    expect(routeFromHash(routeHash({ pane: 'posts', filter }))).toEqual({ pane: 'posts', filter });
+    // 빈 주소와 모르는 주소는 거르지 않은 글 목록이고, 주소로 적으면 같다(같은 화면이면 기록을 더 남기지 않는다).
+    expect(routeFromHash('')).toEqual({ pane: 'posts', filter: {} });
+    expect(routeFromHash('#other')).toEqual({ pane: 'posts', filter: {} });
+    expect(routeFromHash('#feed=nowhere')).toEqual({ pane: 'posts', filter: {} });
+    expect(routeHash(routeFromHash(''))).toBe(routeHash({ pane: 'posts' }));
+    expect(routeHash()).toBe('#feed=posts');
+    // 글 화면이 아니면 거르기를 주소에 적지 않는다.
+    expect(routeHash({ pane: 'saved', filter })).toBe('#feed=saved');
+    expect(['#actor=a', '#oppai=a', '#feed=posts'].every(isFeedHash)).toBe(true);
+    expect(['', '#actor=', '#other', '#x=1'].some(isFeedHash)).toBe(false);
+});
+
+it('글 거르기: 빈 값은 빼고, 사이트·분류 목록은 서버가 센 글 수로 만든다', () => {
+    expect(cleanFilter({ site: 'a.kr', category: '', days: 7, ltx: false, actor: null, extra: 1 })).toEqual({ site: 'a.kr', days: '7' });
+    expect(cleanFilter({ ltx: true })).toEqual({ ltx: true });
+    expect(cleanFilter()).toEqual({});
+    const facets = [
+        { domain: 'a.kr', site: '가 사이트', category: '후기', count: 5 }, { domain: 'a.kr', site: '가 사이트', category: '', count: 2 },
+        { domain: 'b.kr', site: '나 사이트', category: '후기', count: 9 }, { domain: 'b.kr', site: '나 사이트', category: '소식', count: 1 },
+    ];
+    expect(siteChoices(facets)).toEqual([['b.kr', '나 사이트', 10], ['a.kr', '가 사이트', 7]]);
+    expect(categoryChoices(facets)).toEqual([['후기', 14], ['소식', 1]]);
+    expect(categoryChoices(facets, 'a.kr')).toEqual([['후기', 5]]);
+    expect(siteChoices([])).toEqual([]);
+});
+
+it('글의 소개 문장: 요약과 같은 문장은 빼고, 보는 배우·품번의 문장을 앞에', () => {
+    const post = { summary: '요약', notes: [{ kind: '배우', value: '가', text: '가 소개' }, { kind: '품번', value: 'ABC-001', text: '작품 소개' }, { kind: '배우', value: '나', text: '요약' }] };
+    expect(noteLines(post).map(note => note.text)).toEqual(['가 소개', '작품 소개']);
+    expect(noteLines(post, { kind: '품번', value: 'ABC-001' }).map(note => note.text)).toEqual(['작품 소개', '가 소개']);
+    expect(noteLines({ summary: '' })).toEqual([]);
 });
 
 it('화면 보관본은 코드 버전이 같을 때만 쓴다', () => {

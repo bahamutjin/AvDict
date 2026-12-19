@@ -4,8 +4,9 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { feedSchema } from '../web/feed-schema.js';
-import { postFolder, postImages, readActor, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending } from '../web/feed-view.js';
+import { postFolder, postImages, readActor, readActorPage, readConflicts, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending } from '../web/feed-view.js';
 import { expiryOf, seenLabel } from '../web/feed-tab.js';
+import { scoreLines } from '../web/portal-sheet.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
@@ -257,6 +258,55 @@ it('글이 없는 배우의 프로필과 가슴 요약', async () => {
     await run([["INSERT INTO 가슴 (ja, 주소, 크기) VALUES ('旧名', 'u3', '미유')"]]);
     expect((await readActor(run, { ja: '新人' })).actor.oppai).toMatchObject({ ja: '旧名', size: '미유' });
     await expect(readActor(run, { ja: '없음' })).rejects.toThrow('배우를 찾지 못했습니다');
+});
+
+it('가슴의 숫자 칸에 숫자가 아닌 글자가 있으면 없는 값으로 본다(NaN을 만들지 않는다)', async () => {
+    const { db, run } = memory();
+    db.exec(`INSERT INTO 가슴 (ja, 주소, 즐겨찾기, 크기, "크기 평점", "천연 표", "인공 표", "천연 비율") VALUES
+        ('글자', 'u1', 10, '거유', '없음', 3, 1, '모름'), ('숫자', 'u2', 10, '거유', '4', 3, 1, '0.75')`);
+    const { actors } = await readOppaiList(run);
+    const [broken, fine] = ['글자', '숫자'].map(ja => actors.find(actor => actor.ja === ja));
+    expect(broken).toMatchObject({ sizeRating: null, naturalRatio: null });
+    expect(broken.parts.size).toBe(3);   // 크기 평점이 없으면 기본값 3
+    expect(Number.isFinite(broken.score)).toBe(true);
+    expect(Object.values(broken.parts).every(Number.isFinite)).toBe(true);
+    expect(fine).toMatchObject({ sizeRating: 4, naturalRatio: 0.75 });
+    // 포털-배우 「가슴 평점」: 크기 줄은 빠지고 NaN이 없다.
+    const lines = scoreLines(broken);
+    expect(lines.join('\n')).not.toContain('NaN');
+    expect(lines.some(line => line.startsWith('크기'))).toBe(false);
+    expect(scoreLines(fine).some(line => line.startsWith('크기'))).toBe(true);
+    expect((await readOppaiDetail(run, { ja: '글자' })).actor.sizeRating).toBeNull();
+});
+
+it('글 거르기: 분류·LTX·기간으로 거르고, 사이트·분류별 글 수를 센다. 글에는 배우·품번 소개 문장이 붙는다', async () => {
+    const { db, run } = memory();
+    db.exec(`INSERT INTO 사이트 (도메인, 이름) VALUES ('a.kr', '가 사이트');
+        INSERT INTO 게시글 (주소, 도메인, 분류, 제목, "정규화 제목", 상태, "글 날짜", LTX) VALUES
+            ('p1', 'a.kr', '후기', '글1', '글1', '읽음', date('now', '+9 hours', '-1 days'), ''),
+            ('p2', 'a.kr', '소식', '글2', '글2', '읽음', date('now', '+9 hours', '-3 days'), 'LTX'),
+            ('p3', 'b.kr', '후기', '글3', '글3', '읽음', date('now', '+9 hours', '-20 days'), ''),
+            ('p4', 'b.kr', '', '글4', '글4', '읽음', '2020-01-01', ''),
+            ('p5', 'b.kr', '후기', '글5', '글5', '새 글', '2020-01-01', '');
+        INSERT INTO 게시글_태그 VALUES ('p1', '배우', '旧名', '예전 이름 소개'), ('p1', '품번', 'ABC-001', '작품 소개'), ('p3', '품번', 'ABC-002', '');
+        INSERT INTO 배우정보 (ja, main) VALUES ('旧名', '新人');
+        INSERT INTO 품번_속성 (품번, 속성) VALUES ('ABC-002', 'LTX');`);
+    const urls = async (filter) => (await readFeedPage(run, { filter })).posts.map(post => post.url);
+    expect(await urls({})).toEqual(['p1', 'p2', 'p3', 'p4']);
+    expect(await urls({ category: '후기' })).toEqual(['p1', 'p3']);
+    expect(await urls({ site: 'b.kr', category: '후기' })).toEqual(['p3']);
+    expect(await urls({ ltx: true })).toEqual(['p2', 'p3']);   // 글이 LTX이거나 품번이 LTX
+    expect(await urls({ days: '7' })).toEqual(['p1', 'p2']);
+    expect(await urls({ days: 30, ltx: true, site: 'a.kr' })).toEqual(['p2']);
+    expect(await urls({ days: 'x' })).toEqual(['p1', 'p2', 'p3', 'p4']);
+    // 읽은 글만 사이트·분류별로 센다.
+    expect((await readFacets(run)).facets).toEqual([
+        { domain: 'a.kr', site: '가 사이트', category: '소식', count: 1 }, { domain: 'a.kr', site: '가 사이트', category: '후기', count: 1 },
+        { domain: 'b.kr', site: 'b.kr', category: '', count: 1 }, { domain: 'b.kr', site: 'b.kr', category: '후기', count: 1 },
+    ]);
+    // 소개 문장의 배우는 대표 이름
+    const [post] = (await readFeedPage(run, { filter: { site: 'a.kr', category: '후기' } })).posts;
+    expect(post.notes).toEqual([{ kind: '배우', value: '新人', text: '예전 이름 소개' }, { kind: '품번', value: 'ABC-001', text: '작품 소개' }]);
 });
 
 it('바쿠사이 글은 배우마다 자기 평가를 주고, 출연작에는 출연 배우를 준다', async () => {

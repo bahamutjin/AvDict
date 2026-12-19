@@ -1,6 +1,7 @@
 // 피드 '탐색' 칸: 검색(배우·품번·제목), 오늘 인기 3열 격자(무한 스크롤), 거르기, 글 상세(겹침 화면).
 // 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다. 색은 #feed의 CSS 변수만 써서 모든 테마에 맞춘다.
-import { castKind, createPager, imageUrl, isWebUrl, mainPhoto, timeAgo } from './feed-tab.js';
+import { castKind, createPager, mainPhoto, noteLines, timeAgo } from './feed-tab.js';
+import { button, imageUrl, isWebUrl, make } from './feed-ui.js';
 
 // ── 순수 함수(DOM 없이 시험한다) ──
 
@@ -118,12 +119,6 @@ const STYLE = `
 @media(max-width:720px){#feedExplore .related .grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 `;
 
-const make = (tag, props, ...children) => {
-    const node = Object.assign(document.createElement(tag), props);
-    node.append(...children.filter(child => child || child === 0));
-    return node;
-};
-const button = (textContent, onclick, props, ...children) => make('button', { type: 'button', textContent, onclick, ...props }, ...children);
 const photo = (path, onerror) => make('img', { loading: 'lazy', alt: '', src: imageUrl(path), onerror });
 const blank = () => make('span', { className: 'blank', textContent: '?', ariaHidden: 'true' });
 const localDay = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -361,6 +356,8 @@ export async function openPost(container, ctx, url) {
         memo && make('p', { className: 'memo', textContent: memo }),
         summary && make('p', { textContent: summary }));
     const pictured = filterTiles(related, { broken }).filter(other => other.url !== post.url);
+    // 이 글이 배우·품번을 소개한 문장(게시글_태그 내용)
+    const notes = noteLines(post);
 
     dialog.replaceChildren(top, ...[
         post.image && make('img', { className: 'big', alt: '', src: imageUrl(post.image), onerror: ({ target }) => target.remove() }),
@@ -369,10 +366,13 @@ export async function openPost(container, ctx, url) {
             castKind(post) && ' ', castKind(post) && make('span', { className: 'badge', textContent: castKind(post) })),
         post.summary && make('p', { textContent: post.summary }),
         (post.actors.length > 0 || post.codes.length > 0) && make('div', { className: 'chips', role: 'group', ariaLabel: '배우·품번' }, ...post.actors.map(actorChip), ...post.codes.map(codeChip)),
+        notes.length > 0 && make('h3', { textContent: '글의 소개' }),
+        notes.length > 0 && make('ul', { className: 'digest' }, ...notes.map(({ kind, value, text }) => make('li', {},
+            make('div', { className: 'chips' }, kind === '배우' ? actorChip(value) : codeChip(value)), make('p', { textContent: text })))),
         ...groupDigests(post.digests).flatMap(({ kind, items }) => [make('h3', { textContent: `${kind}별 정리` }), make('ul', { className: 'digest' }, ...items.map(digestItem))]),
         isWebUrl(post.url) && make('p', {}, make('a', { href: post.url, target: '_blank', rel: 'noreferrer', textContent: '원문 보기' })),
         pictured.length > 0 && make('div', { className: 'related' }, make('h3', { textContent: '같은 품번을 다룬 글' }),
-            make('div', { className: 'grid' }, ...pictured.map(other => tile(other, actorBy, next => openPost(container, ctx, next))))),
+            make('div', { className: 'grid' }, ...pictured.map(other => tile(other, actorBy, workBy, next => openPost(container, ctx, next))))),
     ].filter(Boolean));
     dialog.scrollTop = 0;
 }

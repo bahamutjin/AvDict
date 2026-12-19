@@ -14,7 +14,7 @@ import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema, refreshViews } from './feed-schema.js';
 import { nameCandidates, topName } from './stage-names.js';
-import { postFolder, postImages, readActor, readActorCounts, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
+import { postFolder, postImages, readActor, readActorCounts, readActorPage, readConflicts, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
 import { createRawStore } from './feed-raw.js';
 import { savePostMedia } from './media.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
@@ -990,6 +990,12 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         if (!hot || hot.until <= Date.now() || hot.limit !== limit) hot = { limit, until: Date.now() + 600000, value: await readTrending(await ready(), { limit }) };
         return hot.value;
     }
+    // 글 거르기의 사이트·분류별 글 수도 표 전체를 세므로 10분 동안 같은 결과를 쓴다.
+    let facetCache = null;
+    async function facets() {
+        if (!facetCache || facetCache.until <= Date.now()) facetCache = { until: Date.now() + 600000, value: await readFacets(await ready()) };
+        return facetCache.value;
+    }
     const search = async ({ q }) => pictured(await readSearch(await ready(), { q }));
     const postDetail = async ({ url }) => pictured(await readPostDetail(await ready(), { url }));
     const actor = async ({ ja }) => pictured(await readActor(await ready(), { ja }));
@@ -1326,7 +1332,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return kinds.size;
     }
 
-    return { show, posts, trending, admin, savePost, follow, search, postDetail, actor, actorList, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, bakusaiReact, saveSites, updateReactions, decideName, workTodo, fillWork, workSummaryTodo, makeWorkSummary, prepare: ready };
+    return { show, posts, facets, trending, admin, savePost, follow, search, postDetail, actor, actorList, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, bakusaiReact, saveSites, updateReactions, decideName, workTodo, fillWork, workSummaryTodo, makeWorkSummary, prepare: ready };
 }
 
 // 목록의 2쪽부터 last쪽까지 읽어 first 뒤에 붙인다. 한 쪽의 글이 모두 이미 읽은 글이면(isNew가 모두 false)
