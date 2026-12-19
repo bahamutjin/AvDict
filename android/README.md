@@ -7,25 +7,34 @@
 
 | 항목 | 버전 |
 | --- | --- |
-| JDK | 17 (21도 가능) |
-| Android SDK | `platform-tools`, `platforms;android-36`, `build-tools;35.0.0` |
-| Gradle | 8.13 |
+| JDK | 17 (Homebrew `openjdk@17`) |
+| Android SDK | Homebrew cask `android-commandlinetools`로 받은 `platform-tools`, `platforms;android-36`, `build-tools;35.0.0` |
+| Gradle | 8.13 (`gradlew`가 받아 sha256을 확인함) |
 | Android Gradle Plugin / Kotlin | 8.13.0 / 2.2.20 (Gradle이 받음) |
 | 라이브러리 | activity-ktx 1.10.1, core-ktx 1.16.0, webkit 1.14.0 (Gradle이 받음) |
 
-`gradlew`와 `gradle-wrapper.jar`는 넣지 않았습니다. Gradle을 설치한 뒤 한 번 만듭니다.
+2026-12-19에 맥에서 이 버전으로 빌드했습니다. 처음 한 번 설치합니다.
 
 ```bash
-export JAVA_HOME=$(/usr/libexec/java_home -v 17)
-export ANDROID_HOME="$HOME/Library/Android/sdk"     # SDK를 둔 곳
-"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;35.0.0"
-cd android
-gradle wrapper --gradle-version 8.13
+brew install openjdk@17
+brew install --cask android-commandlinetools
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;35.0.0"   # android-sdk-license 동의를 물음
 ```
+
+시스템 Java 링크와 셸 설정은 바꾸지 않습니다. 터미널을 새로 열면 `export` 두 줄을 다시 실행합니다.
 
 ## 서명 키 만들기(처음 한 번)
 
-같은 키로 서명해야 앱을 지우지 않고 업데이트할 수 있습니다. 키와 비밀번호를 잃으면 앱을 지우고 다시 설치해야 하니 따로 보관합니다.
+이 맥에는 이미 만들어 두었습니다(`~/.android-javer/`의 `javer.jks`와 `keystore.properties`). 새 작업 폴더에서는 설정 파일만 복사합니다.
+
+```bash
+cp -p ~/.android-javer/keystore.properties android/
+```
+
+같은 키로 서명해야 앱을 지우지 않고 업데이트할 수 있습니다. 키와 비밀번호를 잃으면 앱을 지우고 다시 설치해야 하니 `~/.android-javer/`를 따로 보관합니다.
+키가 없을 때만 새로 만듭니다.
 
 ```bash
 mkdir -p ~/.android-javer && chmod 700 ~/.android-javer
@@ -47,7 +56,8 @@ keyPassword=<비밀번호>
 
 ```bash
 cd android
-./gradlew assembleRelease
+./gradlew assembleRelease lintRelease
+"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
 ```
 
 결과는 `app/build/outputs/apk/release/app-release.apk`입니다.
@@ -55,7 +65,7 @@ cd android
 
 ## 휴대폰에 설치
 
-1. APK를 실제 자료 폴더의 `data/feed/_portal/javer.apk`로 복사합니다. Syncthing이 휴대폰 `/storage/emulated/0/.imgback/_portal/`로 옮깁니다.
+1. APK를 실제 자료 폴더의 `data/feed/_portal/javer.apk`로 복사합니다(`.syncthing.javer.apk.tmp`로 복사한 뒤 이름을 바꾸면 덜 쓴 파일이 옮겨지지 않음). Syncthing이 휴대폰 `/storage/emulated/0/.imgback/_portal/`로 옮깁니다.
 2. 파일 앱에서 숨김 파일 보기를 켜고 `javer.apk`를 엽니다.
 3. 「출처를 알 수 없는 앱」 설치를 그 파일 앱에 허락하고 설치합니다.
 4. 앱을 열어 「허락하러 가기」를 누르고 모든 파일 접근을 켠 뒤 돌아옵니다.
@@ -72,7 +82,7 @@ cd android
 
 ## 첫 빌드 뒤 휴대폰에서 확인할 것
 
-- 사진과 움짤이 보이는지(움짤은 Range 요청을 WebView가 처리하는 방식에 기대고 있음)
+- 사진과 움짤이 보이는지(Range 요청은 WebView가 앞부분을 건너뛰므로 앱은 파일 처음부터 넘김. Chromium `input_stream_reader.cc`로 확인)
 - 이름에 `%`나 한글·일본어가 든 사진
 - 원문 링크가 외부 브라우저로 열리는지
 - 뒤로 가기 차례와 상태 표시줄·내비게이션 바 여백

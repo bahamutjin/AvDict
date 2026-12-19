@@ -515,7 +515,7 @@ async function read(asked) {
 }
 function apply(next) {
     const first = !portal;
-    const changed = changedTabs(portal, next);
+    const changed = changedTabs(portal, next, rows);
     const fresh = Object.fromEntries(changed.map(name => [name, rowsOf(next.tabs[name])]));
     rows = { ...rows, ...fresh };
     portal = { guideVersion: next.guideVersion, exportedAt: next.exportedAt, changedAt: next.changedAt };

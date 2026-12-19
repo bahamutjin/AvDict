@@ -27,6 +27,14 @@ describe('자료 읽기', () => {
         expect(changedTabs(before, portal({ changedAt: { ...before.changedAt, '포털-요즘': undefined } }))).toEqual(['포털-요즘']);
         expect(changedTabs(before, portal({ guideVersion: 'v1.3' }))).toEqual(TABS);
     });
+    it('지난 파일을 내보낸 분에 바뀐 탭은 바뀐 시각이 같아도 줄을 비교한다', () => {
+        const posts = (...rows) => ({ tabs: { ...portal().tabs, '포털-글': { header: ['키', '글 제목'], rows } } });
+        const before = portal({ exportedAt: '2026-01-01 09:00', ...posts(['a', '하나']) });
+        const rows = Object.fromEntries(TABS.map(name => [name, rowsOf(before.tabs[name])]));
+        expect(changedTabs(before, portal({ exportedAt: '2026-01-01 09:00', ...posts(['a', '둘']) }), rows)).toEqual(['포털-글']);
+        expect(changedTabs(before, portal({ exportedAt: '2026-01-01 15:00', ...posts(['a', '둘']) }), rows)).toEqual(['포털-글']);
+        expect(changedTabs(before, portal({ exportedAt: '2026-01-01 15:00', ...posts(['a', '하나']) }), rows)).toEqual([]);
+    });
     it('키별로 그대로·바뀜·새로·사라짐을 나눈다', () => {
         expect(diffKeyed([{ key: 'a', sig: '1' }, { key: 'b', sig: '1' }, { key: 'c', sig: '1' }], [{ key: 'n', sig: '1' }, { key: 'a', sig: '1' }, { key: 'b', sig: '2' }]))
             .toEqual({ list: [{ key: 'n', state: 'added' }, { key: 'a', state: 'same' }, { key: 'b', state: 'changed' }], removed: ['c'] });

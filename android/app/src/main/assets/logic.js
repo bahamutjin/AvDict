@@ -25,10 +25,17 @@ export function parsePortal(text) {
     return data;
 }
 
-// 다시 그릴 탭. 처음이거나 지침 버전이 다르면 전부, 바뀐 시각을 모르면 바뀐 것으로 본다.
-export function changedTabs(before, after) {
+const sameRows = (a, b) => JSON.stringify([...a.values()]) === JSON.stringify([...b.values()]);
+
+// 다시 그릴 탭. 처음이거나 지침 버전이 다르면 전부, 바뀐 시각을 모르면 바뀐 것으로 본다. rows: 지금 화면의 줄(탭 이름 → rowsOf 결과)
+// 바뀐 시각은 분 단위라 한 분 안에 두 번 바뀌면 같다. 지난 파일을 내보낸 분에 바뀐 탭만 그럴 수 있어, 그 탭은 줄을 직접 비교한다.
+export function changedTabs(before, after, rows) {
     if (!before || before.guideVersion !== after.guideVersion) return [...TABS];
-    return TABS.filter(name => !after.changedAt?.[name] || before.changedAt?.[name] !== after.changedAt[name]);
+    return TABS.filter(name => {
+        const at = after.changedAt?.[name];
+        if (!at || before.changedAt?.[name] !== at) return true;
+        return before.exportedAt === at && !sameRows(rows[name], rowsOf(after.tabs[name]));
+    });
 }
 
 // 키별 비교. before·after: [{ key, sig }]. list는 after 순서로 same·changed·added, removed는 사라진 키(web/feed-tab.js diffKeyed와 같음)
