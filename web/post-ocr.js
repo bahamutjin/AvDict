@@ -85,9 +85,7 @@ const isKoreanName = name => /^[\uac00-\ud7a3\s]+$/.test(name);
 export function parseOcr({ ja = '', ko = '' }) {
     const jaRows = lines(ja), koRows = lines(ko);
     const jaBlock = block(jaRows), koBlock = block(koRows);
-    // DMM식 0 채움(SONE-00615)은 3자리로 줄인다(scripts/image-codes.mjs와 같음).
-    const codes = [...new Set([jaBlock, koBlock].filter(Boolean).flatMap((b, i) => extractCodes([jaRows, koRows][i][b.start]))
-        .map(code => code.replace(/-00(\d{3})$/, '-$1')))];
+    const codes = [...new Set([jaBlock, koBlock].filter(Boolean).flatMap((b, i) => extractCodes([jaRows, koRows][i][b.start])))];
     // 아래쪽 글자(출연 줄 + 출시일 줄)가 없는 사진은 표지나 목록이라 품번만 돌려준다(그 글자는 제목이 아니다).
     const info = [jaBlock, koBlock].some(b => b?.date >= 0 && b.cast);
     const result = { info, codes, titleJa: '', titleKo: '', actors: [], date: '', runtime: '' };

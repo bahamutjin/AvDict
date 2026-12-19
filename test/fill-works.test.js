@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { run, newState } from '../scripts/fill-works.mjs';
+import { run, newState, wanted } from '../scripts/fill-works.mjs';
 
 const found = async code => ({ code, found: true, title: `제목${code}` });
 
@@ -66,4 +66,10 @@ it('품번 사이를 3초 이상 띄운다', async () => {
     await run(newState(['a', 'b', 'c']), { save: () => {}, read: found, wait: ms => { waits.push(ms); } });
     expect(waits).toHaveLength(2);
     for (const ms of waits) expect(ms).toBeGreaterThan(2900);
+});
+
+it('이미 끝낸 품번과 FC2는 대기열에 넣지 않는다', () => {
+    const state = { ...newState([]), done: [{ code: 'A-1', title: '' }], notFound: ['B-2'], failed: [{ code: 'C-3', error: '' }] };
+    expect(wanted(['A-1', 'B-2', 'C-3', 'FC2-PPV-1234567', 'D-4'], state)).toEqual(['D-4']);
+    expect(wanted(['A-1', 'FC2-PPV-1'], null)).toEqual(['A-1']);
 });

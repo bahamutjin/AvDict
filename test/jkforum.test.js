@@ -55,6 +55,7 @@ it('글: 제목·작성일·작성자·품번·배우·출시일과 본문 사�
 });
 
 it('품번: 番號 줄을 먼저 쓰고, 치수·罩杯는 품번으로 보지 않는다', () => {
+    expect(jkforumCodes('', '番號：SNOS-00299')).toEqual(['SNOS-299']);
     expect(jkforumCodes('', '番　號：SNOS-472\nB75-W52-H88 ABC-001')).toEqual(['SNOS-472']);
     expect(jkforumCodes('', '(番號：CAWB-093)')).toEqual(['CAWB-093']);
     expect(jkforumCodes('', '番號：T28-650、300MIUM-161')).toEqual(['T28-650', '300MIUM-161']);

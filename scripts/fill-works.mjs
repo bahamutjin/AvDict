@@ -10,6 +10,12 @@ const LIMIT = 1000;   // 최대 개수를 주지 않았을 때
 
 export const newState = codes => ({ queue: codes, now: null, done: [], notFound: [], failed: [] });
 
+// 조회할 품번만 남긴다. 이미 끝낸 품번(찾음·못 찾음·실패)과 서버가 조회하지 않는 FC2를 뺀다(FC2가 이어지면 연속 실패로 멈춤).
+export function wanted(codes, state) {
+    const tried = new Set([...(state?.notFound ?? []), ...[...(state?.done ?? []), ...(state?.failed ?? [])].map(item => item.code)]);
+    return codes.filter(code => !tried.has(code) && !/^FC2-/.test(code));
+}
+
 // 대기열의 품번을 차례로 조회한다. 결과: 'done' 끝남, 'stopped' 멈추라고 함, 'human' 사람 확인·로그인이 필요함, 'errors' 연속 3번 실패
 export async function run(state, { read, save, log = () => {}, stopped = () => false, wait = () => {} }) {
     let bad = 0;
@@ -63,11 +69,16 @@ async function main() {
         return data;
     };
     let state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf-8')) : null;
-    // 지난번 묶음을 다 했으면 새로 받는다. 못 찾았거나 실패한 품번은 다시 넣지 않는다.
+    if (state) {
+        state.queue = wanted(state.queue, state);
+        if (state.now && !wanted([state.now], state).length) state.now = null;
+    }
+    // 지난번 묶음을 다 했으면 새로 받는다. 찾았거나 못 찾았거나 실패한 품번은 다시 넣지 않는다.
     if (!state || (!state.queue.length && !state.now)) {
-        const tried = new Set([...(state?.notFound ?? []), ...(state?.failed ?? []).map(item => item.code)]);
-        const todo = await post('feed-work-todo', { limit: (Number(process.argv[2]) || LIMIT) + tried.size });
-        const codes = todo.codes.map(item => item.code).filter(code => !tried.has(code)).slice(0, Number(process.argv[2]) || LIMIT);
+        const limit = Number(process.argv[2]) || LIMIT;
+        const tried = (state?.done.length ?? 0) + (state?.notFound.length ?? 0) + (state?.failed.length ?? 0);
+        const todo = await post('feed-work-todo', { limit: limit + tried });
+        const codes = wanted(todo.codes.map(item => item.code), state).slice(0, limit);
         state = { ...newState(codes), done: state?.done ?? [], notFound: state?.notFound ?? [], failed: state?.failed ?? [] };
         log(`조회할 품번 ${state.queue.length}개`);
     }

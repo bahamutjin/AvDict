@@ -5,6 +5,7 @@
 // 글쓴이마다 정보 줄의 모양이 다르다: '女優：'·'女優名：', '番號：'·'番　號：'·'(番號：…)', '發行日期：2026/12/18'·'發行日：2026-12-03'.
 // 다운로드 링크·압축 비밀번호가 적힌 줄과 사이트 광고, 다른 글 추천은 본문에서 버린다. 링크 주소와 동영상은 읽지 않는다.
 import { load } from 'cheerio';
+import { unpadCode } from './kone.js';
 import { splitImages } from './media.js';
 import { isRefusal } from './titles.js';
 
@@ -70,7 +71,7 @@ const CODE = '(?:\\d{3})?[A-Z][A-Z0-9]{1,6}-\\d{2,6}';
 export function jkforumCodes(title, text) {
     const all = `${title}\n${text}`.normalize('NFKC').toUpperCase();
     const labelled = [...all.matchAll(/番 *號 *: *([^\n)]+)/g)].flatMap(m => m[1].match(new RegExp(`(?<![A-Z0-9-])${CODE}(?![A-Z0-9-])`, 'g')) ?? []);
-    return [...new Set(labelled.length ? labelled : all.match(/(?<![A-Z0-9-])(?:\d{3})?[A-Z]{2,6}-\d{3,5}(?![A-Z0-9-])/g) ?? [])];
+    return [...new Set((labelled.length ? labelled : all.match(/(?<![A-Z0-9-])(?:\d{3})?[A-Z]{2,6}-\d{3,5}(?![A-Z0-9-])/g) ?? []).map(unpadCode))];
 }
 
 // 번체로 바꿔 적은 이름(兒玉七海)을 DB의 일본어 이름(児玉七海)과 맞춰 볼 때만 쓰는 글자 짝. 짝이 DB에 없으면 바꾸지 않는다.

@@ -51,7 +51,6 @@ for (const [code] of values(known)) {
 function normalize(code) {
     let [, prefix, number] = code.match(/^(.+)-(\d+)$/);
     if (prefix === 'PPV' && number.length >= 6) prefix = 'FC2-PPV';
-    if (number.length === 5 && number.startsWith('00')) number = number.slice(2);
     return `${prefix}-${number}`;
 }
 // 그래픽카드 이름(RTX-3090 등)은 DB에 잘못 들어간 것이 있어도 품번으로 보지 않는다.

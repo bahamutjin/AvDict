@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { actorsIn, bakusaiPeople, bakusaiPost, bakusaiScreen, NAME_ONLY, threadReviews, codesIn, etolandPost } from '../web/forum-sites.js';
+import { FORUMS, actorsIn, bakusaiPeople, bakusaiPost, bakusaiScreen, NAME_ONLY, threadReviews, codesIn, etolandPost } from '../web/forum-sites.js';
 import { matchActors } from '../web/feed.js';
 
 it('제목의 품번: -가 빠져도 찾고 연도는 뺀다', () => {
@@ -99,4 +99,17 @@ it('배우별 평가: 있으면 그것만 쓰고, 예전 글은 제목의 배우
     expect(threadReviews(post, [['本真ゆり', '유리 평가'], ['紗倉まな', '마나 평가'], ['七海', '']], mainOf, namesOf))
         .toEqual([['本真ゆり', '유리 평가'], ['紗倉まな', '마나 평가'], ['七海', NAME_ONLY]]);
     expect(threadReviews({ title: '推しのＡＶ女優', summary: '전체' }, [['紗倉まな', '']], mainOf, namesOf)).toEqual([['紗倉まな', NAME_ONLY]]);
+});
+
+it('0 채움 품번은 0을 뗀 품번 하나로 모으고, 원래 5자리인 품번은 그대로 둔다', () => {
+    expect(codesIn('SNOS-00299 후기', 'SNOS-299, HODV-21878')).toEqual(['SNOS-299', 'HODV-21878']);
+});
+
+it('글 주소 모양: 게시판마다 저장하는 주소로 맞추고, 이토랜드는 제목이 바뀌어도 같은 글 번호로 본다', () => {
+    const { postUrl, postId } = FORUMS['etoland.co.kr'];
+    const address = 'https://etoland.co.kr/b/r_board/view/snos-517-9667819';
+    expect(postUrl('https://www.etoland.co.kr/b/r_board/view/snos-517-9667819?category=1#c')).toBe(address);
+    expect(postId('https://etoland.co.kr/b/r_board/view/new-title-9667819')).toBe(postId(address));
+    expect(postId('https://etoland.co.kr/b/star02/view/snos-517-9667819')).not.toBe(postId(address));
+    expect(FORUMS['jkforum.net'].postUrl('https://www.jkforum.net/p/thread-111-3-2.html?x=1')).toBe('https://jkforum.net/p/thread-111-1-1.html');
 });

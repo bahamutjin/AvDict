@@ -152,6 +152,30 @@ describe('mergeTable', () => {
     });
 });
 
+describe('대표 이름(main)이 서로를 가리키지 않게', () => {
+    const table = (a, b) => [['ja', 'ko', 'sizes', 'main'], ['A', '가', '', a], ['B', '가', '', b]];
+
+    it('첫 동기화: CSV는 A→B, 시트는 B→A면 시트의 대표로 통일한다', () => {
+        const merged = mergeTable({ local: table('B', ''), sheet: table('', 'A'), base: null });
+        expect(merged.rows.map(row => row.main)).toEqual(['', 'A']);
+        expect(merged.table).toEqual(table('', 'A'));
+    });
+
+    it('두 번째부터: 두 쪽이 다르게 묶었으면 CSV의 대표로 통일한다', () => {
+        const merged = mergeTable({ local: table('B', ''), sheet: table('', 'A'), base: table('', '') });
+        expect(merged.table).toEqual(table('B', ''));
+        expect(merged.rows.map(row => row.main)).toEqual(['B', '']);
+        expect(merged.changes).toEqual([{ id: 'A\u00010', values: { main: 'B' } }, { id: 'B\u00010', values: { main: '' } }]);
+    });
+
+    it('한쪽에서 서로 가리키던 것을 풀면 그대로 반영하고, 양쪽 모두 서로 가리키면 건드리지 않는다', () => {
+        const loop = table('B', 'A');
+        expect(mergeTable({ local: loop, sheet: table('B', ''), base: loop }).rows.map(row => row.main)).toEqual(['B', '']);
+        expect(mergeTable({ local: table('B', ''), sheet: loop, base: loop }).table).toEqual(table('B', ''));
+        expect(mergeTable({ local: loop, sheet: loop, base: loop })).toMatchObject({ rows: null, changes: [], table: loop });
+    });
+});
+
 describe('배우 표 우선순위', () => {
     const cup = 'B85(C컵)-W60-H90';
     const plain = 'B85-W60-H90';

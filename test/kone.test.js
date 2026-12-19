@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { extractCodes, parseKoneList, parseKonePost } from '../web/kone.js';
+import { extractCodes, parseKoneList, parseKonePost, unpadCode } from '../web/kone.js';
 import { LoginRequired } from '../web/login.js';
 
 const url = 'https://kone.gg/s/pornvideo?q=title%3Altx&p=3';
@@ -108,7 +108,13 @@ it('앞 숫자 접두 품번: 하이픈·공백으로 나뉜 꼴은 숫자 3자�
     expect(extractCodes('[삭제] 300NTK-387 아야노 퍼플')).toEqual(['300NTK-387']);
     expect(extractCodes('세나 히카리 FC2PPV-2714057(726ANKK-009) 리뉴얼')).toEqual(['FC2-PPV-2714057', '726ANKK-009']);
     expect(extractCodes('259LUXU 1497 사장')).toEqual(['259LUXU-1497']);
-    expect(extractCodes('118abp00123')).toEqual(['ABP-00123']);
+    expect(extractCodes('118abp00123')).toEqual(['ABP-123']);
     expect(extractCodes('20240510SSIS-001 1080SSIS-002')).toEqual(['SSIS-001', 'SSIS-002']);
     expect(extractCodes('500GB 123 모음')).toEqual([]);
+});
+
+it('5자리 0 채움 품번만 0을 떼어 최소 3자리로 맞춘다', () => {
+    expect(['SNOS-00299', 'DWD-00006', 'SAVR-01253', '300NTK-00387'].map(unpadCode)).toEqual(['SNOS-299', 'DWD-006', 'SAVR-1253', '300NTK-387']);
+    for (const code of ['HODV-21878', 'SSIS-001', 'ABC-0123', 'FC2-PPV-01234', 'FC2-PPV-1234567']) expect(unpadCode(code)).toBe(code);
+    expect(extractCodes('SONE-00991 / SONE 991 / HODV-21878')).toEqual(['SONE-991', 'HODV-21878']);
 });

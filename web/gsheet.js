@@ -4,6 +4,7 @@ import { dirname, join } from 'path';
 import { parseEnv } from 'util';
 import { parseCsv, toCsv } from './history.js';
 import { replaceFile } from './save.js';
+import { topName } from './stage-names.js';
 import { tursoRequest, tursoTarget } from './turso.js';
 
 const DELAY = 60 * 1000;         // 바뀐 뒤 보내기까지. 작업 중에 줄마다 보내지 않게 모은다.
@@ -24,6 +25,7 @@ export function rowIds(values) {
 }
 
 const toObjects = ([header = [], ...rows]) => rows.map(row => Object.fromEntries(header.map((name, i) => [name, row[i] ?? ''])));
+const mainsOf = rows => new Map(rows.filter(row => row.main).map(row => [row[KEY], row.main]));
 const byId = (rows) => new Map(rowIds(rows.map(row => row[KEY])).map((id, i) => [id, rows[i]]).filter(([id]) => id));
 
 function sizeRank(value) {
@@ -40,6 +42,8 @@ function sizeRank(value) {
 //   기준 사본에는 시트 값이 남으므로 다음 동기화에서는 CSV만 바뀐 칸이 되어 CSV 값을 쓴다.
 // - 배우 표(ko, sizes)는 첫 동기화부터 빈 이름보다 있는 이름을, 컵 포함 치수 > 일반 치수 > 기타 순으로 우선한다.
 //   치수가 달라 한쪽을 골랐다면 source, updated, used도 그쪽 값을 쓴다.
+// - 대표 이름(main)은 칸마다 합치면 서로를 가리킬 수 있다(한쪽은 A→B, 다른 쪽은 B→A인데 빈 칸만 채운 때). 그런 배우의 main은
+//   한쪽 값으로 통일한다: CSV, 첫 동기화는 시트. 그쪽에서도 서로를 가리키면 다른 쪽을 쓴다.
 // 돌려주는 값: rows는 CSV에 쓸 줄(객체, 바뀌지 않았으면 null), changes는 시트에 보낼 { id, values },
 // table은 합친 뒤의 시트 내용(다음 기준 사본), pulled는 CSV로 받은 칸과 줄 수.
 export function mergeTable({ local, sheet, base }) {
@@ -51,6 +55,7 @@ export function mergeTable({ local, sheet, base }) {
     const sheetById = byId(sheetRows);
     const baseById = base && byId(toObjects(base));
     const localRows = toObjects(local);
+    const sides = base ? [mainsOf(localRows), mainsOf(sheetRows)] : [mainsOf(sheetRows), mainsOf(localRows)];
     const ids = rowIds(localRows.map(row => row[KEY]));
     const changes = [];
     const conflicts = [];
@@ -126,9 +131,28 @@ export function mergeTable({ local, sheet, base }) {
 
     // 시트에만 있는 줄: 기준에도 있으면 CSV에서 지운 줄이므로 가져오지 않는다.
     const known = new Set(ids);
-    const fromSheet = [...sheetById].filter(([id]) => !known.has(id) && !baseById?.has(id))
+    const newOnes = [...sheetById].filter(([id]) => !known.has(id) && !baseById?.has(id));
+    const fromSheet = newOnes
         .map(([, row]) => Object.fromEntries(header.map(name => [name, row[name] ?? ''])));
     pulled += fromSheet.length;
+
+    const all = [...rows, ...fromSheet];
+    const allIds = [...ids, ...newOnes.map(([id]) => id)];
+    const mains = mainsOf(all);
+    for (const [at, row] of all.entries()) {
+        const side = topName(row[KEY], mains) === '' && allIds[at] && sides.find(names => topName(row[KEY], names) !== '');
+        if (!side) continue;
+        const id = allIds[at];
+        const main = side.get(row[KEY]) ?? '';
+        if ((localRows[at]?.main ?? '') !== main) pulled++;
+        row.main = main;
+        const now = sheetById.get(id) ?? added.find(item => item[KEY] === row[KEY]);
+        if ((now.main ?? '') === main) continue;
+        now.main = main;
+        const change = changes.find(item => item.id === id);
+        if (change) change.values.main = main;
+        else changes.push({ id, values: { main } });
+    }
 
     const tableHeader = [...sheetHeader, ...localHeader.filter(name => !sheetHeader.includes(name))];
     return {

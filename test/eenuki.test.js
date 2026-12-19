@@ -79,3 +79,8 @@ it('X 게시물의 사진 링크(pic.x.com 글자의 t.co)를 모은다', () => 
         <blockquote><p>今日の撮影おわりました、ありがとう！ <a href="https://t.co/abc123">pic.x.com/abc123</a> <a href="https://t.co/zzz">example.com/x</a></p>— 藤森里穂 (@rihofujimori) December 16, 2026</blockquote></div></div>`;
     expect(parseEenukiPost(html).tweets[0].pics).toEqual(['https://t.co/abc123']);
 });
+
+it('0 채움 품번은 0을 떼고, 같은 품번은 한 번만 준다', () => {
+    const html = '<h1 class="article-title">SNOS-00299 SNOS-299 HODV-21878</h1><div class="article-body-inner"></div>';
+    expect(parseEenukiPost(html).codes).toEqual(['SNOS-299', 'HODV-21878']);
+});

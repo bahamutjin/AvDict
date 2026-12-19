@@ -13,6 +13,7 @@
 // 본문 글: 정보가 있는 줄만 남긴다. 다운로드·클라우드·비밀번호·주소가 있는 줄, 인사·감사·광고 줄은 버린다
 //   (다운로드 링크·클라우드 이름·비밀번호는 저장하지 않는다는 사용자 규칙). 품번이 하나인 글의 출시일·제작사는 works로 돌려준다.
 import { load } from 'cheerio';
+import { unpadCode } from './kone.js';
 import { splitImages, videoUrls } from './media.js';
 
 const ORIGIN = 'https://etoland.co.kr';
@@ -120,7 +121,7 @@ export function keepInfoLines(lines) {
 
 // 품번이 하나뿐인 글의 출시일·제작사: [{ code, actors: [], date, maker }]. 둘 다 없거나 품번이 여럿이면 []
 export function releaseInfo(title, text) {
-    const codes = [...new Set(`${title}\n${text}`.normalize('NFKC').toUpperCase().match(CODE) || [])];
+    const codes = [...new Set(`${title}\n${text}`.normalize('NFKC').toUpperCase().match(CODE)?.map(unpadCode))];
     if (codes.length !== 1) return [];
     const d = text.match(RELEASE);
     const date = d ? `${d[1]}-${pad(d[2])}-${pad(d[3])}` : '';

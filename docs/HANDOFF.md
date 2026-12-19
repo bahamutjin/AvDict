@@ -35,6 +35,10 @@ Test-Path -LiteralPath ('data' + [uri]::UnescapeDataString($u).Replace('/', '\')
 
 각 단계의 확인 방법은 설계 문서 4장 표에 있습니다. 끝나면 이 항목을 지웁니다.
 
+### 3. `git pull` 뒤 AvDict 서버 다시 켜기
+
+2026-12-19에 `web/gsheet.js` `mergeTable`을 고쳤습니다. 두 배우의 대표 이름(`main`)이 서로를 가리키게 되는 문제(百田光希 ↔ 百田光稀)를 막습니다. 윈도우가 예전 코드로 동기화하면 다시 생길 수 있으므로 2번보다 먼저 합니다. 끝나면 이 항목을 지웁니다.
+
 ## 맥이 할 일
 
 ### 1. `SHEETS_URL`을 지울지 사용자에게 묻기

@@ -419,7 +419,7 @@ it('글에 나온 품번 중 일본어 제목이 없는 것을 언급 순으로 
         INSERT INTO 작품정보 (품번, "일본어 제목") VALUES ('CCC-003', '있음');`);
     await workTodo({});
     db.exec(`INSERT INTO 게시글_태그 ("게시글 주소", 종류, 값) VALUES ('a', '품번', 'BBB-002'), ('a', '품번', 'AAA-001'), ('b', '품번', 'AAA-001'),
-        ('a', '품번', 'CCC-003'), ('a', '배우', 'X')`);
+        ('a', '품번', 'CCC-003'), ('a', '품번', 'FC2-PPV-1234567'), ('a', '배우', 'X')`);
     expect(await workTodo({ limit: 5 })).toEqual({ codes: [{ code: 'AAA-001', mentions: 2 }, { code: 'BBB-002', mentions: 1 }] });
     expect(await fillWork({ code: 'AAA-001' })).toEqual({ code: 'AAA-001', found: true, title: '제목' });
     expect(await fillWork({ code: 'BBB-002' })).toEqual({ code: 'BBB-002', found: false, title: '' });
@@ -709,4 +709,52 @@ it('수집 관리와 피드의 수집 목록에는 표에 수집기가 남아 �
     const left = ['https://etoland.co.kr/b/r_board/list', BOARD].sort();
     expect((await admin()).sources.map(source => source.url).sort()).toEqual(left);
     expect((await show()).sources.map(source => source.url).sort()).toEqual(left);
+});
+
+it('반응 요약: 대표가 서로를 가리키거나 자기를 가리키거나 사슬이어도 X 게시물이 사라지지 않는다', async () => {
+    const { updateReactions } = setup(vi.fn(), undefined, undefined, undefined, vi.fn(async () => null));
+    await updateReactions({});
+    db.exec(`INSERT INTO 배우정보 VALUES ('甲', '', '乙'), ('乙', '', '甲'), ('自', '', '自'), ('A', '', 'B'), ('B', '', 'C'), ('C', '', ''), ('無', '', '없는 대표');
+        INSERT INTO 배우_SNS글 (ja, 계정, 원문) VALUES ('甲', 'x', '1'), ('乙', 'x', '2'), ('自', 'x', '3'), ('A', 'x', '4'), ('B', 'x', '5'), ('B', 'x', '6'), ('C', 'x', '6'), ('無', 'x', '7')`);
+    await updateReactions({});
+    await updateReactions({});
+    // B의 '6'은 C에 같은 게시물이 있어 하나로 합쳐진다.
+    expect(db.prepare('SELECT ja, 원문 FROM 배우_SNS글 ORDER BY 원문').all().map(row => row.ja + row.원문)).toEqual(['甲1', '乙2', '自3', 'A4', 'C5', 'C6', '無7']);
+});
+
+it('코네 글: 품번 조회로 얻은 배우는 끝까지 따라간 대표 이름으로 태그하고, 대표가 서로를 가리키면 원래 이름을 쓴다', async () => {
+    const address = 'https://kone.gg/s/pornvideo/' + 'a'.repeat(22);
+    const cast = ['旧', '甲', '新人'].map(ja => ({ ja, ko: '', sizes: '' }));
+    const { collectPost } = setup(async () => '<a href="/saved"></a><main><article><h1>SONE-991</h1></article></main>', undefined, async () => ({ titleJa: '題', cast }));
+    db.exec(`DROP TABLE 배우정보; CREATE TABLE 배우정보 (ja TEXT PRIMARY KEY, ko TEXT NOT NULL DEFAULT '', sizes TEXT NOT NULL DEFAULT '', main TEXT NOT NULL DEFAULT '');
+        CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT, "일본어 제목" TEXT, 배우 TEXT, 발매일 TEXT, 쓰리사이즈 TEXT);
+        INSERT INTO 배우정보 (ja, main) VALUES ('旧', '中'), ('中', '今'), ('今', ''), ('甲', '乙'), ('乙', '甲')`);
+    await collectPost({ url: address });
+    expect(db.prepare("SELECT 값 FROM 게시글_태그 WHERE 종류 = '배우' ORDER BY rowid").all().map(row => row.값)).toEqual(['今', '甲', '新人']);
+});
+
+it('글 주소 직접 입력: 같은 바쿠사이 스레드는 주소 모양이 달라도 한 줄만 저장한다', async () => {
+    const { collect } = setupBakusai({ [thread(1)]: threadPage('市川京子', 'スタイルがいいと思う') }, async () => GROUP);
+    const base = 'https://bakusai.com/thr_res';
+    for (const [i, path] of ['acode=3/ctgid=122/bid=49/tid=1/tp=1/', 'ctgid=122/acode=3/bid=49/tid=1/p=2/', 'acode=3/ctgid=122/bid=49/tid=1/?utm=1#x', 'acode=4/ctgid=122/bid=49/tid=1/'].entries()) {
+        expect(await collect({ url: `${base}/${path}` })).toMatchObject({ read: i ? 0 : 1, skipped: i ? 1 : 0, failed: [] });
+    }
+    expect(db.prepare('SELECT 주소 FROM 게시글').all()).toEqual([{ 주소: thread(1) }]);
+});
+
+it('글 주소 직접 입력: 블로그 글은 쿼리·해시·www·끝 빗금을 맞춰 한 줄만 저장하고, ?p= 주소는 목록으로 둔다', async () => {
+    const { collect } = setup(vi.fn());
+    const turso = fetch;
+    const asked = [];
+    vi.stubGlobal('fetch', async (src, init) => {
+        if (!src.startsWith('https://avloveko.com/')) return turso(src, init);
+        asked.push(src);
+        return new Response('<h1 class="entry-title">글</h1><div class="entry-content"><p>본문</p></div>');
+    });
+    for (const address of ['https://avloveko.com/202701debut?utm_source=x', 'https://www.avloveko.com/202701debut/#top', 'https://avloveko.com/202701debut/']) {
+        expect((await collect({ url: address })).failed).toEqual([]);
+    }
+    expect(db.prepare('SELECT 주소 FROM 게시글').all()).toEqual([{ 주소: 'https://avloveko.com/202701debut/' }]);
+    await collect({ url: 'https://avloveko.com/?p=123' });
+    expect(asked.at(-1)).toBe('https://avloveko.com/?p=123');
 });

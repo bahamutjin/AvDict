@@ -3,6 +3,18 @@ const bare = text => text.normalize('NFC').replace(/\s/g, '');
 const KO = '[가-힣]+(?: [가-힣]+)?';
 const PAIR = new RegExp(`(${KO})\\s*\\((${KO})\\)`, 'g');
 
+// 대표 이름(mains: Map 이름 → 대표)을 끝까지 따라간 이름. 대표가 없으면 자기 이름, 서로를 가리켜 끝나지 않으면 ''.
+export function topName(ja, mains) {
+    const seen = new Set();
+    let name = ja;
+    while (mains.get(name)) {
+        if (seen.has(name)) return '';
+        seen.add(name);
+        name = mains.get(name);
+    }
+    return name;
+}
+
 // 한국어명이 같은 다른 배우, 「아스카 아카(나기 히카루)」 꼴의 글 제목, 활동명을 말한 소개와 X 게시물에서 찾는다.
 // people: [{ ja, ko, main }], titles: [제목], comments와 tweets: [[배우, 글]], aliases: 글에 적힌 이전 예명 [[배우, 이름, 한국어명, 출처주소]], seen: 이미 정한 일본어명
 // 반환: [{ ja, ko, other, otherKo, why }]. other는 같은 사람일 수 있는 이름(모르면 '')

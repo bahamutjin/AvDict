@@ -1,6 +1,7 @@
 // eenuki.ldblog.jp(ええぬき) 글을 읽는다.
 // 글 제목은 「배우명 | おっぱいまとめ」 꼴이고, 본문은 배우명(h2), 판매 광고 목록(今売れている動画), 이미지(画像), X 게시물 모음이다.
 import { load } from 'cheerio';
+import { unpadCode } from './kone.js';
 
 const POST = /^https:\/\/eenuki\.ldblog\.jp\/archives\/\d+\.html$/;
 const AD_HEAD = '今売れている動画';
@@ -66,6 +67,6 @@ export function parseEenukiPost(html, known = new Set()) {
 
     const actor = actorOf(title, known);
     const tweets = actor ? parseTweets($, body, actor) : [];
-    const codes = [...new Set([title, ...tweets.map(({ text }) => text)].join('\n').match(/\b(?:\d{3})?[A-Z]{2,6}-\d{3,5}\b/g))];
+    const codes = [...new Set([title, ...tweets.map(({ text }) => text)].join('\n').match(/\b(?:\d{3})?[A-Z]{2,6}-\d{3,5}\b/g)?.map(unpadCode))];
     return { title, date, image, actor, codes, images, tweets };
 }
