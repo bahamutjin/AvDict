@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- WebView의 prefers-color-scheme은 이 테마가 밝은지 어두운지를 따른다. -->
+    <style name="Theme.Javer" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>

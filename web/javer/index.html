@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>javer.com</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<section id="gate" hidden>
+  <h1>javer.com</h1>
+  <p>휴대폰 폴더의 자료와 사진을 읽으려면 파일 접근을 허락해야 합니다. 숨김 폴더라서 「모든 파일에 대한 접근」이 필요합니다.</p>
+  <p>앱은 파일을 읽기만 하고, 쓰거나 인터넷에 올리지 않습니다.</p>
+  <button type="button" class="main" id="ask">허락하러 가기</button>
+</section>
+<div id="portal" hidden>
+  <header id="top">
+    <strong>javer.com</strong>
+    <div class="seg" role="group" aria-label="화면 버전">
+      <button type="button" id="light" aria-pressed="true">라이트</button>
+      <button type="button" id="full" aria-pressed="false">전체</button>
+    </div>
+    <button type="button" id="refresh">새로 고침</button>
+  </header>
+  <main>
+    <div id="notice" hidden><p></p><button type="button" id="toSettings" class="phone">설정 열기</button></div>
+    <section id="home" hidden>
+      <div class="bar">
+        <select id="site" aria-label="사이트"></select>
+        <select id="category" aria-label="분류"></select>
+        <button type="button" class="chip" id="ltx" aria-pressed="false">LTX</button>
+        <button type="button" class="chip" id="hot" aria-pressed="false">🔥</button>
+      </div>
+    </section>
+    <section id="find" hidden>
+      <input type="search" id="query" aria-label="찾을 말" placeholder="제목, 배우, 품번" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="seg" role="group" aria-label="찾을 종류" id="findKind"></div>
+    </section>
+    <section id="actors" hidden></section>
+    <section id="trend" hidden>
+      <div class="seg" role="group" aria-label="요즘 종류" id="trendKind"></div>
+    </section>
+    <section id="settings" hidden>
+      <h2 class="phone">기준 경로</h2>
+      <p class="soft phone">Syncthing으로 받은 폴더입니다. 이 안의 _portal/portal.json과 사진을 읽습니다.</p>
+      <input type="text" class="phone" id="base" aria-label="기준 경로" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="bar phone"><button type="button" class="main" id="saveBase">저장</button></div>
+      <h2>상태</h2>
+      <dl id="status"></dl>
+    </section>
+  </main>
+  <nav id="nav" aria-label="화면 고르기"></nav>
+</div>
+<div id="viewer" role="dialog" aria-modal="true" aria-label="사진 크게 보기" hidden>
+  <div class="stage"></div>
+  <div class="bar">
+    <button type="button" id="prev">이전</button><span id="place"></span><button type="button" id="next">다음</button><button type="button" id="close">닫기</button>
+  </div>
+</div>
+<p id="toast" role="status" hidden></p>
+</body>
+</html>

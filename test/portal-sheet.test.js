@@ -1,13 +1,13 @@
 import { expect, it } from 'vitest';
 import { createRequire } from 'node:module';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { feedSchema } from '../web/feed-schema.js';
-import { diffRows, stampRows } from '../web/sheet-mirror.js';
+import { diffRows, mirrorSheets, stampRows } from '../web/sheet-mirror.js';
 import { oppaiSections } from '../web/feed-oppai.js';
 import { readOppaiDetail, readOppaiImages } from '../web/feed-view.js';
-import { ACTOR_HEADER, cellCount, IMAGE_BASE, imageRefs, POST_HEADER, portalTables, readPortal, relative, STAMP, STAMPED_TABS, tabStamp, WORK_HEADER } from '../web/portal-sheet.js';
+import { ACTOR_HEADER, cellCount, IMAGE_BASE, imageRefs, PORTAL_DATE, PORTAL_VERSION, portalJsonFile, POST_HEADER, portalTables, readPortal, relative, savePortalJson, STAMP, STAMPED_TABS, tabStamp, WORK_HEADER } from '../web/portal-sheet.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
@@ -214,4 +214,91 @@ it('작품 구분: 맨 뒤 열이고, 머리글에 없던 시트에는 값이 �
         expect([added, same, changes.length]).toEqual([0, 1, 1]);
         expect(changes[0].values['작품 구분']).toBe('단체작');
     }
+});
+
+const quiet = () => {};
+const readJson = dir => JSON.parse(readFileSync(portalJsonFile(dir), 'utf-8'));
+
+it('portal.json: 첫 쓰기는 시트와 같은 머리글·문자열 값이고 시각은 모두 지금', async () => {
+    const dir = dataDir();
+    const tables = portalTables(await readPortal(sample(), dir), { now: '2026-12-19 10:00' });
+    expect(savePortalJson(tables, { dataDir: dir, now: '2026-12-19 10:00', dry: false, log: quiet })).toMatchObject({ written: true, changed: STAMPED_TABS });
+    const json = readJson(dir);
+    expect(Object.keys(json)).toEqual(['format', 'guideVersion', 'exportedAt', 'changedAt', 'tabs']);
+    expect(json).toMatchObject({ format: 1, guideVersion: `${PORTAL_VERSION} / ${PORTAL_DATE}`, exportedAt: '2026-12-19 10:00' });
+    expect(json.changedAt).toEqual(Object.fromEntries(STAMPED_TABS.map(name => [name, '2026-12-19 10:00'])));
+    expect(Object.keys(json.tabs)).toEqual([...STAMPED_TABS, '포털-설정', '포털-지침']);
+    expect(json.tabs['포털-글'].header).toEqual(POST_HEADER);
+    for (const table of tables) {
+        const { header, rows } = json.tabs[table.name];
+        expect(rows).toEqual(table.rows.map(row => header.map(title => String(row[title] ?? ''))));
+    }
+    // 임시 파일은 남지 않는다.
+    expect(readdirSync(join(dir, 'feed/_portal'))).toEqual(['portal.json']);
+});
+
+it('portal.json: 안 바뀌면 다시 쓰지 않고, 한 탭만 바뀌면 그 탭 시각만 바뀐다', async () => {
+    const dir = dataDir();
+    const portal = await readPortal(sample(), dir);
+    const save = (now, data = portal) => savePortalJson(portalTables(data, { now }), { dataDir: dir, now, dry: false, log: quiet });
+    save('2026-12-19 10:00');
+    const before = readFileSync(portalJsonFile(dir), 'utf-8');
+    expect(save('2026-12-19 16:00')).toMatchObject({ written: false, changed: [] });
+    expect(readFileSync(portalJsonFile(dir), 'utf-8')).toBe(before);
+
+    const [first, ...rest] = portal.posts;
+    expect(save('2026-12-19 22:00', { ...portal, posts: [{ ...first, views: 101 }, ...rest] })).toMatchObject({ written: true, changed: ['포털-글'] });
+    const json = readJson(dir);
+    expect(json.exportedAt).toBe('2026-12-19 22:00');
+    expect(json.changedAt).toEqual({ ...Object.fromEntries(STAMPED_TABS.map(name => [name, '2026-12-19 10:00'])), '포털-글': '2026-12-19 22:00' });
+    // 포털-설정의 시각 줄도 같은 값
+    const setting = key => json.tabs['포털-설정'].rows.find(row => row[0] === key)[1];
+    expect([STAMP, tabStamp('포털-글'), tabStamp('포털-배우')].map(setting)).toEqual(['2026-12-19 22:00', '2026-12-19 22:00', '2026-12-19 10:00']);
+});
+
+it('portal.json: 지침 버전만 다르면 다시 쓰되 탭 시각은 그대로, 깨진 파일은 모두 새로 쓴다', async () => {
+    const dir = dataDir();
+    const portal = await readPortal(sample(), dir);
+    const save = now => savePortalJson(portalTables(portal, { now }), { dataDir: dir, now, dry: false, log: quiet });
+    save('2026-12-19 10:00');
+    const file = portalJsonFile(dir);
+    writeFileSync(file, JSON.stringify({ ...readJson(dir), guideVersion: 'v0' }));
+    expect(save('2026-12-19 16:00')).toMatchObject({ written: true, changed: [] });
+    expect(new Set(Object.values(readJson(dir).changedAt))).toEqual(new Set(['2026-12-19 10:00']));
+    for (const broken of ['{"format":1,"tabs"', 'null', '{}', '']) {
+        writeFileSync(file, broken);
+        expect(save('2026-12-19 22:00')).toMatchObject({ written: true, changed: STAMPED_TABS });
+        expect(new Set(Object.values(readJson(dir).changedAt))).toEqual(new Set(['2026-12-19 22:00']));
+    }
+});
+
+it('portal.json: dry와 보기 전용 PC는 쓰지 않고, 시트로 보내지 못해도 파일은 남는다', async () => {
+    const dir = dataDir();
+    const run = sample();
+    // Turso 파이프라인 응답 흉내(BEGIN·COMMIT·ROLLBACK은 빈 결과)
+    const fetch = async (url, { body }) => {
+        const { steps } = JSON.parse(body).requests[0].batch;
+        const results = [];
+        for (const { stmt } of steps) {
+            results.push(/^(BEGIN|COMMIT|ROLLBACK)/.test(stmt.sql) ? { cols: [], rows: [] } : (await run([[stmt.sql, stmt.args.map(arg => arg.value)]]))[0]);
+        }
+        return new Response(JSON.stringify({ results: [{ type: 'ok', response: { type: 'batch', result: { step_results: results, step_errors: [] } } }, { type: 'ok', response: { type: 'close' } }] }));
+    };
+    const envFile = join(dir, 'test.env');
+    const mirror = (dry, extra = '') => {
+        writeFileSync(envFile, `TURSO_URL=http://127.0.0.1:1\nTURSO_TOKEN=test\n${extra}`);
+        return mirrorSheets({ envFile, dataDir: dir, dry, log: quiet, tursoOptions: { fetch }, fetch: async () => { throw new Error('시트 연결 실패'); } });
+    };
+    await expect(mirror(true)).rejects.toThrow('SHEETS_URL');
+    await expect(mirror(false, 'AVDICT_ROLE=viewer')).rejects.toThrow('보기 전용');
+    expect(existsSync(join(dir, 'feed/_portal'))).toBe(false);
+    await expect(mirror(false)).rejects.toThrow('SHEETS_URL');
+    expect(readJson(dir).tabs['포털-글'].rows).toHaveLength(2);
+});
+
+it('포털-지침: portal.json 안내가 있고 버전은 v1.3', async () => {
+    const tables = portalTables(await readPortal(sample(), dataDir()), { now: '2026-12-19 10:00' });
+    const guide = tables.find(table => table.name === '포털-지침').rows;
+    expect(guide.find(row => row.키 === '개요|portal.json').내용).toContain('data/feed/_portal/portal.json');
+    expect(guide.find(row => row.키 === '개요|버전').내용).toMatch(/^v1\.3 /);
 });
