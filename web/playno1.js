@@ -162,6 +162,7 @@ const PROMPT = '아래 <글>은 대만 사이트에 올라온 일본 성인영�
 
 // 요약에 남으면 안 되는 말: 어린 시절, 건강, 가정사
 const PRIVATE = /어린 ?시절|어렸을|어릴 ?때|유년|아역|학창 ?시절|학생 ?시절|초등학|중학[생교]|고교|고등학|우울증|공황|질환|질병|투병|지병|가출|가정사|가정 ?형편/;
+export function hasPrivate(text) { return PRIVATE.test(text); }
 const koreanDates = text => text.replace(/(\d{4}) ?年 ?/g, '$1년 ').replace(/(\d{1,2}) ?月 ?(\d{1,2}) ?日/g, '$1월 $2일').replace(/(\d{1,2}) ?月(?!\p{L})/gu, '$1월')
     .replace(/(?<!\d)(20\d\d)[/-](\d{1,2})[/-](\d{1,2})(?!\d)/g, (_, y, m, d) => `${y}년 ${Number(m)}월 ${Number(d)}일`);
 

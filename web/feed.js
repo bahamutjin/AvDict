@@ -12,7 +12,7 @@ import { pickPhotos, tweetIdOf, tweetImages } from './tweets.js';
 import { parseMemoryLaneList } from './memorylane.js';
 import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
-import { feedSchema } from './feed-schema.js';
+import { feedSchema, refreshViews } from './feed-schema.js';
 import { nameCandidates, topName } from './stage-names.js';
 import { postFolder, postImages, readActor, readActorCounts, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
 import { createRawStore } from './feed-raw.js';
@@ -24,6 +24,7 @@ import { parseNanjotonaList, parseNanjotonaPost } from './nanjotona.js';
 import { parseMayonakabinList, parseMayonakabinPost } from './mayonakabin.js';
 import { parseInvenList, parseInvenPost } from './inven.js';
 import { tursoRun, tursoTarget } from './turso.js';
+import { workMaterials } from './work-summary.js';
 
 const KSK = 'https://blog.kskjapan-store.com';
 // 공개 사이트에서 동시에 읽는 글 수. 사이트가 빠른 연속 접속을 막지 않을 만큼만.
@@ -158,8 +159,9 @@ const summaryLine = (summary, { ja, ko }) => (summary.split('\n').find(line => l
 // groupReplies(글): 바쿠사이 스레드 레스를 반응 묶음(JSON 줄)으로 나누는 AI 호출(web/bakusai.js의 groupPrompt, agy → Claude → Grok CLI). 없으면 바쿠사이도 summarize를 쓴다.
 // translatePost({ title, text, codes }): 외국어 글(JKF)의 제목·본문 번역. 실패하면 그 글은 저장하지 않고 다음 수집 때 다시 읽는다.
 // digestPost({ title, text, codes }): PLAYNO1 글의 판정과 한국어 제목·요약(web/playno1.js playno1Digest). 없거나 실패하면 저장하지 않고 다음 수집 때 다시 읽는다.
+// digestWork({ code, work, materials }): 작품의 소개·반응 요약(web/work-summary.js workDigest의 check 결과). 없거나 실패하면 저장하지 않는다.
 // checkImage({ url, image, query }): 코네 글 대표 이미지의 글자를 읽어 DB와 대조하고 빈 칸을 채운다(web/post-ocr.js의 checkPost, 맥만).
-export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, checkImage, groupReplies, translatePost, digestPost, viewer = false }) {
+export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataDir, 'image-backup'), describeWork, summarize, react, linkNames, notes, checkImage, groupReplies, translatePost, digestPost, digestWork, viewer = false }) {
     let cache;
     // 공개 사이트 글의 원문. 파서를 고친 뒤 사이트에 다시 접속하지 않고 다시 읽는다(코네는 남기지 않음).
     const raw = createRawStore(join(dataDir, 'feed-raw'));
@@ -1038,7 +1040,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     async function ready() {
         const run = database();
         // 보기 전용 PC는 읽기 전용 토큰이라 표를 만들지 않는다(맥에서 이미 만들어 둠).
-        schemaReady ??= viewer ? Promise.resolve() : run(feedSchema).catch(err => { schemaReady = null; throw err; });
+        schemaReady ??= viewer ? Promise.resolve() : run(feedSchema).then(() => refreshViews(run)).catch(err => { schemaReady = null; throw err; });
         await schemaReady;
         return run;
     }
@@ -1085,6 +1087,63 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         const [work] = found ? await saveWorks(database(), '', [code], async () => found) : [];
         if (work?.cast.some(actor => actor.ja)) cache = null;
         return { code, found: Boolean(work), title: work ? work.titleKo || work.titleJa || '' : '' };
+    }
+
+    // 품번들의 요약 재료: [{ code, posts(글 수), work, saved(지난 요약의 재료 해시), materials, exclude, hash }]. 글 많은 품번부터.
+    // 글 수는 언급_순위의 전체 글 수와 같다(포털의 「전체 글 수」). 재료는 읽은 글만.
+    async function workInputs(run, { min = 1, codes }) {
+        const [totals] = (await run([codes
+            ? [`SELECT 값, COUNT(*) FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소" WHERE t.종류 = '품번' AND t.값 IN (SELECT value FROM json_each(?)) GROUP BY 값`, [JSON.stringify(codes)]]
+            : [`SELECT 값, "전체 글 수" FROM 언급_순위 WHERE 종류 = '품번' AND "전체 글 수" >= CAST(? AS INTEGER) ORDER BY "전체 글 수" DESC, 값`, [min]]])).map(values);
+        const list = [JSON.stringify(totals.map(([code]) => code))];
+        const [posts, works, saved] = (await run([
+            [`SELECT t.값, g.주소, COALESCE(s.이름, g.도메인), g."글 날짜", g.제목, g.요약, t.내용, n.메모, n.요약, n."평가 태그", p.출시일,
+                    (SELECT COUNT(*) FROM 게시글_태그 o WHERE o."게시글 주소" = g.주소 AND o.종류 = '품번')
+                FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소" LEFT JOIN 사이트 s ON s.도메인 = g.도메인
+                LEFT JOIN 게시글_정리 n ON n."게시글 주소" = g.주소 AND n.종류 = t.종류 AND n.값 = t.값
+                LEFT JOIN 작품_글정보 p ON p.품번 = t.값 AND p."출처 주소" = g.주소
+                WHERE t.종류 = '품번' AND t.값 IN (SELECT value FROM json_each(?)) AND g.상태 = '읽음' ORDER BY g."글 날짜" DESC, g.주소`, list],
+            ['SELECT 품번, "한국어 제목", "일본어 제목", 배우, 발매일 FROM 작품정보 WHERE 품번 IN (SELECT value FROM json_each(?))', list],
+            ['SELECT 품번, 재료 FROM 작품_요약 WHERE 품번 IN (SELECT value FROM json_each(?))', list],
+        ])).map(values);
+        const postsOf = new Map(totals.map(([code]) => [code, []]));
+        for (const post of posts) postsOf.get(post[0]).push(post);
+        const workOf = new Map(works.map(([code, titleKo, titleJa, cast, date]) => [code, { titleKo, titleJa, cast, date }]));
+        const savedOf = new Map(saved);
+        return totals.map(([code, total]) => {
+            const work = workOf.get(code) ?? {};
+            const found = postsOf.get(code).map(([, url, site, date, title, summary, text, memo, about, marks, released, count]) => ({
+                url, site, date, title, summary, text, memo, about, marks, released, codes: count }));
+            return { code, posts: Number(total), work, saved: savedOf.get(code), ...workMaterials(found, work) };
+        });
+    }
+
+    // 요약할 작품(글이 min개 이상). 재료가 지난 요약 때와 같으면 뺀다. DB에 쓰지 않는다.
+    // total: 글이 min개 이상인 작품, empty: 내용 있는 글이 없는 작품, done: 이미 한 작품, excluded: codes 중 AI에 묻지 않고 규칙으로 거를 작품
+    async function workSummaryTodo({ min = 3 }) {
+        if (!Number.isSafeInteger(min) || min < 1) throw new Error('글 수는 1 이상의 정수여야 합니다.');
+        const all = await workInputs(await ready(), { min });
+        const todo = all.filter(item => item.hash && item.hash !== item.saved);
+        return {
+            total: all.length, empty: all.filter(item => !item.hash).length, done: all.filter(item => item.hash && item.hash === item.saved).length,
+            excluded: todo.filter(item => item.exclude).length,
+            codes: todo.map(({ code, posts, materials, exclude }) => ({ code, posts, materials: materials.length, exclude })),
+        };
+    }
+
+    // 작품 하나의 소개와 반응을 요약해 저장한다. 걸러진 작품은 이유만 적고, AI가 모두 실패하면 저장하지 않고 오류를 던진다.
+    async function makeWorkSummary({ code }) {
+        const run = await ready();
+        const [item] = await workInputs(run, { codes: [String(code ?? '')] });
+        if (!item?.hash) return { code, state: '재료 없음' };
+        if (item.hash === item.saved) return { code, state: '그대로' };
+        const { work, materials, hash } = item;
+        const result = item.exclude ? { exclude: item.exclude } : await digestWork?.({ code, work, materials });
+        if (!result) throw new Error('작품을 요약할 AI(agy, Claude, Grok)가 없습니다.');
+        const { intro = '', reaction = '', exclude = '' } = result;
+        await run([['INSERT OR REPLACE INTO 작품_요약 (품번, 소개, 반응, "글 수", "재료 날짜", 재료, 제외, 갱신일) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [code, intro, reaction, item.posts, materials[0]?.date ?? '', hash, exclude, koreaToday()]]]);
+        return { code, state: exclude ? `제외(${exclude})` : '저장', intro, reaction };
     }
 
     async function collectPage({ url, page = 1 }) {
@@ -1267,7 +1326,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return kinds.size;
     }
 
-    return { show, posts, trending, admin, savePost, follow, search, postDetail, actor, actorList, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, bakusaiReact, saveSites, updateReactions, decideName, workTodo, fillWork };
+    return { show, posts, trending, admin, savePost, follow, search, postDetail, actor, actorList, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, bakusaiReact, saveSites, updateReactions, decideName, workTodo, fillWork, workSummaryTodo, makeWorkSummary, prepare: ready };
 }
 
 // 목록의 2쪽부터 last쪽까지 읽어 first 뒤에 붙인다. 한 쪽의 글이 모두 이미 읽은 글이면(isNew가 모두 false)

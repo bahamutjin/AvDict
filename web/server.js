@@ -35,6 +35,7 @@ import { createFeed } from './feed.js';
 import { portalJsonFile } from './portal-sheet.js';
 import { translateJkforum } from './jkforum.js';
 import { playno1Digest } from './playno1.js';
+import { workDigest } from './work-summary.js';
 import { checkPost, ocrReader } from './post-ocr.js';
 import { readCounts, readLabel } from './turso.js';
 import { createBridge } from './bridge.js';
@@ -56,7 +57,7 @@ const ENV_FILE = process.env.AVDICT_ENV || fileURLToPath(new URL('../.env', impo
 const VIEWER = (() => { try { return parseEnv(readFileSync(ENV_FILE, 'utf-8')).AVDICT_ROLE === 'viewer'; } catch { return false; } })();
 // 보기 전용 PC에서 막는 주소(DB나 시트에 쓰거나 사이트를 읽는 일)
 const WRITES = new Set(['/api/feed-collect', '/api/feed-notes', '/api/muse-sync', '/api/sheet-mirror', '/api/feed-name', '/api/feed-save', '/api/feed-follow', '/api/feed-stop',
-    '/api/feed-post', '/api/feed-bakusai-react', '/api/feed-page', '/api/feed-work', '/api/feed-reactions', '/api/feed-sites']);
+    '/api/feed-post', '/api/feed-bakusai-react', '/api/feed-page', '/api/feed-work', '/api/feed-reactions', '/api/feed-sites', '/api/feed-work-summary-todo', '/api/feed-work-summary']);
 const UNCENSORED = join(DATA, 'uncensored.json');
 const ACTRESS_CSV = actressCsv(ENV_FILE, DATA);
 const store = createPeople(DATA, { csv: ACTRESS_CSV });
@@ -515,6 +516,8 @@ const feed = createFeed({
     ]),
     // PLAYNO1 글의 판정과 요약: agy, 실패하면 Claude, 그다음 Grok CLI
     digestPost: post => askAi(playno1Digest(post), 180),
+    // 작품의 소개·반응 요약(scripts/work-summaries.mjs): agy, 실패하면 Claude, 그다음 Grok CLI
+    digestWork: item => askAi(workDigest(item), 180),
     // 배우 정보에서 묶은 뒤 Turso와 맞춰야 피드에도 보인다.
     async linkNames(names) {
         for (const { ja, main, ko } of names) {
@@ -730,6 +733,8 @@ const API = {
     '/api/feed-work-todo': ({ limit }) => feed.workTodo({ limit }),
     '/api/feed-work': ({ code }) => feed.fillWork({ code }),
     '/api/feed-reactions': ({ limit }) => feed.updateReactions({ limit }),
+    '/api/feed-work-summary-todo': ({ min }) => feed.workSummaryTodo({ min }),
+    '/api/feed-work-summary': ({ code }) => feed.makeWorkSummary({ code }),
     '/api/feed-name': (body) => feed.decideName(body),
     '/api/feed-sites': async () => feed.saveSites(await readSheet('뮤즈-사이트')),
     '/api/login': (body) => waitForLogin(body.site, bridge.login),
@@ -856,5 +861,7 @@ server.listen(PORT, '127.0.0.1', () => {
         .then(() => mirrorSheets({ envFile: ENV_FILE, dataDir: DATA, dry: false, log: () => {} }))
         .then(r => console.log('시트 내보냄', JSON.stringify(r))).catch(err => console.log('시트 내보내기 실패:', err.message));
     if (VIEWER) console.log('보기 전용 PC: 수집·AI 정리·뮤즈 시트 합치기를 하지 않습니다.');
-    else setTimeout(() => { museSync(); setInterval(museSync, 6 * 3600000); }, 600000);
+    // 새 표와 바뀐 뷰를 먼저 맞춘다(시트 내보내기는 DB를 읽기만 함).
+    else feed.prepare().catch(err => console.log('피드 표 준비 실패:', err.message));
+    if (!VIEWER) setTimeout(() => { museSync(); setInterval(museSync, 6 * 3600000); }, 600000);
 });

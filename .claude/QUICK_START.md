@@ -7,6 +7,7 @@ npm run test:features -- --offline   # docs/feature-spec.md대로 화면 시험(
 node index.js SSIS-001 --json --lang kr --source javdb
 node scripts/collect-kone.mjs        # 코네 글 전체 수집(서버가 켜져 있어야 함). 멈춰도 다시 실행하면 이어서 함
 node scripts/fill-works.mjs [개수]   # 피드 품번 중 작품 정보 없는 것을 언급 많은 순으로 채움(서버 필요). 이어서 함
+node scripts/work-summaries.mjs [--min 3] [--limit N] [--dry]   # 글이 3개 이상인 작품의 소개·반응 요약(작품_요약 표)을 AI로 만듦(서버 필요). 이어서 함
 node scripts/image-codes.mjs --all [--dry]   # (맥) 품번 없는 코네 글의 받아 둔 이미지에서 품번을 읽어 규칙 통과분만 DB에, 나머지는 data/ocr-후보.csv
 node scripts/oppai.mjs <일본어명...> [--dry]   # おっぱい名鑑에서 가슴 특징·평점·사진·댓글·출연작을 가슴 표들에(사진은 data/feed/actors/<배우>/breast/)
 
