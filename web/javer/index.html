@@ -26,7 +26,7 @@
     <button type="button" id="refresh">새로 고침</button>
   </header>
   <main>
-    <div id="notice" hidden><p></p><button type="button" id="toSettings">설정 열기</button></div>
+    <div id="notice" hidden><p></p><button type="button" id="toSettings" class="phone">설정 열기</button></div>
     <section id="home" hidden>
       <div class="bar">
         <select id="site" aria-label="사이트"></select>
@@ -44,10 +44,10 @@
       <div class="seg" role="group" aria-label="요즘 종류" id="trendKind"></div>
     </section>
     <section id="settings" hidden>
-      <h2>기준 경로</h2>
-      <p class="soft">Syncthing으로 받은 폴더입니다. 이 안의 _portal/portal.json과 사진을 읽습니다.</p>
-      <input type="text" id="base" aria-label="기준 경로" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <div class="bar"><button type="button" class="main" id="saveBase">저장</button></div>
+      <h2 class="phone">기준 경로</h2>
+      <p class="soft phone">Syncthing으로 받은 폴더입니다. 이 안의 _portal/portal.json과 사진을 읽습니다.</p>
+      <input type="text" class="phone" id="base" aria-label="기준 경로" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="bar phone"><button type="button" class="main" id="saveBase">저장</button></div>
       <h2>상태</h2>
       <dl id="status"></dl>
     </section>

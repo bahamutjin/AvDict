@@ -20,9 +20,12 @@ android {
         applicationId = "local.javer.portal"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1        // 새로 배포할 때마다 1씩 올린다.
-        versionName = "1.0"
+        versionCode = 2        // 새로 배포할 때마다 1씩 올린다.
+        versionName = "1.1"
     }
+
+    // 화면(HTML·JS·CSS)은 AvDict 페이지의 /javer와 같이 쓰는 web/javer/에 있다. 빌드할 때 build/ 아래로 복사해 APK의 assets에 넣는다.
+    sourceSets["main"].assets.srcDir(rootProject.file("../web/javer"))
 
     signingConfigs {
         if (keystoreFile.exists()) {

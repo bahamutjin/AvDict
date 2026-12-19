@@ -977,14 +977,15 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     }
 
     // 피드 이미지 파일. 다른 PC가 받아 이 PC에 파일이 없으면 원본 주소에서 다시 받는다.
-    async function image(path) {
-        if (!/^feed\/[^\\]+\.(jpg|png|webp|gif|mp4)$/.test(path) || path.split('/').some(part => !part || part === '.' || part === '..')) return null;
+    // savedOnly: 다시 받지 않고 있는 파일만 준다.
+    async function image(path, { savedOnly = false } = {}) {
+        if (!/^feed\/[^\\]+\.(jpe?g|png|webp|gif|mp4)$/.test(path) || path.split('/').some(part => !part || part === '.' || part === '..')) return null;
         const file = join(dataDir, path);
         // 움짤(mp4)은 맥이 만든 파일만 있다(동기화로 받음). 원본 주소에서 다시 받지 않는다.
         const type = path.endsWith('.mp4') ? 'video/mp4' : `image/${path.split('.').pop().replace('jpg', 'jpeg')}`;
         const bytes = await readFile(file).catch(() => null);
         if (bytes) return { type, bytes };
-        if (path.endsWith('.mp4')) return null;
+        if (savedOnly || path.endsWith('.mp4')) return null;
         const [found] = await database()([['SELECT "원본 주소" FROM 이미지 WHERE 경로 = ? LIMIT 1', [path]]]);
         const [src] = values(found)[0] ?? [];
         const fresh = src && await download(src, new URL(src).origin + '/').catch(() => null);

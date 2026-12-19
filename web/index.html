@@ -12,7 +12,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,
 main{max-width:1280px;margin:auto;padding:28px max(4vw,16px) 60px}
 h1{font-size:30px;line-height:1.15;margin:0 0 18px}
 .top{display:flex;flex-wrap:wrap;gap:4px 24px}
-.top button{min-height:0;padding:0 0 4px;font:inherit;background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--soft)}
+.top button,.top a{min-height:0;padding:0 0 4px;font:inherit;background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--soft)}
 .top button[aria-selected=true]{color:var(--ink);border-color:var(--main)}
 /* 보기 전용 PC(html[data-role=viewer])는 페이지 배경을 옅은 청록으로 칠하고 제목 옆에 표시한다. 수집용은 그대로 */
 [data-role=viewer]{--bg:light-dark(#e6f4f5,#0e2226)}
@@ -212,6 +212,7 @@ li{overflow-wrap:anywhere}
 <h1 class="top" role="tablist" aria-label="화면 고르기">
   <button type="button" role="tab" id="topFolder" aria-controls="folderTabs" aria-selected="true">폴더에서 품번 조회</button>
   <button type="button" role="tab" id="tabFeed" aria-controls="feed" aria-selected="false">JAV 포털</button>
+  <a href="/javer" target="_blank">javer.com</a>
 </h1>
 <span id="role" hidden></span>
 </header>

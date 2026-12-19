@@ -1,8 +1,8 @@
-// 안드로이드 앱(android/) 화면의 순수 함수. 자료는 모두 지어낸 것이다.
+// 안드로이드 앱(android/)과 /javer가 같이 쓰는 화면(web/javer/)의 순수 함수. 자료는 모두 지어낸 것이다.
 import { describe, expect, it } from 'vitest';
 import { ACTOR_HEADER, IMAGE_HEADER, POST_HEADER, TRENDING_HEADER, WORK_HEADER } from '../web/portal-sheet.js';
-import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, filterPosts, imageUrl, indexImages, indexSearch, parsePortal, postPhotos,
-    rowsOf, search, snsOf, sortActors, sortPosts, trendingOf, workPhotos } from '../android/app/src/main/assets/logic.js';
+import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, imageUrl, indexImages, indexSearch, parsePortal, postPhotos,
+    rowsOf, search, snsOf, sortActors, sortPosts, trendingOf, workPhotos } from '../web/javer/logic.js';
 
 const tab = (header, ...items) => ({ header, rows: items.map(item => header.map(name => item[name] ?? '')) });
 const portal = (more = {}) => ({ format: 1, guideVersion: 'v1.2', changedAt: Object.fromEntries(TABS.map(name => [name, '2026-01-01 09:00'])),
@@ -46,6 +46,11 @@ describe('사진', () => {
         const path = 'x/100% 사진%20#1?.jpg';
         expect(imageUrl(path)).toBe('/img/x/100%25%20%EC%82%AC%EC%A7%84%2520%231%3F.jpg');
         expect(decodeURIComponent(new URL(imageUrl(path), 'https://a.test').pathname)).toBe(`/img/${path}`);
+    });
+    it('컴퓨터 주소도 폴더 이름의 %를 %25로 바꿔, 서버가 한 번 풀면 디스크 이름이 된다', () => {
+        const path = 'x.test/%EC%95%84-1/사진 花#?.jpg';
+        expect(feedUrl(path)).toBe('/feed/x.test/%25EC%2595%2584-1/%EC%82%AC%EC%A7%84%20%E8%8A%B1%23%3F.jpg?saved');
+        expect(decodeURIComponent(new URL(feedUrl(path), 'http://a.test').pathname)).toBe(`/feed/${path}`);
     });
     it('포털-이미지에 없는 경로는 건너뛰고 대상의 사진을 순서대로 더한다', () => {
         const image = (키, 종류, target, 순서) => ({ 키, 종류, '대상 키': target, 순서 });

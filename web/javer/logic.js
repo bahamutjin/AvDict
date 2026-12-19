@@ -17,7 +17,7 @@ export function rowsOf({ header, rows }) {
 // 읽은 글자 → 자료. 깨졌거나 모양이 다르면 오류를 던진다(부르는 쪽이 지난 화면을 그대로 둔다).
 export function parsePortal(text) {
     const data = JSON.parse(text);
-    if (data?.format !== 1) throw new Error('자료 형식이 다릅니다. 앱을 새 버전으로 바꿔야 할 수 있습니다.');
+    if (data?.format !== 1) throw new Error('자료 형식이 다릅니다. AvDict나 앱을 새 버전으로 바꿔야 할 수 있습니다.');
     for (const name of TABS) {
         const tab = data.tabs?.[name];
         if (!Array.isArray(tab?.header) || !Array.isArray(tab?.rows)) throw new Error(`자료에 ${name} 탭이 없습니다.`);
@@ -55,7 +55,10 @@ export const linesOf = (value) => (value ? value.split('\n').filter(Boolean) : [
 export const isWebUrl = (url) => /^https?:\/\//i.test(url);
 export const isClip = (path) => /\.mp4$/i.test(path);
 // 상대 경로 → 앱이 사진을 내주는 주소. 앱이 한 번만 풀어 %가 든 이름도 디스크 이름 그대로 찾는다.
-export const imageUrl = (path) => `/img/${path.split('/').map(encodeURIComponent).join('/')}`;
+const encodePath = (path) => path.split('/').map(encodeURIComponent).join('/');
+export const imageUrl = (path) => `/img/${encodePath(path)}`;
+// 컴퓨터(AvDict 페이지의 /javer)가 쓰는 주소. ?saved: 파일이 없어도 원본 사이트에서 받아 저장하지 않는다(web/server.js).
+export const feedUrl = (path) => `/feed/${encodePath(path)}?saved`;
 
 // 글의 배우 [{ ja, ko, guess }]. 한국어명은 같은 차례로 적혀 있다.
 export function castOf(row, actors) {

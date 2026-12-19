@@ -75,8 +75,10 @@ cd android
 
 - `MainActivity.kt`: WebView, 권한, 뒤로 가기, `/assets/`·`/data/portal.json`·`/img/<상대 경로>` 응답
 - `PortalFiles.kt`: 기준 경로 안의 파일 찾기, 파일 종류, Range 해석
-- `assets/logic.js`: 정렬·거르기·찾기·비교 등 순수 함수(`test/android-portal.test.js`)
-- `assets/app.js`, `index.html`, `style.css`: 화면
+- 화면은 저장소의 `web/javer/`에 있고 컴퓨터의 `http://localhost:4310/javer`와 같이 씁니다. 빌드할 때 Gradle이 APK의 assets로 복사하므로 여기에 따로 두지 않습니다.
+  `window.Phone`이 있으면 앱, 없으면 컴퓨터입니다.
+- `web/javer/logic.js`: 정렬·거르기·찾기·비교 등 순수 함수(`test/android-portal.test.js`)
+- `web/javer/app.js`, `index.html`, `style.css`: 화면
 
 자료 열의 뜻은 `web/portal-sheet.js`의 `*_HEADER`와 `GUIDE`에 있습니다. `portal.json`의 `format`이 1이 아니면 앱이 읽지 않습니다.
 

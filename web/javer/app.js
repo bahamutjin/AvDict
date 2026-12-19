@@ -1,11 +1,14 @@
 // 화면. 글과 이름은 외부 사이트에서 온 자료라서 textContent로만 넣고 HTML로 해석하지 않는다.
-// window.Phone: 앱(MainActivity.kt)이 주는 함수 base, setBase, hasAccess, askAccess, dataStamp
-import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, filterPosts, imageUrl, indexImages, indexSearch, isClip, isWebUrl, linesOf,
+// 안드로이드 앱(android/)과 AvDict 페이지의 /javer(web/server.js)가 이 파일을 같이 쓴다. 다른 점은 자료·사진 주소와 phone을 보는 곳뿐이다.
+// window.Phone: 앱(MainActivity.kt)이 주는 함수 base, setBase, hasAccess, askAccess, dataStamp. 컴퓨터에는 없다.
+import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, imageUrl, indexImages, indexSearch, isClip, isWebUrl, linesOf,
     listOf, parsePortal, postPhotos, rowsOf, search, snsOf, sortActors, sortPosts, sortWorks, trendingOf, workPhotos } from './logic.js';
 
 const PAGE = 30;        // 한 번에 그리는 카드 수
 const TAGS = 6;         // 목록 카드에 보이는 배우·품번 수(나머지는 본문에)
 const phone = window.Phone;
+const DATA_URL = phone ? '/data/portal.json' : '/javer/portal.json';
+const photoUrl = phone ? imageUrl : feedUrl;
 const $ = (id) => document.getElementById(id);
 const make = (tag, props, ...children) => {
     const node = Object.assign(document.createElement(tag), props);
@@ -52,9 +55,9 @@ function unloadVideo(video) {
     video.load();
 }
 function media(path, onerror) {
-    if (!isClip(path)) return make('img', { loading: 'lazy', decoding: 'async', alt: '', onerror, src: imageUrl(path) });
+    if (!isClip(path)) return make('img', { loading: 'lazy', decoding: 'async', alt: '', onerror, src: photoUrl(path) });
     const video = make('video', { muted: true, defaultMuted: true, loop: true, playsInline: true, autoplay: true, preload: 'metadata', onerror });
-    video.dataset.src = imageUrl(path);
+    video.dataset.src = photoUrl(path);
     return video;
 }
 // 화면에서 뺄 노드의 사진을 내린다.
@@ -121,7 +124,7 @@ const table = (pairs) => {
 const block = (label, ...nodes) => (nodes.some(Boolean) ? [make('h3', { textContent: label }), ...nodes] : []);
 const photoBlock = (label, paths) => (paths.length ? block(`${label} ${paths.length}장`, shots(paths, 'photos')) : []);
 const preview = (paths, className = '') => full && paths.length > 0 && shots(paths, `preview ${className}`.trim());
-const link = (text, url) => isWebUrl(url) && make('a', { className: 'link', textContent: text, href: url, rel: 'noreferrer' });
+const link = (text, url) => isWebUrl(url) && make('a', { className: 'link', textContent: text, href: url, rel: 'noreferrer', target: phone ? '' : '_blank' });
 
 // 종류마다 uses: 카드·본문이 다른 탭에서 가져다 쓰는 값(바뀌었는지 비교할 때 줄과 함께 본다)
 const KINDS = {
@@ -457,8 +460,8 @@ function goBack() {
 }
 
 function showSettings() {
-    if (document.activeElement !== $('base')) $('base').value = phone.base();
-    const pairs = [['파일 접근', phone.hasAccess() ? '허락함' : '허락 안 함']];
+    if (phone && document.activeElement !== $('base')) $('base').value = phone.base();
+    const pairs = phone ? [['파일 접근', phone.hasAccess() ? '허락함' : '허락 안 함']] : [];
     if (portal) {
         pairs.push(['지침 버전', portal.guideVersion], ['내보낸 시각', portal.exportedAt],
             ...TABS.map(name => [name, joined(`${number(rows[name].size)}줄`, portal.changedAt?.[name])]));
@@ -487,24 +490,31 @@ function refresh(asked = false) {
     return reading;
 }
 async function read(asked) {
-    const allowed = phone.hasAccess();
+    const allowed = !phone || phone.hasAccess();
     $('gate').hidden = allowed;
     $('portal').hidden = !allowed;
     if (!allowed) return;
-    const base = phone.base();
-    const found = phone.dataStamp();
-    if (!found) notice(`자료 파일이 없습니다. ${base}/_portal/portal.json을 찾지 못했습니다.`);
-    else if (found === stamp) {
+    const base = phone?.base();
+    const found = phone?.dataStamp();   // 컴퓨터는 응답의 ETag로 본다.
+    if (found === '') notice(`자료 파일이 없습니다. ${base}/_portal/portal.json을 찾지 못했습니다.`);
+    else if (found && found === stamp) {
         if (asked) toast('새 자료가 없습니다.');
     } else {
         if (!portal) notice('자료를 읽는 중입니다.');
         try {
-            const response = await fetch('/data/portal.json', { cache: 'no-store' });
+            const response = await fetch(DATA_URL, { cache: phone ? 'no-store' : 'no-cache' }).catch(() => { throw new Error(phone ? '자료 파일을 열지 못했습니다.' : 'AvDict가 켜져 있는지 확인해 주세요.'); });
+            if (!phone && response.status === 404) throw new Error('AvDict에서 포털 내보내기를 한 번 돌려 주세요.');
             if (!response.ok) throw new Error(`자료 파일을 열지 못했습니다(${response.status}).`);
-            const next = parsePortal(await response.text());
-            if (base !== phone.base()) return;   // 읽는 사이 기준 경로를 바꿨으면 버린다(바꾼 쪽이 다시 읽는다).
+            const text = await response.text();
+            const mark = found ?? response.headers.get('etag');
+            if (mark === stamp) {
+                if (asked) toast('새 자료가 없습니다.');
+                return;
+            }
+            const next = parsePortal(text);
+            if (base !== phone?.base()) return;   // 읽는 사이 기준 경로를 바꿨으면 버린다(바꾼 쪽이 다시 읽는다).
             apply(next);
-            stamp = found;
+            stamp = mark;
             $('toast').hidden = true;   // 지난번 읽기 실패 알림
             if (asked) toast('새로 고쳤습니다.');
         } catch (err) {
@@ -599,6 +609,11 @@ stage.ontouchend = ({ changedTouches }) => {
 // 앱(MainActivity.kt)이 부른다: 앞으로 왔을 때, 뒤로 가기(닫을 것이 있었으면 true)
 window.portalResume = () => { refresh(); };
 window.portalBack = goBack;
+if (!phone) {
+    for (const node of document.querySelectorAll('.phone')) node.hidden = true;
+    document.onvisibilitychange = () => { if (!document.hidden) refresh(); };
+    onkeydown = ({ key, target }) => { if (key === 'Escape' && !target.matches('input,select')) goBack(); };   // 휴대폰의 뒤로 가기 대신
+}
 
 showTab('home');
 refresh();

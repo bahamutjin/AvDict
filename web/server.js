@@ -2,7 +2,7 @@ import { createServer } from 'http';
 import { execFile } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, watchFile } from 'fs';
 import { parseEnv } from 'util';
-import { readFile } from 'fs/promises';
+import { readFile, stat } from 'fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { actualPath, hasImages, isGone, scanFolders, subtitleFiles } from './scan.js';
@@ -32,6 +32,7 @@ import { isCensored, parseWords, toTranslate, translateInOrder } from './uncenso
 import { watchVersion } from './version.js';
 import { updateWorks, worksIn } from './works.js';
 import { createFeed } from './feed.js';
+import { portalJsonFile } from './portal-sheet.js';
 import { translateJkforum } from './jkforum.js';
 import { checkPost, ocrReader } from './post-ocr.js';
 import { readCounts, readLabel } from './turso.js';
@@ -80,6 +81,8 @@ const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
 const CENSORED_WORDS = new URL('./censored_words.txt', import.meta.url);
 const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/gather.js': new URL('./gather.js', import.meta.url), '/feed-tab.js': new URL('./feed-tab.js', import.meta.url), '/feed-explore.js': new URL('./feed-explore.js', import.meta.url), '/feed-people.js': new URL('./feed-people.js', import.meta.url), '/body-tags.js': new URL('./body-tags.js', import.meta.url), '/oppai.js': new URL('./oppai.js', import.meta.url), '/feed-oppai.js': new URL('./feed-oppai.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
+// javer.com 화면(web/javer/, 안드로이드 앱과 같이 씀). 여기 적은 파일만 내준다.
+const JAVER = { '/javer/': ['index.html', 'text/html'], '/javer/app.js': ['app.js', 'text/javascript'], '/javer/logic.js': ['logic.js', 'text/javascript'], '/javer/style.css': ['style.css', 'text/css'] };
 
 function run(file, args) {
     return new Promise((resolve) => {
@@ -778,6 +781,26 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/') return send(200, await readFile(PAGE), 'text/html');
     if (req.method === 'GET' && Object.hasOwn(SCRIPTS, req.url)) return send(200, await readFile(SCRIPTS[req.url]), 'text/javascript');
 
+    if (req.method === 'GET' && req.url === '/javer') {
+        res.writeHead(302, { Location: '/javer/' });   // 끝에 /가 있어야 app.js·style.css를 /javer/에서 찾는다.
+        return res.end();
+    }
+    if (req.method === 'GET' && Object.hasOwn(JAVER, req.url)) {
+        const [file, type] = JAVER[req.url];
+        return send(200, await readFile(new URL(`./javer/${file}`, import.meta.url)), type);
+    }
+    if (req.method === 'GET' && req.url === '/javer/portal.json') {
+        const file = portalJsonFile(DATA);
+        const info = await stat(file).catch(() => null);
+        const bytes = info && await readFile(file).catch(() => null);
+        if (!bytes) return send(404, { error: 'portal.json이 없습니다.' });
+        // 8MB가 넘으므로 그대로면 다시 보내지 않는다.
+        const etag = `"${info.mtimeMs}-${info.size}"`;
+        const same = req.headers['if-none-match'] === etag;
+        res.writeHead(same ? 304 : 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ETag: etag });
+        return res.end(same ? undefined : bytes);
+    }
+
     const cover = req.method === 'GET' && req.url.match(/^\/javbus(\/pics\/[\w/-]+\.\w+)$/);
     if (cover) {
         try {
@@ -790,7 +813,8 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && req.url.startsWith('/feed/')) {
-        const image = await (async () => feed.image(decodeURIComponent(req.url.slice(1))))().catch(() => null);
+        const saved = req.url.endsWith('?saved');   // /javer: 파일이 없어도 원본에서 받아 저장하지 않는다.
+        const image = await (async () => feed.image(decodeURIComponent(req.url.slice(1, saved ? -'?saved'.length : undefined)), { savedOnly: saved }))().catch(() => null);
         if (!image) return send(404, { error: '이미지가 없습니다.' });
         res.writeHead(200, { 'Content-Type': image.type, 'Cache-Control': 'private, max-age=86400' });
         return res.end(image.bytes);
