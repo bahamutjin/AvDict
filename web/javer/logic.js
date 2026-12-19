@@ -107,7 +107,7 @@ export const actorPhotos = (row, index) => ({
 
 export const TICK_MS = 100;         // 자동 넘김을 확인하는 간격
 export const HOLD_MS = 3000;        // 손으로 넘긴 뒤 자동 넘김을 쉬는 시간
-const SHOW_MS = 1000 - TICK_MS / 2; // 한 장을 보이는 시간(타이머가 조금 일찍 불려도 한 번 더 기다리지 않게 반 칸 뺌)
+const SHOW_MS = 2000 - TICK_MS / 2; // 한 장을 보이는 시간(타이머가 조금 일찍 불려도 한 번 더 기다리지 않게 반 칸 뺌)
 const CLIP_MS = 6000;               // 길이를 모르거나 재생이 멈춘 움짤을 기다리는 시간
 
 // 마지막 다음은 첫 장, 첫 장 앞은 마지막 장

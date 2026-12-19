@@ -77,15 +77,15 @@ describe('사진 넘기기', () => {
         expect([turnedAt(0, 1, 3), turnedAt(2, 1, 3), turnedAt(0, -1, 3)]).toEqual([1, 0, 2]);
         expect([placeAt(0, 106, 3), placeAt(60, 106, 3), placeAt(206, 106, 3), placeAt(999, 106, 3), placeAt(-60, 106, 3)]).toEqual([0, 1, 2, 2, 0]);
     });
-    it('사진은 다 받은 뒤 1초, 안 받아지면 넘기지 않는다', () => {
-        expect(turnsAt(() => ({ ready: true }))).toBe(1000);
-        expect(turnsAt(now => ({ ready: now >= 2500 }))).toBe(3400);
+    it('사진은 다 받은 뒤 2초, 안 받아지면 넘기지 않는다', () => {
+        expect(turnsAt(() => ({ ready: true }))).toBe(2000);
+        expect(turnsAt(now => ({ ready: now >= 2500 }))).toBe(4400);
         expect(turnsAt(() => ({ ready: false }))).toBe(null);
     });
-    it('움짤은 한 번 다 재생한 뒤, 짧아도 1초는 보인다', () => {
+    it('움짤은 한 번 다 재생한 뒤, 짧아도 2초는 보인다', () => {
         expect(turnsAt(clip(2.5, s => s % 2.5))).toBe(2500);
         expect(turnsAt(clip(9, s => s % 9))).toBe(9000);
-        expect(turnsAt(clip(0.5, s => s % 0.5))).toBe(1000);
+        expect(turnsAt(clip(0.5, s => s % 0.5))).toBe(2000);
     });
     it('길이를 모르거나 재생이 멈춘 움짤은 6초 뒤 넘긴다', () => {
         expect(turnsAt(clip(NaN, () => 0))).toBe(6000);
