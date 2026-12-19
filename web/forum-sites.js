@@ -4,6 +4,7 @@ import { bakusaiLastPage, bakusaiListPage, bakusaiListPageUrl, bakusaiThreadUrl,
 import { etolandPostUrl, parseEtolandList, parseEtolandPost } from './etoland.js';
 import { JK_MINOR, jkforumPage, jkforumPageUrl, jkforumPostUrl, parseJkforumList, parseJkforumPost } from './jkforum.js';
 import { unpadCode } from './kone.js';
+import { parsePlayno1List, parsePlayno1Post, playno1Page, playno1PageUrl, playno1PostUrl, readPlayno1 } from './playno1.js';
 
 // 앞 숫자 접두 3자리(300NTK-387)까지 품번으로 본다. 접두 앞에 영문·숫자가 붙으면 품번으로 보지 않는다(web/scan.js extractCode 참고).
 const CODE = /(?<![A-Za-z0-9-])(?:\d{3})?[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
@@ -109,6 +110,15 @@ export function threadReviews({ title, summary }, tags, mainOf, namesOf) {
     return [...people].map(([ja, text]) => [ja, text || (titled.has(ja) ? summary : NAME_ONLY)]);
 }
 
+// PLAYNO1: 새 주소(avno1tw.com)와 옛 주소(playno1.com)를 한 사이트로 다룬다.
+// read: 브라우저 없이 직접 읽고 실제 글 주소도 준다(원문은 feed-raw에 남기지 않음). needsSince: 목록은 날짜 하한(since)을 줘야 읽는다.
+// digest: AI가 저장해도 되는지 판정하고 만든 한국어 제목·요약만 저장한다(playno1.js playno1Digest).
+const PLAYNO1 = {
+    list: parsePlayno1List, post: (html, known) => parsePlayno1Post(html, known), page: playno1PageUrl, startPage: playno1Page, screen: jkforumScreen,
+    read: readPlayno1, wait: 6000, needsSince: true, digest: true, domain: 'avno1tw.com', language: 'zh',
+    author: 'PLAYNO1', isList: path => path.startsWith('/topics/'), postUrl: playno1PostUrl,
+};
+
 // postUrl: 글 주소를 저장하는 모양으로 맞춘다. postId: 주소의 제목(이토랜드)이나 지역 번호(바쿠사이)가 달라도 같은 글이면 같은 글 번호.
 export const FORUMS = {
     'etoland.co.kr': {
@@ -137,4 +147,6 @@ export const FORUMS = {
         author: 'JKF', postAuthor: true, browser: true, translate: true, isList: path => path.startsWith('/p/type-'),
         postUrl: jkforumPostUrl,
     },
+    'avno1tw.com': PLAYNO1,
+    'playno1.com': PLAYNO1,
 };

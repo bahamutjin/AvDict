@@ -34,6 +34,7 @@ import { updateWorks, worksIn } from './works.js';
 import { createFeed } from './feed.js';
 import { portalJsonFile } from './portal-sheet.js';
 import { translateJkforum } from './jkforum.js';
+import { playno1Digest } from './playno1.js';
 import { checkPost, ocrReader } from './post-ocr.js';
 import { readCounts, readLabel } from './turso.js';
 import { createBridge } from './bridge.js';
@@ -512,6 +513,8 @@ const feed = createFeed({
         claudeCli() && (text => groupRepliesWithClaude(text, claudeCli(), { seconds: 300, env: process.env })),
         grokCli() && (text => askCli(text, grokCli(), answer => answer, 300000)),
     ]),
+    // PLAYNO1 글의 판정과 요약: agy, 실패하면 Claude, 그다음 Grok CLI
+    digestPost: post => askAi(playno1Digest(post), 180),
     // 배우 정보에서 묶은 뒤 Turso와 맞춰야 피드에도 보인다.
     async linkNames(names) {
         for (const { ja, main, ko } of names) {
@@ -723,7 +726,7 @@ const API = {
     '/api/feed-post': ({ url, again }) => feed.collectPost({ url, again }),
     '/api/feed-page': ({ url, page }) => feed.collectPage({ url, page }),
     '/api/feed-bakusai-react': ({ url, dry, fresh }) => feed.bakusaiReact({ url, dry: dry === true, fresh: fresh === true }),
-    '/api/feed-collect': ({ url, pages, again, offline }) => feed.collect({ url, pages, again, offline }),
+    '/api/feed-collect': ({ url, pages, again, offline, since }) => feed.collect({ url, pages, again, offline, since }),
     '/api/feed-work-todo': ({ limit }) => feed.workTodo({ limit }),
     '/api/feed-work': ({ code }) => feed.fillWork({ code }),
     '/api/feed-reactions': ({ limit }) => feed.updateReactions({ limit }),
