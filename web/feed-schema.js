@@ -114,11 +114,14 @@ export const feedSchema = [
         ja TEXT NOT NULL, 계정 TEXT NOT NULL, 원문 TEXT NOT NULL, 작성자 TEXT NOT NULL DEFAULT '', 날짜 TEXT NOT NULL DEFAULT '',
         번역 TEXT NOT NULL DEFAULT '', "출처 주소" TEXT NOT NULL DEFAULT '', PRIMARY KEY (ja, 계정, 원문)
     )`,
+    // 같은 날짜는 rowid 역순으로 읽는다. SQLite 색인의 마지막 키는 rowid다.
+    'CREATE INDEX IF NOT EXISTS 배우_SNS글_날짜 ON 배우_SNS글 (날짜)',
     // 배우_SNS글을 배우마다 하나로 요약한 것. 글 수: 요약할 때의 게시물 수(늘면 다시 요약한다)
     `CREATE TABLE IF NOT EXISTS 배우_반응 (
         ja TEXT PRIMARY KEY, 소식 TEXT NOT NULL DEFAULT '', 반응 TEXT NOT NULL DEFAULT '', "글 수" INTEGER NOT NULL DEFAULT 0,
         날짜 TEXT NOT NULL DEFAULT '', 갱신일 TEXT NOT NULL DEFAULT ''
     )`,
+    'CREATE INDEX IF NOT EXISTS 배우_반응_갱신일 ON 배우_반응 (갱신일)',
     // 글이 여러 개인 작품의 요약(scripts/work-summaries.mjs, web/work-summary.js). 반응은 실제 평가·감상·판매 순위가 있을 때만 있다.
     // 글 수: 요약할 때 이 품번을 다룬 글 수, 재료 날짜: 재료로 쓴 가장 최근 글, 재료: 재료의 해시(달라지면 다시 요약한다)
     // 제외: 요약하지 않은 이유(미성년 / 다른 작품). 이때 소개와 반응은 빈칸이다.

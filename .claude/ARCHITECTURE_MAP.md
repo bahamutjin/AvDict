@@ -8,7 +8,7 @@ web/index.html       조회 탭과 두 탭의 공통 화면 함수(api, apiWithL
 web/check.js         정리한 폴더 점검 탭
 web/gather.js        배우별 모아보기 탭
 web/feed-tab.js      피드 탭 화면과 화면 이동(주소 # 부분). web/feed-ui.js 피드 화면들이 함께 쓰는 함수(요소 만들기, 링크, 사진 크게 보기)
-web/feed-home.js, feed-people.js, feed-works.js, feed-oppai.js, feed-explore.js   피드 탭의 홈·수집 현황 / 배우·보관 / 작품 / 가슴 / 사진 격자·전체 검색·글 상세
+web/feed-home.js, feed-people.js, feed-works.js, feed-ranks.js, feed-sns.js, feed-oppai.js, feed-explore.js   피드 탭의 홈·수집 현황 / 배우·보관 / 작품 / 순위 / SNS / 가슴 / 사진 격자·전체 검색·글 상세
 web/feed.js          사이트 글·순위·이미지 수집과 저장(Turso). web/feed-schema.js 표 정의, web/feed-view.js 탭에 줄 자료, web/feed-sites.js 주소별 수집기
 web/sheet-mirror.js, web/portal-sheet.js   Turso → 구글 시트 내보내기(작업 이력·작품 목록·배우 정보·뮤즈-*, 포털-* 탭). 수동 실행 scripts/sheet-mirror.mjs [--dry]
 scripts/collect-kone.mjs   코네 글 전체 수집. 글마다 시작·완료를 data/kone-collect.json에 적어 이어서 함

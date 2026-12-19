@@ -4,8 +4,9 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { feedSchema } from '../web/feed-schema.js';
-import { postFolder, postImages, readActor, readActorPage, readCollection, readConflicts, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, readWorkDetail, readWorkList, workRating } from '../web/feed-view.js';
-import { expiryOf, seenLabel } from '../web/feed-tab.js';
+import { postFolder, postImages, readActor, readActorPage, readCollection, readConflicts, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readRanks, readSearch, readSns, readTrending, readWorkDetail, readWorkList, workRating } from '../web/feed-view.js';
+import { rankPage } from '../web/feed-ranks.js';
+import { expiryOf, seenLabel, PANES, routeFromHash, routeHash } from '../web/feed-tab.js';
 import { scoreLines } from '../web/portal-sheet.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -505,4 +506,103 @@ it('수집 현황은 읽음, 처음 확인한 시각, 건너뜀, 정리 실패�
     for (const filter of [{ fresh: true }, { site: 't', category: '소식', grid: true, days: 7, ltx: true }]) {
         expect((await readFeedPage(run, { filter })).posts.map(p => p.url)).toEqual(['1']);
     }
+});
+
+it('포털 메뉴와 순위·SNS 거르기가 주소로 왕복한다', () => {
+    expect(PANES.map(([, name]) => name)).toEqual(['홈', '글', '배우', '작품', '순위', 'SNS', '가슴', '보관', '수집 현황']);
+    for (const route of [{ pane: 'ranks' }, { pane: 'sns' },
+        { pane: 'ranks', filter: { kind: '품번', source: 'AV연구회 주간', period: '2026-10-02' } },
+        { pane: 'sns', filter: { actor: '新人' } }, { pane: 'sns', filter: { view: 'summary' } },
+        { pane: 'sns', filter: { name: '옛 이름', text: '가 & 나', author: 'fan', translated: '1' } }]) {
+        expect(routeFromHash(routeHash(route))).toEqual(route);
+    }
+});
+
+it('같은 출처·대상·기간 종류 안에서만 직전 기록을 찾는다', () => {
+    const rows = ['2026-10', '2026-3분기', '2026-상반기', '2025-하반기', '2025-연간', '2024-연간',
+        '2026-2분기', '2026-08', '2026-09-03', '2026-09-02'].map((period, i) =>
+        ({ kind: '배우', source: '가', period, value: '이름', rank: i + 1 }));
+    rows.push({ ...rows[0], rank: 2, value: '다른 이름' }, { ...rows[0], source: '나', period: '2026-09' },
+        { ...rows[0], kind: '품번', period: '2026-09' });
+    expect(rankPage(rows)).toMatchObject({ period: '2026-10', previous: '2026-08', rows: [{ change: '▲ 7' }, { change: '새로 들어옴' }] });
+    for (const [i, j] of [[1, 6], [2, 3], [4, 5], [8, 9]]) expect(rankPage(rows, { period: rows[i].period }).previous).toBe(rows[j].period);
+    expect(rankPage(rows, { period: '2026-08' }).rows[0].change).toBe('');
+    expect(rankPage(rows, { source: '나' }).rows[0].change).toBe('');
+});
+
+it('순위는 배우·품번의 이름과 사진, 출처를 주고 언급 순위에서는 SNS 모음을 뺀다', async () => {
+    const run = sample();
+    await run([[`INSERT INTO 순위_기록 VALUES ('주소', '가', '2026-01', '배우', '旧名', 3, '코멘트'),
+        ('주소2', '나', '2026-01', '품번', 'ABC-001', 1, '')`],
+        ["INSERT INTO 배우_이미지 (ja, 종류, 경로) VALUES ('新人','순위','사진')"],
+        ["INSERT INTO 작품_이미지 (품번, 종류, 경로) VALUES ('ABC-001','표지','표지')"],
+        ["UPDATE 작품정보 SET \"한국어 제목\" = '제목'"],
+        [`UPDATE 게시글 SET "글 날짜" = date('now', '+9 hours')`],
+        [`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 분류, "글 날짜") VALUES ('p2','t','','','SNS 모음',date('now'))`],
+        ["INSERT INTO 게시글_태그 VALUES ('p2','배우','新人',''), ('p2','품번','ABC-001','')"]]);
+    const rows = await readRanks(run);
+    expect(rankPage(rows).rows[0]).toMatchObject({ title: '신인', image: '사진', rank: 3, comment: '코멘트', url: '주소' });
+    expect(rankPage(rows, { kind: '품번' }).rows[0]).toMatchObject({ title: '제목', image: '표지', value: 'ABC-001' });
+    for (const kind of ['배우', '품번']) expect(rankPage(rows, { kind, source: '언급 순위' }).rows[0].comment).toBe('최근 30일 글 1개');
+});
+
+it('활동명·대표 이름으로 찾은 글은 제목과 여러 태그가 겹쳐도 한 번씩 날짜순으로 이어진다', async () => {
+    const run = sample();
+    await run([["INSERT INTO 배우_활동명 (대표, 이름, 한국어명, 구분, 상태) VALUES ('新人','別名','별명','예전 활동명','확인')"],
+        [`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "글 날짜") VALUES
+            ('p2','t','별명','','읽음','2026-12-02'), ('p3','t','글','','읽음','2026-12-02'), ('p4','t','글','','새 글','2026-12-03')`],
+        ["INSERT INTO 게시글_태그 VALUES ('p2','배우','旧名',''), ('p2','배우','新人',''), ('p3','배우','別名',''), ('p4','배우','新人','')"]]);
+    for (const q of ['별명', '신인', '旧名']) {
+        const first = await readSearch(run, { q, limit: 2 });
+        const last = await readSearch(run, { q, kind: 'posts', offset: first.next.posts, limit: 2 });
+        expect([...first.posts, ...last.posts].map(row => row.url)).toEqual(['p3', 'p2', 'p1']);
+        expect(last.next.posts).toBeNull();
+    }
+});
+
+it('X 글은 날짜가 같거나 비어도 이어 읽고, 번역·글자·작성 계정·배우로 거른다', async () => {
+    const run = sample();
+    await run([["INSERT INTO 배우정보_SNS (ja, 종류, 계정, 주소) VALUES ('新人','X','AbC','주소')"],
+        [`INSERT INTO 배우_SNS글 (ja, 계정, 원문, 번역, 날짜) VALUES
+        ('新人','abc','하나','번역','2026-01-01'), ('旧名','xyz','둘%','','2026-01-01'), ('復帰','xyz','셋','','')`],
+        [`INSERT INTO 배우_반응 (ja, 소식, 갱신일, 날짜) VALUES ('新人','소식','2026-12','2026-09'), ('復帰','','2026-11','2026-10')`]]);
+    const first = await readSns(run, { limit: 1 });
+    expect(first.items).toMatchObject([{ original: '둘%', ja: '新人', author: 'fan' }]);
+    const second = await readSns(run, { before: first.next });
+    expect(second.items.map(row => row.original)).toEqual(['하나', '셋']);
+    expect(second.next).toBeNull();
+    expect((await readSns(run, { author: 'fan', text: '%' })).items).toEqual(first.items);
+    expect((await readSns(run, { author: 'own', text: '번', translated: true })).items).toEqual([second.items[0]]);
+    for (const filter of [{ actor: '新人' }, { name: '신인' }, { name: '旧名' }]) expect((await readSns(run, filter)).items).toHaveLength(2);
+    expect((await readSns(run, { view: 'summary' })).items.map(row => row.ja)).toEqual(['新人', '復帰']);
+    expect((await readActor(run, { ja: '新人' })).actor.tweets).toEqual({ total: 2, translated: 1 });
+});
+
+it('마스터에 없는 X 글은 이름으로 찾고 확인된 활동명은 대표 프로필로 보낸다', async () => {
+    const run = sample();
+    await run([["INSERT INTO 배우_활동명 (대표, 이름, 구분, 상태) VALUES ('新人','別名','예전 활동명','확인')"],
+        ["INSERT INTO 배우_SNS글 (ja, 계정, 원문) VALUES ('別名','abc','별명 글'), ('無名','xyz','미등록 글')"]]);
+    expect((await readSns(run, { name: '無名' })).items).toMatchObject([{ ja: '無名', author: '' }]);
+    expect((await readSns(run, { actor: '新人' })).items).toMatchObject([{ ja: '新人', original: '별명 글' }]);
+    expect((await readActor(run, { ja: '無名' })).actor.tweets).toEqual({ total: 1, translated: 0 });
+});
+
+it('SNS 첫 쪽과 다음 쪽은 날짜 색인을 쓰고 전체 정렬하지 않는다', async () => {
+    const { db, run } = memory();
+    db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 27800)
+        INSERT INTO 배우_SNS글 (ja, 계정, 원문, 날짜) SELECT '가','계정',i,date('now','-' || (i % 60) || ' days') FROM n`);
+    const explain = statements => {
+        const [[sql, args]] = statements;
+        const plan = db.prepare('EXPLAIN QUERY PLAN ' + sql).all(...args).map(row => row.detail).join('\n');
+        expect(plan).toMatch(/USING INDEX 배우_(SNS글_날짜|반응_갱신일)/);
+        expect(plan).not.toMatch(/TEMP B-TREE FOR .*ORDER BY/);
+        expect(args.at(-1)).toBe(31);
+        return run(statements);
+    };
+    const page = await readSns(explain);
+    expect(page.items).toHaveLength(30);
+    await readSns(explain, { before: page.next });
+    await readSns(explain, { actor: '가', translated: true, author: 'fan', text: '글' });
+    await readSns(explain, { name: '가', before: page.next });
+    await readSns(explain, { view: 'summary' });
 });

@@ -14,7 +14,8 @@ import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema, refreshViews } from './feed-schema.js';
 import { topName } from './stage-names.js';
-import { needsSummary, workInputs, postFolder, postImages, readActor, readActorCounts, readActorPage, readCollection, readConflicts, readPendingNames, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, readWorkDetail, readWorkList, SNS_POSTS } from './feed-view.js';
+import { needsSummary, workInputs, postFolder, postImages, readActor, readActorCounts, readActorPage, readCollection, readConflicts, readPendingNames, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readRanks, readSns, readSearch, readTrending, readWorkDetail, readWorkList, SNS_POSTS } from './feed-view.js';
+import { rankPage } from './feed-ranks.js';
 import { createRawStore } from './feed-raw.js';
 import { savePostMedia } from './media.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
@@ -982,7 +983,22 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         if (!facetCache || facetCache.until <= Date.now()) facetCache = { until: Date.now() + 600000, value: await readFacets(await ready()) };
         return facetCache.value;
     }
-    const search = async ({ q, kind, offset }) => readSearch(await ready(), { q, kind, offset });
+    // 전체를 집계하는 순위와 검색 조건에 따라 끝까지 읽을 수 있는 쪽은 10분 보관한다.
+    const pages = new Map();
+    function cachedPage(key, read) {
+        const item = pages.get(key);
+        if (item?.until > Date.now()) return item.value;
+        if (pages.size >= 100) pages.delete(pages.keys().next().value);
+        const value = ready().then(read).catch(err => {
+            if (pages.get(key)?.value === value) pages.delete(key);
+            throw err;
+        });
+        pages.set(key, { until: Date.now() + 600000, value });
+        return value;
+    }
+    const ranks = async options => rankPage(await cachedPage('ranks', readRanks), options);
+    const sns = options => cachedPage('sns' + JSON.stringify(options), run => readSns(run, options));
+    const search = ({ q, kind, offset }) => cachedPage('search' + JSON.stringify([q, kind, offset]), run => readSearch(run, { q, kind, offset }));
     const postDetail = async ({ url }) => pictured(await readPostDetail(await ready(), { url }));
     const actor = async ({ ja }) => pictured(await readActor(await ready(), { ja }));
     // 작품 목록은 전체 글 수를 센다. 동시에 연 창끼리도 같은 조회를 쓴다.
@@ -1017,6 +1033,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     let collection = null;
     async function overview({ refresh = false } = {}) {
         if (refresh) {
+            pages.clear();
             collection = hot = facetCache = ranking = workCache = null;
         }
         if (!collection || collection.until <= Date.now()) {
@@ -1305,7 +1322,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return kinds.size;
     }
 
-    return { show, posts, facets, trending, status, admin, savePost, follow, search, postDetail, actor, actorList, workList, workDetail, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, bakusaiReact, saveSites, updateReactions, decideName, workTodo, fillWork, workSummaryTodo, makeWorkSummary, prepare: ready };
+    return { show, posts, facets, trending, status, admin, savePost, follow, ranks, sns, search, postDetail, actor, actorList, workList, workDetail, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, bakusaiReact, saveSites, updateReactions, decideName, workTodo, fillWork, workSummaryTodo, makeWorkSummary, prepare: ready };
 }
 
 // 목록의 2쪽부터 last쪽까지 읽어 first 뒤에 붙인다. 한 쪽의 글이 모두 이미 읽은 글이면(isNew가 모두 false)

@@ -7,10 +7,10 @@ const number = (label, n) => [make('span', { textContent: label }), make('strong
 export function drawHome(section, { totals, checked, attention, read, fresh }, go) {
     const items = [
         ['읽은 글', read, 'posts'], ['배우 정보', totals.actors, 'actors'], ['작품 정보', totals.works, 'works'],
-        ['가슴 자료', totals.oppai, 'oppai'], ['X 게시물', totals.tweets, 'admin'], ['24시간 새 글', fresh, 'posts', { fresh: true }],
+        ['가슴 자료', totals.oppai, 'oppai'], ['X 게시물', totals.tweets, 'sns'], ['24시간 새 글', fresh, 'posts', { fresh: true }],
     ];
     const tiles = items.map(([label, n, pane, filter]) => button('', () => go({ pane, filter }),
-        { title: pane === 'admin' ? '수집 현황에서 번역 수 보기' : label }, ...number(label, n)));
+        { title: label }, ...number(label, n)));
     section.replaceChildren(make('div', { className: 'numbers' }, ...tiles),
         button(`마지막 수집 기록 ${checked || '없음'} · 확인 필요 ${count(attention)}건 →`, () => go({ pane: 'admin' }),
             { className: 'status-link', title: '이름 확인, 값 차이, 태그 없는 글, 정리 실패 합계' }),
