@@ -134,12 +134,18 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #feed .menu button{text-align:left;background:none;border-color:transparent}
 #feed .menu button[aria-current=page]{background:var(--main);border-color:var(--main);color:var(--on);font-weight:600}
 #feed section>h2,#feedTrending h2{margin:0 0 12px;font-size:18px}
-#feedHome>.bar{justify-content:flex-end;margin-bottom:8px}#feedFilter{flex:1;margin:0;font-weight:600}
+#feedHome>.bar{justify-content:flex-end;margin-bottom:8px}#feedFilter{flex:1 1 100%;margin:0;font-weight:600}
+#feedFilters{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px}
+#feedFilters select{width:auto;max-width:100%;margin:0;padding:4px 8px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:var(--radius)}
+#feedFilters label,#feedPeriod{display:inline-flex;align-items:center;gap:4px}
+#feed #feedPeriod button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:var(--on);font-weight:600}
 #feedAdmin>.bar{margin-bottom:12px}#feedSources{color:var(--soft)}
-#feedTrending{position:sticky;top:12px}#feedTrending ol{margin:0;padding:0;list-style:none}#feed #feedTrending li{padding:0;border:0}
+#feedTrending{position:sticky;top:12px;display:flex;flex-direction:column;gap:16px;height:calc(100vh - 100px)}#feedTrending>section{flex:1 1 0;min-height:0;overflow-y:auto}#feedTrending ol{margin:0;padding:0;list-style:none}#feed #feedTrending li{padding:0;border:0}
 #feedTrending .who{display:flex;gap:10px;align-items:center;width:100%;min-height:0;padding:6px;text-align:left;background:none;border-color:transparent}
 #feedTrending .who img,#feedTrending .blank{flex:none;width:44px;height:44px;border-radius:var(--pill);object-fit:cover;background:var(--field)}
 #feedTrending .blank{display:grid;place-items:center;color:var(--soft)}#feedTrending .who small{display:block;color:var(--soft);font-size:13px}
+#feedTrending .who>span:last-child{min-width:0}#feedTrending .who .title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink)}
+#feedTrending .work img,#feedTrending .work .blank{width:60px;height:40px;border-radius:calc(var(--radius)/2)}
 #feedCount{margin:0 0 12px;color:var(--soft)}
 /* 열 보기(1·2·3열): 글 카드는 --cols열, 작은 카드 격자는 --grid-scale배 최소 폭, 카드 안 글자는 --card-scale배. 3열 = 1배 */
 #feed{--cols:3;--card-scale:1;--grid-scale:1}
@@ -174,6 +180,7 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #feed .tag,#feed .badge{display:inline-block;min-height:0;padding:2px 10px;font-size:calc(14px*var(--card-scale));font-weight:400;line-height:1.5;background:var(--field);border:1px solid var(--line);border-radius:var(--pill);text-decoration:none}
 #feed button.tag{align-self:start;min-height:30px}#feed .badge{font-size:calc(13px*var(--card-scale));padding:1px 8px}#feed .ltx{border-color:var(--ok);color:var(--ok);font-weight:600}
 #feed .card ul.digests{max-height:none;overflow:visible;margin:0}#feed .digests li{display:flex;flex-direction:column;gap:4px}
+#feed .card .note{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;padding-left:8px;border-left:3px solid var(--line);font-size:calc(14px*var(--card-scale))}
 #feed .memo{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:calc(14px*var(--card-scale))}
 #feed .mark{font-size:calc(12px*var(--card-scale));padding:0 7px;color:var(--soft)}
 #feed .body{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}#feed .fp-user .body{justify-content:center}#feed .body button.mark{min-height:0;cursor:pointer}#feedTrending .body{margin:-4px 0 6px 60px}#feed .body button.mark:hover,#feed .body button.mark[aria-pressed=true]{color:var(--ink);border-color:var(--main)}
@@ -194,11 +201,14 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 #feedViewer img,#feedViewer video{display:block;width:100%;height:min(76vh,900px);object-fit:contain}
 #feedViewer [hidden]{display:none}
 #feedViewer .bar{justify-content:center;margin:12px 0 0}
-@media(max-width:1100px){#feed .portal{grid-template-columns:150px minmax(0,1fr)}#feedTrending{display:none}}
+@media(max-width:1100px){#feed .portal{grid-template-columns:150px minmax(0,1fr)}#feed .menu{grid-row:1/span 2}
+#feedTrending{position:static;grid-column:2;grid-row:1;gap:8px;height:auto;min-width:0}#feed .center{grid-column:2;grid-row:2}
+#feed:not([data-pane=feedHome]) #feedTrending{display:none}#feedTrending>section{flex:none;overflow:visible}#feedTrending h2{margin-bottom:4px;font-size:15px}
+#feedTrending ol{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px}#feed #feedTrending li{flex:none;width:190px}#feedTrending .body{display:none}}
 /* 3열이 좁아지면 2열로 */
 @media(max-width:960px){#feed[data-columns="3"]{--cols:2}}
 /* 좁은 화면: 메뉴는 아래 막대, 카드는 1열 */
-@media(max-width:720px){#feed{padding:8px 8px 72px}#feed .portal{grid-template-columns:minmax(0,1fr)}
+@media(max-width:720px){#feed{padding:8px 8px 72px}#feed .portal{grid-template-columns:minmax(0,1fr)}#feedTrending,#feed .center{grid-column:1}
 #feed .menu{position:fixed;inset:auto 0 0 0;z-index:5;flex-direction:row;padding:4px;background:var(--bg);border-top:1px solid var(--line)}
 #feed .menu button{flex:1;padding:0 4px;font-size:13px;text-align:center}#feed .looks{bottom:56px}#feed[data-columns] #feedCards{grid-template-columns:minmax(0,1fr)}}
 td button{white-space:nowrap;min-height:32px;padding:0 10px;font-size:14px}
@@ -305,10 +315,16 @@ li{overflow-wrap:anywhere}
   <div class="portal">
     <nav id="feedMenu" class="menu" aria-label="피드 메뉴"></nav>
     <div class="center">
-      <section id="feedHome" aria-label="홈 피드">
+      <section id="feedHome" aria-label="글">
         <div class="bar">
-          <p id="feedFilter" hidden><span></span> <button type="button" id="feedFilterClear" class="tag">전체 보기</button></p>
+          <div id="feedFilters" role="group" aria-label="글 거르기">
+            <select id="feedSite" aria-label="사이트"></select>
+            <select id="feedCategory" aria-label="분류"></select>
+            <span id="feedPeriod" role="group" aria-label="기간"></span>
+            <label><input type="checkbox" id="feedLtx"> LTX만</label>
+          </div>
           <button type="button" id="feedReload" title="저장된 자료를 다시 읽습니다">새로고침</button>
+          <p id="feedFilter" hidden><span></span> <button type="button" id="feedFilterClear" class="tag">전체 보기</button></p>
         </div>
         <p id="feedCount" role="status"></p>
         <div id="feedCards"></div>
@@ -330,7 +346,10 @@ li{overflow-wrap:anywhere}
         <details id="feedEmpty" hidden><summary></summary><ul></ul></details>
       </section>
     </div>
-    <aside id="feedTrending" aria-label="요즘 뜨는 배우"><h2>요즘 뜨는 배우</h2><ol id="feedTrendingList"></ol></aside>
+    <aside id="feedTrending" aria-label="요즘 뜨는 배우와 작품">
+      <section aria-label="요즘 뜨는 배우"><h2>요즘 뜨는 배우</h2><ol id="feedTrendingList"></ol></section>
+      <section aria-label="요즘 뜨는 작품"><h2>요즘 뜨는 작품</h2><ol id="feedTrendingWorks"></ol></section>
+    </aside>
   </div>
   <div class="looks">
     <div id="feedThemes" role="group" aria-label="테마"></div>
@@ -392,8 +411,7 @@ li{overflow-wrap:anywhere}
 </main>
 <script type="module">
 import { createCheck } from '/check.js';
-import { createFeedTab, roleTexts } from '/feed-tab.js';
-import { actorFromHash } from '/feed-people.js';
+import { createFeedTab, isFeedHash, roleTexts } from '/feed-tab.js';
 import { createGather } from '/gather.js';
 import { createSheets } from '/sheets.js';
 import { createSubtitles } from '/subtitles.js';
@@ -1164,7 +1182,10 @@ function showTab(id) {
         $(tab).ariaSelected = String(tab === id);
         $(panel).hidden = tab !== id;
     }
-    if (id !== 'tabFeed') folderTab = id;
+    if (id !== 'tabFeed') {
+        folderTab = id;
+        feedTab.leave();
+    }
     $('topFolder').ariaSelected = String(!onFeedTab());
     $('folderTabs').hidden = onFeedTab();
     $('form').hidden = onFeedTab();   // 피드는 폴더를 쓰지 않는다.
@@ -1180,15 +1201,15 @@ $('tabCheck').onclick = () => showTab('tabCheck');
 $('tabGather').onclick = () => showTab('tabGather');
 $('tabFeed').onclick = () => showTab('tabFeed');
 $('topFolder').onclick = () => showTab(folderTab);
-// 주소가 #actor=<배우>이면 JAV 포털 → 배우 → 그 배우 프로필. 피드를 처음 열 때는 feedTab.show()가 주소를 읽는다.
-function showActorHash() {
-    if (!actorFromHash(location.hash)) return;
+// 주소가 포털 화면(#actor=<배우>, #oppai=<배우>, #feed=<메뉴>)이면 JAV 포털의 그 화면으로. 피드를 처음 열 때는 feedTab.show()가 주소를 읽는다.
+function showFeedHash() {
+    if (!isFeedHash(location.hash)) return;
     const started = feedTab.started;
     showTab('tabFeed');
     if (started) feedTab.openHash();
 }
-showActorHash();
-addEventListener('hashchange', showActorHash);
+showFeedHash();
+addEventListener('hashchange', showFeedHash);
 
 $('openAlias').onclick = () => openAlias();
 $('closeAlias').onclick = () => $('alias').close();

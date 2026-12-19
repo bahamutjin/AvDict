@@ -78,6 +78,22 @@ describe('가슴 종합 평점과 목록', async () => {
         expect(picture({ path: 'feed/oppai/x/a.jpg', url: 'https://u' })).toBe('/feed/oppai/x/a.jpg');
         expect(picture({ path: '', url: 'https://u' })).toBe('https://u');
     });
+    it('모양과 천연 비율로 거른다(투표 없는 배우는 전체에서만)', async () => {
+        const { pickOppai, shapeChoices } = await import('../web/feed-oppai.js');
+        const actors = [
+            { ja: 'a', sizeCode: 'huge', shape: '둥근', naturalRatio: 0.9, score: 3 }, { ja: 'b', sizeCode: 'big', shape: '둥근, 처진', naturalRatio: 0.6, score: 4 },
+            { ja: 'c', sizeCode: 'small', shape: '', naturalRatio: null, score: 5 }, { ja: 'd', sizeCode: 'big', shape: '처진', naturalRatio: 0.2, score: 1 },
+        ];
+        expect(shapeChoices(actors)).toEqual([['둥근', 2], ['처진', 2]]);
+        expect(pickOppai(actors, { shape: '처진' }).map(a => a.ja)).toEqual(['b', 'd']);
+        expect(pickOppai(actors, { natural: '70' }).map(a => a.ja)).toEqual(['a']);
+        expect(pickOppai(actors, { natural: '50' }).map(a => a.ja)).toEqual(['b', 'a']);
+        expect(pickOppai(actors, { natural: 'low' }).map(a => a.ja)).toEqual(['d']);
+        expect(pickOppai(actors, { size: 'big', shape: '둥근', natural: '50' }).map(a => a.ja)).toEqual(['b']);
+        expect(pickOppai(actors).map(a => a.ja)).toEqual(['c', 'b', 'a', 'd']);
+        // 천연 비율·크기 평점이 없는 배우도 그 정렬에서 NaN 없이 뒤로 간다.
+        expect(pickOppai(actors, { sort: 'natural' }).map(a => a.ja)).toEqual(['a', 'b', 'd', 'c']);
+    });
     it('수집 진행을 받은 수/전체로 보이고, 다 받거나 전체를 모르면 줄인다', async () => {
         const { progressLabel } = await import('../web/feed-oppai.js');
         expect(progressLabel({ done: 312, total: 821 })).toBe('312/821명');

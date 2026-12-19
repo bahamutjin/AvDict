@@ -100,7 +100,7 @@ export async function readFeed(run, scope) {
 
     const feed = new Map(posts.map(([url, site, category, title, author, date, views, likes, comments, isLtx, summary, image, expires, shots]) => [url, {
         url, site, category, title, author, date, views: number(views), likes: number(likes), comments: number(comments), ltx: Boolean(isLtx), summary: summary.replaceAll('**', ''), image, shots: Number(shots),
-        expires, request: isKoneRequest(URL.canParse(url) ? new URL(url).hostname : '', title), seen: null, digests: [], codes: [], actors: [],
+        expires, request: isKoneRequest(URL.canParse(url) ? new URL(url).hostname : '', title), seen: null, digests: [], codes: [], actors: [], notes: [],
     }]));
     // 글 × 배우·품번 정리와 확인 횟수. 읽은 행이 늘지 않게 보여 줄 글의 주소로만 찾는다(키 검색).
     const urls = JSON.stringify([...feed.keys()]);
@@ -125,6 +125,8 @@ export async function readFeed(run, scope) {
             if (post.date >= monthAgo && post.category !== SNS_POSTS) item.recent++;
         }
         if (text) item.notes.push({ text, url });
+        // 글 카드에 보일 소개: 이 글이 그 배우·품번을 다룬 문장(배우는 대표 이름)
+        if (text) post.notes.push({ kind, value: key, text });
     }
     // 바쿠사이 글은 배우마다 자기 평가만 보인다: reviews = { 대표 ja: 평가 }
     const namesOf = main => [...mains].filter(([, to]) => to === main).map(([ja]) => ja);
@@ -212,6 +214,7 @@ export async function readFeed(run, scope) {
 
 // 마스터와 글에 적힌 값이 다른 것. 고치지 않고 화면에 보여 주기만 한다.
 // 피드 한 묶음: 글 날짜가 새로운 순. before는 지난 묶음의 next('글 날짜\n주소'). filter: { site, actor, code, saved, followed }
+// filter.category: 분류, filter.ltx: LTX 글만(글이 LTX이거나 품번이 LTX), filter.days: 최근 N일 글만
 // 돌려주는 모양은 readFeed와 같고 posts에 saved, actors에 followed가 붙는다. next가 null이면 끝.
 // 코네의 요청 글: (요청), [복구 요청] 처럼 제목에 '요청'이 있는 글
 const KONE_REQUEST = table => `(${table}.도메인 = 'kone.gg' AND ${table}.제목 LIKE '%요청%')`;
@@ -227,6 +230,9 @@ export async function readFeedPage(run, { before = '', limit = 20, filter = {} }
         args.push(date, date, url ?? '');
     }
     if (filter.site) { where.push('g.도메인 = ?'); args.push(filter.site); }
+    if (filter.category) { where.push('g.분류 = ?'); args.push(filter.category); }
+    if (filter.ltx) where.push(`(g.LTX <> '' OR g.주소 IN (SELECT t."게시글 주소" FROM 게시글_태그 t JOIN 품번_속성 p ON p.품번 = t.값 AND p.속성 = 'LTX' WHERE t.종류 = '품번'))`);
+    if (Number(filter.days) > 0) { where.push(`g."글 날짜" >= date('now', '+9 hours', ?)`); args.push(`-${Math.floor(Number(filter.days))} days`); }
     if (filter.actor) {
         where.push(`g.주소 IN (SELECT "게시글 주소" FROM 게시글_태그 WHERE 종류 = '배우' AND 값 IN (SELECT ? UNION SELECT ja FROM 배우정보 WHERE main = ?))`);
         args.push(filter.actor, filter.actor);
@@ -258,6 +264,13 @@ export async function readFeedPage(run, { before = '', limit = 20, filter = {} }
     for (const actor of feed.actors) actor.followed = follows.has(actor.ja);
     const last = posts.at(-1);
     return { ...feed, next: rows.length > size ? `${last[5]}\n${last[0]}` : null };
+}
+
+// 글 거르기에 보일 사이트·분류별 글 수(읽은 글 전체). 코네 요청 글처럼 홈에서 빼는 글도 세므로 보이는 글 수보다 조금 많을 수 있다.
+export async function readFacets(run) {
+    const [rows] = (await run([[`SELECT g.도메인, COALESCE(s.이름, g.도메인), g.분류, COUNT(*) FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인
+        WHERE g.상태 = '읽음' GROUP BY g.도메인, g.분류 ORDER BY 4 DESC, 1, 3`]])).map(values);
+    return { facets: rows.map(([domain, site, category, count]) => ({ domain, site, category, count: Number(count) })) };
 }
 
 // 요즘 뜨는 배우·작품: 최근 30일 언급 순으로 종류마다 상위 limit개(배우는 대표 이름으로 묶음). 모양은 readFeed의 actors·works와 같다(글은 그들의 최근 글 몇 개).
@@ -469,7 +482,8 @@ const objects = result => result.rows.map(row => Object.fromEntries(result.cols.
 const OPPAI = `SELECT g.*, m.ko, m.source AS koSource, COALESCE(NULLIF(m.sizes, ''), r.sizes, '') AS sizes FROM 가슴 g LEFT JOIN 배우정보 m ON m.ja = g.ja
     LEFT JOIN 배우정보 r ON r.ja = NULLIF(m.main, '')`;
 function oppaiActor(row, works, maxFavorites) {
-    const num = (key) => (row[key] === '' || row[key] === null ? null : Number(row[key]));
+    // 빈 값이나 숫자가 아닌 글자는 null(NaN이 평점과 화면에 번지지 않게)
+    const num = (key) => (row[key] === '' || row[key] === null || !Number.isFinite(Number(row[key])) ? null : Number(row[key]));
     const actor = {
         ja: row.ja, ko: row.ko ?? '', koSource: row.ko ? row.koSource ?? '' : '', sizes: row.sizes ?? '', name: row['사이트 이름'], kana: row.읽기, url: row.주소, debut: row.데뷔일, favorites: num('즐겨찾기') ?? 0,
         size: row.크기, sizeCode: row['크기 코드'], sizeRating: num('크기 평점'), shape: row.모양, shapeCode: row['모양 코드'],
