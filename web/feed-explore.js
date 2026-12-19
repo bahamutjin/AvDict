@@ -162,7 +162,7 @@ function tile(post, actorBy, workBy, onopen, onbroken) {
                 ltx && make('span', { className: 'tag-ltx', textContent: 'LTX' }), meta && make('small', { textContent: meta }))));
 }
 
-// section: <section id="feedExplore">. ctx = { api(name, body), postCard(post, index), openActor(ja), showHome(filter) }
+// section: <section id="feedExplore">. ctx = { api(name, body), openActor(ja), openWork(code) }
 export function mountExplore(section, ctx) {
     addStyle();
     const pager = createPager(ctx.api, LIMIT);
@@ -275,7 +275,7 @@ export function mountExplore(section, ctx) {
             return make('li', {}, button('', () => ctx.openActor(actor.ja), { className: 'person', title: actor.ja },
                 path ? photo(path, ({ target }) => target.replaceWith(blank())) : blank(), make('span', { textContent: actor.ko || actor.ja })));
         })));
-        if (works.length) parts.push(make('h3', { textContent: `작품 ${count(works.length)}` }), make('div', { className: 'works' }, ...works.map(work => button('', () => ctx.showHome({ code: work.code }), { className: 'work', title: work.ja || work.ko || work.code },
+        if (works.length) parts.push(make('h3', { textContent: `작품 ${count(works.length)}` }), make('div', { className: 'works' }, ...works.map(work => button('', () => ctx.openWork(work.code), { className: 'work', title: work.ja || work.ko || work.code },
             work.cover ? photo(work.cover, ({ target }) => target.replaceWith(blank())) : blank(),
             make('strong', { textContent: work.code }), (work.ko || work.ja) && make('small', { textContent: work.ko || work.ja }),
             work.ltx && make('span', { className: 'badge ltx', textContent: 'LTX' }),
@@ -347,7 +347,7 @@ export async function openPost(container, ctx, url) {
     };
     const codeChip = (code) => {
         const work = workBy.get(code);
-        return button('', leave(() => ctx.showHome({ code })), { className: 'chip', title: work?.ko || work?.ja || code },
+        return button('', leave(() => ctx.openWork(code)), { className: 'chip', title: work?.ko || work?.ja || code },
             make('span', { textContent: code }), work?.ltx && make('span', { className: 'badge ltx', textContent: 'LTX' }));
     };
     const digestItem = ({ kind, value, memo, summary, marks = [] }) => make('li', {},

@@ -127,8 +127,12 @@ td small a{color:inherit}.found,td small a.found{color:var(--ok)}.not_found,.err
 [data-feed-theme=sexy]{color-scheme:dark;--bg:#14070b;--ink:#f8e9ed;--soft:#d4a9b4;--line:#5a2433;--field:#2a0f18;--main:#ff4d6a;--on:#14070b;--ok:#6fd394;--bad:#ffb199;--radius:8px;--pill:99px}
 [data-feed-theme=modern]{color-scheme:light;--bg:#fff;--ink:#111;--soft:#555;--line:#d4d4d4;--field:#f2f2f2;--main:#111;--on:#fff;--ok:#17703a;--bad:#b42318;--radius:0;--pill:0}
 [data-feed-theme=cute]{color-scheme:light;--bg:#fff5f8;--ink:#3a2a33;--soft:#6e5563;--line:#f3c4d4;--field:#e6f3fc;--main:#c2255c;--on:#fff;--ok:#17703a;--bad:#b42318;--radius:20px;--pill:99px}
+main:has(#feed:not([hidden])){max-width:1600px;padding-inline:clamp(12px,2vw,32px)}
 #feed{padding:16px;background:var(--bg);color:var(--ink);border-radius:var(--radius)}
 #feed button,#feed input{border-radius:var(--radius)}
+#feed .fp-ranks{margin-top:8px;overflow-x:auto}#feed .fp-ranks table{width:100%;min-width:0;margin:8px 0 0;border-collapse:collapse;font-size:14px}
+#feed .fp-ranks th,#feed .fp-ranks td{padding:4px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+#feed .fp-ranks th{color:var(--soft);font-weight:400;white-space:nowrap}#feed .fp-ranks td:nth-child(-n+3){white-space:nowrap}#feed .fp-ranks a{color:var(--main)}
 #feed .portal{display:grid;grid-template-columns:170px minmax(0,1fr) 250px;gap:24px;align-items:start}
 #feed .menu{position:sticky;top:12px;display:flex;flex-direction:column;gap:4px}
 #feed .menu button{text-align:left;background:none;border-color:transparent}
@@ -332,6 +336,7 @@ li{overflow-wrap:anywhere}
       </section>
       <section id="feedExplore" aria-label="탐색" hidden></section>
       <section id="feedActors" aria-label="배우" hidden></section>
+      <section id="feedWorks" aria-label="작품" hidden></section>
       <section id="feedOppai" aria-label="가슴" hidden></section>
       <section id="feedSaved" aria-label="저장" hidden></section>
       <section id="feedAdmin" aria-label="수집 관리" hidden>
@@ -1201,7 +1206,7 @@ $('tabCheck').onclick = () => showTab('tabCheck');
 $('tabGather').onclick = () => showTab('tabGather');
 $('tabFeed').onclick = () => showTab('tabFeed');
 $('topFolder').onclick = () => showTab(folderTab);
-// 주소가 포털 화면(#actor=<배우>, #oppai=<배우>, #feed=<메뉴>)이면 JAV 포털의 그 화면으로. 피드를 처음 열 때는 feedTab.show()가 주소를 읽는다.
+// 주소가 포털 화면(#actor=<배우>, #work=<품번>, #oppai=<배우>, #feed=<메뉴>)이면 JAV 포털의 그 화면으로. 피드를 처음 열 때는 feedTab.show()가 주소를 읽는다.
 function showFeedHash() {
     if (!isFeedHash(location.hash)) return;
     const started = feedTab.started;

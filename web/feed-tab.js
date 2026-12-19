@@ -1,5 +1,5 @@
 // '피드' 탭(화면 이름 "JAV 포털"): 왼쪽 메뉴, 가운데 글 목록(무한 스크롤)과 거르기, 오른쪽 요즘 뜨는 배우·작품. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
-// 화면 이동(메뉴, 배우 프로필, 가슴 상세, 거른 글 목록)은 주소의 # 부분에 적어 브라우저 뒤로 가기로 되돌아간다(routeHash).
+// 화면 이동(메뉴, 배우 프로필, 작품 상세, 가슴 상세, 거른 글 목록)은 주소의 # 부분에 적어 브라우저 뒤로 가기로 되돌아간다(routeHash).
 
 import { mountExplore, PERIODS } from './feed-explore.js';
 import { bodyTags } from './body-tags.js';
@@ -7,6 +7,7 @@ import { button, enlarge, imageUrl, isClip, isWebUrl, link as plainLink, make } 
 
 export { bodyTags, imageUrl, isClip, isWebUrl };
 import { actorFromHash, actorHash, mountPeople, mountSaved, openActor, showBodyTag } from './feed-people.js';
+import { mountWorks, openWork } from './feed-works.js';
 import { mountOppai, openOppai, progressLabel } from './feed-oppai.js';
 
 // 띄어쓰기, 대소문자, 품번의 -는 무시하고 찾는다.
@@ -93,13 +94,14 @@ export function categoryChoices(facets, site = '') {
     return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'));
 }
 
-// 메뉴 [칸 id, 이름, 주소에 쓰는 이름]. 홈(요약)·작품·순위·SNS·수집 현황은 다음 단계에 더한다(docs/feed-portal-redesign.md 6장).
-export const PANES = [['feedHome', '글', 'posts'], ['feedExplore', '탐색', 'explore'], ['feedActors', '배우', 'actors'], ['feedOppai', '가슴', 'oppai'], ['feedSaved', '저장', 'saved'], ['feedAdmin', '수집 관리', 'admin']];
+// 메뉴 [칸 id, 이름, 주소에 쓰는 이름]. 홈(요약)·순위·SNS·수집 현황은 다음 단계에 더한다(docs/feed-portal-redesign.md 6장).
+export const PANES = [['feedHome', '글', 'posts'], ['feedExplore', '탐색', 'explore'], ['feedActors', '배우', 'actors'], ['feedWorks', '작품', 'works'], ['feedOppai', '가슴', 'oppai'], ['feedSaved', '저장', 'saved'], ['feedAdmin', '수집 관리', 'admin']];
 // 화면 하나를 가리키는 값(route) ↔ 주소의 # 부분.
-// route: { pane: 'posts', filter } | { pane: 'actors', actor? } | { pane: 'oppai', oppai? } | { pane: 'explore'|'saved'|'admin' }
+// route: { pane: 'posts', filter } | { pane: 'actors', actor? } | { pane: 'works', work? } | { pane: 'oppai', oppai? } | { pane: 'explore'|'saved'|'admin' }
 // 예: #feed=posts&site=kone.gg&days=7, #feed=actors, #actor=<일본어명>(배우 프로필, 예전부터 쓰던 바로 가기), #oppai=<일본어명>(가슴 상세)
-export function routeHash({ pane = 'posts', actor = '', oppai = '', filter = {} } = {}) {
+export function routeHash({ pane = 'posts', actor = '', work = '', oppai = '', filter = {} } = {}) {
     if (pane === 'actors' && actor) return actorHash(actor);
+    if (pane === 'works' && work) return `#work=${encodeURIComponent(work)}`;
     if (pane === 'oppai' && oppai) return `#oppai=${encodeURIComponent(oppai)}`;
     const query = new URLSearchParams({ feed: pane });
     if (pane === 'posts') for (const [key, value] of Object.entries(cleanFilter(filter))) query.set(key, value === true ? '1' : value);
@@ -110,6 +112,8 @@ export function routeFromHash(hash = '') {
     const actor = actorFromHash(hash);
     if (actor) return { pane: 'actors', actor };
     const query = new URLSearchParams(String(hash).replace(/^#/, ''));
+    const work = (query.get('work') ?? '').trim();
+    if (work) return { pane: 'works', work };
     const oppai = (query.get('oppai') ?? '').trim();
     if (oppai) return { pane: 'oppai', oppai };
     const pane = PANES.some(([, , name]) => name === query.get('feed')) ? query.get('feed') : 'posts';
@@ -117,7 +121,7 @@ export function routeFromHash(hash = '') {
     return { pane, filter: cleanFilter({ ...Object.fromEntries(FILTER_KEYS.map(key => [key, query.get(key)])), ltx: query.get('ltx') === '1' }) };
 }
 // 포털 화면을 가리키는 주소인지(다른 탭에 있어도 이 주소면 포털을 연다)
-export const isFeedHash = (hash = '') => /^#(actor|oppai|feed)=./.test(String(hash));
+export const isFeedHash = (hash = '') => /^#(actor|work|oppai|feed)=./.test(String(hash));
 
 export const fillsFrame = (width, height) => height > 0 && width / height >= 1.25 && width / height <= 1.8;
 
@@ -198,7 +202,7 @@ export function roleTexts(viewer) {
         role: viewer ? 'viewer' : 'collector',
         label: viewer ? '보기 전용' : '수집용',
         title: `AvDict 폴더 조회 · ${viewer ? '보기 전용' : '수집용'}`,
-        hint: `모은 글을 최근 순으로 보여 줍니다. #배우명이나 #품번을 누르면 그 글만 봅니다.${viewer ? '' : ' 새 글 가져오기는 수집 관리에 있습니다.'}`,
+        hint: `모은 글을 최근 순으로 보여 줍니다. #배우명은 그 배우의 글 목록을, #품번은 작품 상세를 엽니다.${viewer ? '' : ' 새 글 가져오기는 수집 관리에 있습니다.'}`,
         empty: `보여 줄 글이 없습니다.${viewer ? '' : ' 수집 관리에서 새 글을 가져오세요.'}`,
     };
 }
@@ -371,16 +375,19 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
     }
     const showHome = (filter) => navigate({ pane: 'posts', filter });
     const openProfile = (ja) => navigate({ pane: 'actors', actor: ja });
+    const showWork = (work) => navigate({ pane: 'works', work });
     const showOppai = (ja) => navigate({ pane: 'oppai', oppai: ja });
     // 몸매 태그를 누르면 배우 목록으로 가서 그 태그를 거르기에 넣거나 뺀다.
     const showTag = (tag) => navigate({ pane: 'actors' }, () => { show('feedActors', false); showBodyTag($('feedActors'), people, tag); });
     // 가슴 상세의 돌아가기: 배우 프로필에서 왔으면 프로필로(브라우저 뒤로 가기와 같다), 아니면 가슴 목록
     const fromActor = () => Boolean(actorFromHash(history.state?.feedFrom ?? ''));
     const oppaiCtx = {
-        api: (path, body) => api(path.replace(/^\/api\//, ''), body), openActor: openProfile, go: (route) => navigate(route),
+        api: (path, body) => api(path.replace(/^\/api\//, ''), body), openActor: openProfile, openWork: showWork, go: (route) => navigate(route),
         backLabel: () => (fromActor() ? '← 배우 프로필' : '← 목록'), back: () => (fromActor() ? history.back() : navigate({ pane: 'oppai' })),
     };
-    const people = { api: (path, body) => known(path.replace(/^\/api\//, ''), body), postCard: (post, focus) => postCard(post, focus), showHome, openOppai: showOppai, cache, go: (route) => navigate(route), showBodyTag: showTag };
+    const people = { api: (path, body) => known(path.replace(/^\/api\//, ''), body), postCard: (post, focus) => postCard(post, focus), showHome, openWork: showWork, openOppai: showOppai, cache, go: (route) => navigate(route), showBodyTag: showTag };
+    const works = { api: (name, body) => name === 'feed-works' ? api(name, body) : known(name, body),
+        postCard: people.postCard, showHome, openActor: openProfile, openWork: showWork, go: people.go };
     let explored = false;
 
     // ---- 화면 이동 ----
@@ -401,6 +408,10 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
             show('feedActors', false);
             return openActor($('feedActors'), people, route.actor).catch(err => say(err.message, true));
         }
+        if (route.work) {
+            show('feedWorks', false);
+            return openWork($('feedWorks'), works, route.work);
+        }
         if (route.oppai) {
             show('feedOppai', false);
             openOppai($('feedOppai'), oppaiCtx, route.oppai);
@@ -415,7 +426,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
     }
     addEventListener('popstate', () => { if (started && !$('feed').hidden) sync(); });
 
-    // 메뉴: 고른 칸만 보인다. mount: 배우·가슴 칸을 목록으로 돌릴지(프로필·상세로 갈 때는 false)
+    // 메뉴: 고른 칸만 보인다. mount: 배우·작품·가슴 칸을 목록으로 돌릴지(프로필·상세로 갈 때는 false)
     function show(pane, mount = true) {
         $('feed').dataset.pane = pane;   // 좁은 화면에서는 글 화면에만 요즘 뜨는 줄을 보인다(index.html).
         for (const [id] of PANES) {
@@ -426,9 +437,10 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         if (pane === 'feedAdmin' && !admin) loadAdmin().catch(err => say(err.message, true));
         if (pane === 'feedExplore' && !explored) {
             explored = true;
-            mountExplore($('feedExplore'), { api: known, openActor: openProfile, showHome });
+            mountExplore($('feedExplore'), { api: known, openActor: openProfile, openWork: showWork });
         }
         if (pane === 'feedActors' && mount) mountPeople($('feedActors'), people);
+        if (pane === 'feedWorks' && mount) mountWorks($('feedWorks'), works);
         if (pane === 'feedSaved') mountSaved($('feedSaved'), people);
         if (pane === 'feedOppai' && mount) {
             mountOppai($('feedOppai'), oppaiCtx);
@@ -571,10 +583,10 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
             make('span', {}, make('strong', { textContent: actor.ko || actor.ja }), make('small', { textContent: `최근 30일 글 ${count(actor.recent ?? 0)}개` })));
         return make('li', {}, pick, bodyBadges(actor.sizes));
     }
-    // 작품: 표지, 품번(LTX), 제목, 최근 30일 글 수. 누르면 그 품번의 글
+    // 작품: 표지, 품번(LTX), 제목, 최근 30일 글 수. 누르면 작품 상세
     function trendWork(work) {
         const title = work.ko || work.ja;
-        const pick = button('', () => showHome({ code: work.code }), { className: 'who work', title: `${title || work.code} · ${work.code} 글만 보기` });
+        const pick = button('', () => showWork(work.code), { className: 'who work', title: `${title || work.code} · ${work.code} 작품 상세` });
         pick.append(work.cover ? photo(work.cover, '', ({ target }) => target.replaceWith(blankThumb())) : blankThumb(),
             make('span', {}, make('strong', { textContent: work.code }, work.ltx && ' ', work.ltx && ltxBadge()),
                 title && make('small', { className: 'title', textContent: title }), make('small', { textContent: `최근 30일 글 ${count(work.recent ?? 0)}개` })));
@@ -615,11 +627,11 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
     const castBadge = (item) => castKind(item) && make('span', { className: 'badge', textContent: castKind(item), title: '배우가 여러 명입니다' });
     const nameOf = (ja) => pager.actorBy.get(ja)?.ko || ja;
     const ltxBadge = () => make('span', { className: 'badge ltx', textContent: 'LTX' });
-    // #배우명, #품번: 누르면 그것만 거른 글 목록
+    // #배우명은 거른 글 목록, #품번은 작품 상세로 간다.
     const actorTag = (ja) => button(`#${nameOf(ja)}`, () => showHome({ actor: ja }), { className: 'hash', title: ja });
     function codeTag(code) {
         const work = pager.workBy.get(code);
-        const tag = button(`#${code}`, () => showHome({ code }), { className: 'hash', title: work?.ko || work?.ja || code });
+        const tag = button(`#${code}`, () => showWork(code), { className: 'hash', title: work?.ko || work?.ja || code });
         return work?.ltx ? make('span', { className: 'pair' }, tag, ltxBadge()) : tag;
     }
     function tags(items, label) {
@@ -694,7 +706,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
     }
 
     // 머리(사이트 · N시간 전 · 분류), 본문(첫 메모, 제목, 요약, 해시태그), 큰 이미지, 배우·품번별 소개와 정리, 아래 줄(반응, 확인, 만료, 저장)
-    // focus({ kind, value }): 그 배우·품번의 글만 볼 때(거른 목록, 배우 프로필). 그 배우·품번의 소개 문장을 제목 위에 보인다.
+    // focus({ kind, value }): 그 배우·품번의 글만 볼 때(거른 목록, 배우 프로필, 작품 상세). 그 배우·품번의 소개 문장을 제목 위에 보인다.
     function postCard(post, focus = null) {
         const digestOf = (kind, value) => post.digests?.find(item => item.kind === kind && item.value === value);
         const notes = noteLines(post, focus);

@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { feedSchema } from '../web/feed-schema.js';
-import { postFolder, postImages, readActor, readActorPage, readConflicts, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending } from '../web/feed-view.js';
+import { postFolder, postImages, readActor, readActorPage, readConflicts, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, readWorkDetail, readWorkList, workRating } from '../web/feed-view.js';
 import { expiryOf, seenLabel } from '../web/feed-tab.js';
 import { scoreLines } from '../web/portal-sheet.js';
 
@@ -384,4 +384,70 @@ it('글 사진 폴더: 80자를 넘는 주소만 해시를 붙여 겹치지 않�
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+it('작품 평점은 발매일이나 제목이 다르면 빼고, 대조한 줄을 우선하며 평가 수를 합산하지 않는다', () => {
+    const work = { ja: '作品Ａ', date: '2026-01-02' };
+    const rated = { title: '作品 A', date: '2026-01-02', rating: 4.5, reviews: 12 };
+    const unknown = { title: '', date: '', rating: 4, reviews: 90 };
+    expect(workRating(work, [{ ...rated, title: '作品B' }, { ...rated, date: '2025-01-02' }])).toBeNull();
+    expect(workRating(work, [{ ...rated, reviews: 0 }, { ...rated, rating: NaN }])).toBeNull();
+    expect(workRating({ ko: '다른 제목' }, [{ ...rated, title: '제목' }])).toBeNull();
+    expect(workRating({ ko: '번역 제목' }, [rated]).codeOnly).toBe(true);
+    expect(workRating(work, [unknown])).toEqual({ rating: 4, reviews: 90, codeOnly: true });
+    expect(workRating(work, [unknown, rated, { ...rated, reviews: 8 }])).toEqual({ rating: 4.5, reviews: 12, codeOnly: false });
+    expect(workRating(work, [{ ...rated, date: '' }]).codeOnly).toBe(false);
+    expect(workRating(work, [{ ...rated, title: '' }]).codeOnly).toBe(false);
+});
+
+it('작품 목록과 상세는 글과 마스터를 함께 보고 제외된 요약과 다른 작품의 평점을 숨긴다', async () => {
+    const run = sample();
+    await run([
+        [`UPDATE 작품정보 SET "일본어 제목" = '作品', "한국어 제목" = '작품', 배우 = '옛이름(旧名), 新人, 復帰' WHERE 품번 = 'ABC-001'`],
+        [`UPDATE 게시글_태그 SET 내용 = '소개 문장' WHERE 값 = 'ABC-001'`],
+        [`INSERT INTO 게시글_태그 VALUES ('p1', '품번', 'TAG-003', '')`],
+        [`INSERT INTO 작품정보 (품번) VALUES ('EMPTY-004')`],
+        [`INSERT INTO 품번_속성 (품번, 속성) VALUES ('ABC-001', 'LTX')`],
+        [`INSERT INTO 작품_이미지 (품번, 종류, 순서, 경로) VALUES ('ABC-001','표지',0,'cover'), ('ABC-001','스크린샷',2,'b'), ('ABC-001','스크린샷',1,'a')`],
+        [`INSERT INTO 작품_요약 (품번, 소개, 반응, 제외) VALUES ('ABC-001','소개','반응',''), ('ABC-002','남은 소개','남은 반응','다른 작품')`],
+        [`INSERT INTO 순위_기록 VALUES ('https://example.com', '월간', '2026-01', '품번', 'ABC-001', 2, '평가')`],
+        [`INSERT INTO 작품_글정보 (품번, "출처 주소", 제작사) VALUES ('ABC-001', 'w4', 'S1 / 레이블')`],
+        [`INSERT INTO 가슴_작품 (ja, 품번, 제목, 발매일, 평점, "평가 수") VALUES
+            ('다른 배우','ABC-001','作品','2026-01-01',4.7,10), ('新人','ABC-002','','2026-03-05',4,9), ('新人','EXT-005','外部','',3,2)`],
+    ]);
+    const read = statements => {
+        for (const [sql] of statements) expect(sql.trim()).toMatch(/^SELECT /);
+        return run(statements);
+    };
+    const { works } = await readWorkList(read);
+    expect(works.map(w => w.code)).toEqual(['ABC-001', 'ABC-002', 'TAG-003', 'EMPTY-004']);
+    expect(works[0]).toMatchObject({ ko: '작품', ja: '作品', cover: 'cover', ltx: true, mentions: 1, hasSummary: true,
+        score: { rating: 4.7, reviews: 10, codeOnly: false } });
+    expect(works[0].cast).toEqual(expect.arrayContaining([{ ja: '新人', ko: '신인' }, { ja: '復帰', ko: '' }]));
+    expect(works[0].cast).toHaveLength(2);
+    expect(works[1]).toMatchObject({ hasSummary: false, score: null });
+    const { work, posts } = await readWorkDetail(read, { code: 'ABC-001' });
+    expect(work).toMatchObject({ score: works[0].score, cast: works[0].cast, summary: { intro: '소개', reaction: '반응' },
+        makers: ['S1 NO.1 STYLE'], labels: ['레이블'], shots: ['a', 'b'], ranks: [{ rank: 2, comment: '평가' }] });
+    expect(posts[0].notes).toContainEqual({ kind: '품번', value: 'ABC-001', text: '소개 문장' });
+    expect((await readWorkDetail(read, { code: 'ABC-002' })).work.summary).toBeUndefined();
+    expect((await readWorkDetail(read, { code: 'EMPTY-004' })).posts).toEqual([]);
+    expect((await readWorkDetail(read, { code: 'EXT-005' })).work).toMatchObject({ ja: '外部', score: { codeOnly: true } });
+    await expect(readWorkDetail(read, { code: '없는 품번' })).rejects.toThrow('작품을 찾지 못했습니다');
+});
+
+it('작품 상세의 첫 글 묶음 뒤로는 같은 품번으로 거른 다음 묶음이 이어진다', async () => {
+    const { db, run } = memory();
+    for (let i = 1; i <= 21; i++) {
+        db.exec(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "글 날짜")
+            VALUES ('p${i}', 'test', '글${i}', '글${i}', '읽음', date('now', '+9 hours', '-${i} days'));
+            INSERT INTO 게시글_태그 VALUES ('p${i}', '품번', 'TAG-001', '소개${i}')`);
+    }
+    const filter = { code: 'TAG-001' };
+    const page = await readWorkDetail(run, filter);
+    expect(page.posts).toHaveLength(20);
+    expect(page.work).toMatchObject({ mentions: 21, recent: 21 });
+    const rest = await readFeedPage(run, { filter, before: page.next });
+    expect(rest.posts.map(p => p.url)).toEqual(['p21']);
+    expect(rest.next).toBeNull();
 });
