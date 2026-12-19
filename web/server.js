@@ -88,7 +88,7 @@ const PULL_LIMIT = 15000;   // 폴더를 고를 때 배우 정보를 기다리�
 const PAGE = new URL('./index.html', import.meta.url);
 const IGNORE_PHRASES = new URL('./ignore_phrases.txt', import.meta.url);
 const CENSORED_WORDS = new URL('./censored_words.txt', import.meta.url);
-const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/gather.js': new URL('./gather.js', import.meta.url), '/feed-tab.js': new URL('./feed-tab.js', import.meta.url), '/feed-home.js': new URL('./feed-home.js', import.meta.url), '/feed-ui.js': new URL('./feed-ui.js', import.meta.url), '/feed-explore.js': new URL('./feed-explore.js', import.meta.url), '/feed-works.js': new URL('./feed-works.js', import.meta.url), '/feed-people.js': new URL('./feed-people.js', import.meta.url), '/body-tags.js': new URL('./body-tags.js', import.meta.url), '/oppai.js': new URL('./oppai.js', import.meta.url), '/feed-oppai.js': new URL('./feed-oppai.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
+const SCRIPTS = { '/naming.js': new URL('./naming.js', import.meta.url), '/paths.js': new URL('./paths.js', import.meta.url), '/check.js': new URL('./check.js', import.meta.url), '/gather.js': new URL('./gather.js', import.meta.url), '/feed-tab.js': new URL('./feed-tab.js', import.meta.url), '/feed-home.js': new URL('./feed-home.js', import.meta.url), '/feed-ui.js': new URL('./feed-ui.js', import.meta.url), '/feed-explore.js': new URL('./feed-explore.js', import.meta.url), '/feed-ranks.js': new URL('./feed-ranks.js', import.meta.url), '/feed-sns.js': new URL('./feed-sns.js', import.meta.url), '/feed-works.js': new URL('./feed-works.js', import.meta.url), '/feed-people.js': new URL('./feed-people.js', import.meta.url), '/body-tags.js': new URL('./body-tags.js', import.meta.url), '/oppai.js': new URL('./oppai.js', import.meta.url), '/feed-oppai.js': new URL('./feed-oppai.js', import.meta.url), '/undo.js': new URL('./undo.js', import.meta.url), '/subtitles.js': new URL('./subtitles.js', import.meta.url), '/sheets.js': new URL('./sheets.js', import.meta.url), '/sheets.gs': new URL('./sheets.gs', import.meta.url) };
 // javer.com 화면(web/javer/, 안드로이드 앱과 같이 씀). 여기 적은 파일만 내준다.
 const JAVER = { '/javer/': ['index.html', 'text/html'], '/javer/app.js': ['app.js', 'text/javascript'], '/javer/logic.js': ['logic.js', 'text/javascript'], '/javer/style.css': ['style.css', 'text/css'] };
 
@@ -715,6 +715,8 @@ const API = {
     '/api/role': () => ({ viewer: VIEWER }),
     '/api/feed-save': body => feed.savePost(body),
     '/api/feed-follow': body => feed.follow(body),
+    '/api/feed-ranks': body => feed.ranks(body),
+    '/api/feed-sns': body => feed.sns(body),
     '/api/feed-search': body => feed.search(body),
     '/api/feed-post-detail': body => feed.postDetail(body),
     '/api/feed-actors': body => feed.actorList(body),

@@ -142,7 +142,7 @@ main:has(#feed:not([hidden])){max-width:1600px;padding-inline:clamp(12px,2vw,32p
 #feedFilters{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px}
 #feedFilters select{width:auto;max-width:100%;margin:0;padding:4px 8px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:var(--radius)}
 #feedFilters label,#feedPeriod{display:inline-flex;align-items:center;gap:4px}
-#feed :is(#feedPeriod,#feedView) button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:var(--on);font-weight:600}
+#feed :is(#feedPeriod,#feedView,#feedRanks,#feedSns) button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:var(--on);font-weight:600}
 #feedManage>.bar{margin-bottom:12px}#feedSources{color:var(--soft)}
 #feedTrending{position:sticky;top:72px;display:flex;flex-direction:column;gap:16px;height:calc(100vh - 100px)}#feedTrending>section{flex:1 1 0;min-height:0;overflow-y:auto}#feedTrending ol{margin:0;padding:0;list-style:none}#feed #feedTrending li{padding:0;border:0}
 #feedTrending .who{display:flex;gap:10px;align-items:center;width:100%;min-height:0;padding:6px;text-align:left;background:none;border-color:transparent}
@@ -208,6 +208,22 @@ main:has(#feed:not([hidden])){max-width:1600px;padding-inline:clamp(12px,2vw,32p
 html:has(#feed:not([hidden])){scroll-padding-top:64px}
 #feedFind{position:sticky;top:0;z-index:3;background:var(--bg);padding:8px 0;margin-bottom:12px;flex-wrap:nowrap}#feedQuery{flex:1 1 auto;width:100%}#feedFind button{flex:none}
 #feedSearch h2{overflow-wrap:anywhere}
+#feedRanks table{min-width:0;margin:8px 0 16px}
+#feedRanks tr{cursor:pointer}#feedRanks tr:hover{background:var(--field)}
+#feedRanks :is(th,td){vertical-align:middle;padding:10px 6px}
+#feedRanks th{width:86px;text-align:center;font-weight:700;font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums}
+#feedRanks small{display:block;color:var(--soft);font-size:13px;font-weight:400}
+#feedRanks td:last-child{width:48px;white-space:nowrap}#feedRanks a{color:var(--main)}
+#feedRanks .face{width:72px}#feedRanks .cover{width:102px}
+#feedRanks :is(img,.blank){display:grid;place-items:center;background:var(--field);height:60px;border-radius:var(--radius)}
+#feedRanks .face :is(img,.blank){border-radius:50%;object-fit:cover}
+#feedRanks p{margin:4px 0 0;white-space:pre-line}#feedRanks .hash{white-space:normal;overflow-wrap:anywhere;text-align:left;font-weight:600}
+#feedSns .sns-list{display:grid;gap:12px}
+#feedSns header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#feedSns .card{align-items:flex-start}#feedSns header{width:100%}#feedSns header button{font-weight:600}
+#feedSns details{margin-top:0;max-width:100%}#feedSns summary{cursor:pointer}
+#feedSns .more{width:100%}
+@media(max-width:480px){#feedRanks :is(th,td){padding:8px 3px}#feedRanks th{width:60px}#feedRanks .face{width:46px}#feedRanks .cover{width:66px}#feedRanks :is(img,.blank){height:40px}}
 #feed:is([data-pane=feedHome],[data-pane=feedAdmin]) .center{grid-column:2/-1}
 #feed[data-pane=feedAdmin] #feedTrending{display:none}
 #feed .numbers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr));gap:8px}
@@ -377,6 +393,8 @@ li{overflow-wrap:anywhere}
       </section>
       <section id="feedActors" aria-label="배우" hidden></section>
       <section id="feedWorks" aria-label="작품" hidden></section>
+      <section id="feedRanks" aria-label="순위" hidden></section>
+      <section id="feedSns" aria-label="SNS" hidden></section>
       <section id="feedOppai" aria-label="가슴" hidden></section>
       <section id="feedSaved" aria-label="보관" hidden></section>
       <section id="feedAdmin" aria-label="수집 현황" hidden>

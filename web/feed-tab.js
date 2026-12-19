@@ -8,6 +8,8 @@ import { button, enlarge, imageUrl, isClip, isWebUrl, link as plainLink, make } 
 
 export { bodyTags, imageUrl, isClip, isWebUrl };
 import { actorFromHash, actorHash, mountPeople, mountSaved, openActor, showBodyTag } from './feed-people.js';
+import { periodEnd, showRanks } from './feed-ranks.js';
+import { showSns } from './feed-sns.js';
 import { mountWorks, openWork } from './feed-works.js';
 import { mountOppai, openOppai, progressLabel } from './feed-oppai.js';
 
@@ -15,9 +17,6 @@ import { mountOppai, openOppai, progressLabel } from './feed-oppai.js';
 export const searchKey = (text) => text.normalize('NFC').toLowerCase().replace(/[\s-]+/g, '');
 const keyOf = (item) => item.url ?? item.code ?? item.ja;
 
-// 기간을 끝나는 달로 바꿔 비교한다. 예: 2026-상반기 → 2026-06
-const PERIOD_END = { 상반기: '06', 하반기: '12', 연간: '12', '1분기': '03', '2분기': '06', '3분기': '09', '4분기': '12' };
-const periodEnd = (period) => period.replace(/[^-]+$/, (part) => PERIOD_END[part] ?? part);
 export const sortRanks = (ranks) => [...ranks].sort((a, b) => periodEnd(b.period).localeCompare(periodEnd(a.period)) || a.rank - b.rank);
 // 출처마다 가장 최근 순위 하나씩, 최근 기간부터
 export function latestRanks(ranks, max = 4) {
@@ -99,7 +98,8 @@ export function categoryChoices(facets, site = '') {
 
 // 메뉴 [칸 id, 이름, 주소에 쓰는 이름]. 검색 결과는 메뉴 없이 주소로만 연다.
 export const PANES = [['feedHome', '홈', 'home'], ['feedPosts', '글', 'posts'], ['feedActors', '배우', 'actors'], ['feedWorks', '작품', 'works'],
-    ['feedOppai', '가슴', 'oppai'], ['feedSaved', '보관', 'saved'], ['feedAdmin', '수집 현황', 'admin']];
+    ['feedRanks', '순위', 'ranks'], ['feedSns', 'SNS', 'sns'], ['feedOppai', '가슴', 'oppai'], ['feedSaved', '보관', 'saved'], ['feedAdmin', '수집 현황', 'admin']];
+const VIEW_KEYS = { ranks: ['kind', 'source', 'period'], sns: ['view', 'actor', 'name', 'author', 'translated', 'text'] };
 export function routeHash({ pane = 'home', actor = '', work = '', oppai = '', filter = {}, grid = false, q = '' } = {}) {
     if (pane === 'actors' && actor) return actorHash(actor);
     if (pane === 'works' && work) return `#work=${encodeURIComponent(work)}`;
@@ -108,6 +108,7 @@ export function routeHash({ pane = 'home', actor = '', work = '', oppai = '', fi
     if (pane === 'search') query.set('q', searchText(q));
     if (pane === 'posts' && grid) query.set('view', 'grid');
     if (pane === 'posts') for (const [key, value] of Object.entries(cleanFilter(filter))) query.set(key, value === true ? '1' : value);
+    if (Object.hasOwn(VIEW_KEYS, pane)) for (const key of VIEW_KEYS[pane]) if (filter[key]) query.set(key, filter[key]);
     return `#${query}`;
 }
 // 모르는 주소는 홈
@@ -120,6 +121,10 @@ export function routeFromHash(hash = '') {
     const oppai = (query.get('oppai') ?? '').trim();
     if (oppai) return { pane: 'oppai', oppai };
     const name = query.get('feed');
+    if (Object.hasOwn(VIEW_KEYS, name)) {
+        const filter = Object.fromEntries(VIEW_KEYS[name].filter(key => query.get(key)).map(key => [key, query.get(key)]));
+        return Object.keys(filter).length ? { pane: name, filter } : { pane: name };
+    }
     if (name === 'search') return { pane: name, q: searchText(query.get('q')) };
     if (name === 'explore' || name === 'posts') {
         const filter = Object.fromEntries(FILTER_KEYS.map(key => [key, query.get(key)]));
@@ -418,6 +423,12 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
             show('feedSearch');
             return showResults($('feedSearch'), explore, route.q);
         }
+        if (route.pane === 'ranks' || route.pane === 'sns') {
+            const ranks = route.pane === 'ranks';
+            const id = ranks ? 'feedRanks' : 'feedSns';
+            show(id);
+            return (ranks ? showRanks : showSns)($(id), { ...explore, go: people.go }, route.filter);
+        }
         if (route.actor) {
             show('feedActors', false);
             return openActor($('feedActors'), people, route.actor).catch(err => say(err.message, true));
@@ -450,6 +461,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
             $(id).hidden = id !== pane;
             const item = $('feedMenu').querySelector(`[data-pane=${id}]`);
             item.ariaCurrent = id === pane ? 'page' : null;
+            if (id === pane && matchMedia('(max-width:720px)').matches) item.scrollIntoView({ inline: 'nearest', block: 'nearest' });
         }
         // 홈에서는 오른쪽 칸을 그대로 옮겨 가로로 보여 준다.
         const slot = pane === 'feedHome' ? $('feedHomeTrends') : $('feed').querySelector('.portal');

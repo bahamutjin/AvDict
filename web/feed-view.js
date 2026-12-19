@@ -309,24 +309,32 @@ async function entitiesOf(run, list) {
     return readFeed(run, { posts: rows, actors: of('배우'), codes: of('품번') });
 }
 
+const pattern = word => `%${word.replace(/[%_\\]/g, ch => `\\${ch}`)}%`;
+const has = column => `${column} LIKE ? ESCAPE '\\'`;
+// 배우 결과와 글·SNS 검색이 같은 대표 이름을 쓴다. 글 쪽을 나눌 때도 배우 첫 쪽에 한정하지 않는다.
+const ACTOR_MATCH = `SELECT COALESCE(NULLIF(main, ''), ja) AS 대표 FROM 배우정보 WHERE ${has('ja')} OR ${has('ko')} OR ${has('main')}
+    UNION ALL SELECT COALESCE(NULLIF(m.main, ''), a.대표) FROM 배우_활동명 a LEFT JOIN 배우정보 m ON m.ja = a.대표
+        WHERE a.상태 = '확인' AND (${has('a.이름')} OR ${has('a.한국어명')})
+    UNION ALL SELECT COALESCE(NULLIF(m.main, ''), g.ja) FROM 가슴 g LEFT JOIN 배우정보 m ON m.ja = g.ja
+        WHERE ${has('g.ja')} OR ${has('g."사이트 이름"')} OR ${has('g.읽기')}`;
+// IN은 같은 값이 여럿이어도 한 번만 일치한다. 배우 카드 목록에서만 중복을 없앤다.
+const actorNames = matches => `WITH 대상(ja) AS (${matches})
+    SELECT ja FROM 대상 UNION ALL SELECT ja FROM 배우정보 WHERE main IN (SELECT ja FROM 대상)
+    UNION ALL SELECT a.이름 FROM 배우_활동명 a LEFT JOIN 배우정보 m ON m.ja = a.대표
+        WHERE a.상태 = '확인' AND COALESCE(NULLIF(m.main, ''), a.대표) IN (SELECT ja FROM 대상)`;
+
 // 종류별로 한 줄 더 읽어 다음 쪽 유무를 판단한다. 더 보기에서는 고른 종류만 다시 찾는다.
 export async function readSearch(run, { q = '', limit = 20, kind, offset = 0 } = {}) {
     const text = String(q).normalize('NFC').trim();
     if (!text) return { actors: [], works: [], posts: [] };
     const size = Math.min(20, Math.max(1, Math.trunc(Number(limit)) || 20));
     const start = Number.isSafeInteger(offset) && offset > 0 ? offset : 0;
-    const pattern = word => `%${word.replace(/[%_\\]/g, ch => `\\${ch}`)}%`;
     const like = pattern(text);
     const compact = pattern(text.replaceAll('-', '') || text);
-    const has = column => `${column} LIKE ? ESCAPE '\\'`;
     const code = column => has(`replace(${column}, '-', '')`);
     const numeric = /\d/.test(text);
     const queries = {
-        actors: [`SELECT COALESCE(NULLIF(main, ''), ja) FROM 배우정보 WHERE ${has('ja')} OR ${has('ko')} OR ${has('main')}
-            UNION SELECT COALESCE(NULLIF(m.main, ''), a.대표) FROM 배우_활동명 a LEFT JOIN 배우정보 m ON m.ja = a.대표
-                WHERE a.상태 = '확인' AND (${has('a.이름')} OR ${has('a.한국어명')})
-            UNION SELECT COALESCE(NULLIF(m.main, ''), g.ja) FROM 가슴 g LEFT JOIN 배우정보 m ON m.ja = g.ja
-                WHERE ${has('g.ja')} OR ${has('g."사이트 이름"')} OR ${has('g.읽기')} ORDER BY 1`, Array(8).fill(like)],
+        actors: [`SELECT DISTINCT 대표 FROM (${ACTOR_MATCH}) ORDER BY 1`, Array(8).fill(like)],
         // 같은 품번이 여럿이면 한 번만 센다. 가슴 출연작의 제목은 하나로 일치할 때만 표시용으로 쓴다.
         works: [`SELECT 품번, CASE WHEN COUNT(DISTINCT NULLIF(제목, '')) = 1 THEN MAX(제목) END FROM (
             SELECT 품번, '' AS 제목 FROM 작품정보 WHERE ${code('품번')} OR ${has('"한국어 제목"')} OR ${has('"일본어 제목"')}
@@ -334,9 +342,11 @@ export async function readSearch(run, { q = '', limit = 20, kind, offset = 0 } =
             ${numeric ? `UNION ALL SELECT 품번, 제목 FROM 가슴_작품 WHERE ${code('품번')}` : ''}
             ) GROUP BY 품번 ORDER BY 품번`, [compact, like, like, compact, ...(numeric ? [compact] : [])]],
         posts: [`SELECT ${POST_COLUMNS} FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인
-            WHERE g.상태 = '읽음' AND (${has('g.제목')} ${numeric ? `OR ${code('g.제목')} OR g.주소 IN
+            WHERE g.상태 = '읽음' AND (${has('g.제목')} OR g.주소 IN
+                (SELECT "게시글 주소" FROM 게시글_태그 WHERE 종류 = '배우' AND 값 IN (${actorNames(ACTOR_MATCH)}))
+                ${numeric ? `OR ${code('g.제목')} OR g.주소 IN
                 (SELECT "게시글 주소" FROM 게시글_태그 WHERE 종류 = '품번' AND ${code('값')})` : ''})
-            ORDER BY g."글 날짜" DESC, g.주소 DESC`, [like, ...(numeric ? [compact, compact] : [])]],
+            ORDER BY g."글 날짜" DESC, g.주소 DESC`, [...Array(9).fill(like), ...(numeric ? [compact, compact] : [])]],
     };
     const keys = Object.keys(queries).filter(key => !kind || key === kind);
     if (!keys.length) throw new Error('검색 종류를 확인하세요.');
@@ -535,12 +545,14 @@ export async function readActor(run, { ja }) {
     if (!actor) {
         // 어디에도 없는 이름이면 빈 프로필을 만들지 않는다(앞에서 찾으면 뒤 표는 읽지 않는다).
         const [known] = (await run([[`SELECT 1 FROM 배우정보 WHERE ja = ? UNION ALL SELECT 1 FROM 가슴 WHERE ja = ?
-            UNION ALL SELECT 1 FROM 배우_활동명 WHERE 이름 = ? UNION ALL SELECT 1 FROM 작품_배우 WHERE ja = ? LIMIT 1`, [ja, ja, ja, ja]]])).map(values);
+            UNION ALL SELECT 1 FROM 배우_활동명 WHERE 이름 = ? UNION ALL SELECT 1 FROM 작품_배우 WHERE ja = ?
+            UNION ALL SELECT 1 FROM 배우_SNS글 WHERE ja = ? UNION ALL SELECT 1 FROM 배우_반응 WHERE ja = ?
+            UNION ALL SELECT 1 FROM 순위_기록 WHERE 종류 = '배우' AND 값 = ? LIMIT 1`, Array(7).fill(ja)]])).map(values);
         if (known.length) actor = (await entitiesOf(run, [['배우', ja]])).actors.find(item => item.ja === ja);
     }
     if (!actor) throw new Error('배우를 찾지 못했습니다.');
     const names = JSON.stringify([ja, ...actor.names.map(name => name.ja)]);
-    const [titles, covers, ltx, followed, [[oppaiJa] = []], cast] = (await run([
+    const [titles, covers, ltx, followed, [[oppaiJa] = []], cast, [[tweets, translated]]] = (await run([
         [`SELECT w.품번, w."한국어 제목", w."일본어 제목", w.발매일 FROM 작품_배우 c JOIN 작품정보 w ON w.품번 = c.품번
             WHERE c.ja IN (SELECT value FROM json_each(?)) ORDER BY w.발매일 DESC LIMIT 60`, [names]],
         [`SELECT i.품번, i.경로 FROM 작품_이미지 i WHERE i.종류 = '표지' AND i.품번 IN (SELECT c.품번 FROM 작품_배우 c WHERE c.ja IN (SELECT value FROM json_each(?)))`, [names]],
@@ -550,7 +562,9 @@ export async function readActor(run, { ja }) {
         [`SELECT ja FROM 가슴 WHERE ja IN (SELECT value FROM json_each(?))
             UNION ALL SELECT g.ja FROM 가슴 g JOIN 배우정보 m ON m.ja = g.ja WHERE m.main = ? LIMIT 1`, [names, ja]],
         ['SELECT 품번, ja FROM 작품_배우 WHERE 품번 IN (SELECT c.품번 FROM 작품_배우 c WHERE c.ja IN (SELECT value FROM json_each(?)))', [names]],
+        [`SELECT COUNT(*), COUNT(NULLIF(번역, '')) FROM 배우_SNS글 WHERE ja IN (${actorNames('SELECT ?')})`, [ja]],
     ])).map(values);
+    actor.tweets = { total: Number(tweets), translated: Number(translated) };
     const cover = new Map(covers.map(([code, path]) => [code, path]));
     const marked = new Set(ltx.flat());
     actor.followed = followed.length > 0;
@@ -753,4 +767,89 @@ export async function readCollection(run) {
         pending, conflicts, sources: sources.map(([url, name, collector]) => ({ url, name, collector })),
         empty: empty.map(([url, title, site, date]) => ({ url, title, site, date })),
     };
+}
+
+// 사이트 순위와 언급 순위를 한 번에 읽는다. 언급 수는 홈과 같이 대표 이름으로 합친다.
+export async function readRanks(run) {
+    const [result] = await run([[`SELECT r.종류, r.값, r.출처, r.기간, r.순위, r.코멘트, r.url,
+        CASE WHEN r.종류 = '배우' THEN COALESCE(NULLIF(m.ko, ''), p.ko)
+            ELSE COALESCE(NULLIF(w."한국어 제목", ''), w."일본어 제목") END AS 제목,
+        CASE WHEN r.종류 = '배우' THEN COALESCE((SELECT i.경로 FROM 배우_이미지 i
+            WHERE i.ja = r.값 AND i.종류 IN ('프로필','갤러리','순위') AND i.경로 <> ''
+            ORDER BY CASE i.종류 WHEN '프로필' THEN 0 WHEN '갤러리' THEN 1 ELSE 2 END, i.순서, i.날짜 DESC LIMIT 1), g."얼굴 사진")
+            ELSE (SELECT i.경로 FROM 작품_이미지 i WHERE i.품번 = r.값 AND i.종류 = '표지' ORDER BY i.순서 LIMIT 1) END AS 사진
+        FROM (
+            SELECT h.종류, COALESCE(NULLIF(a.main, ''), h.값) AS 값, h.출처, h.기간, h.순위, h.코멘트, h."출처 주소" AS url
+            FROM 순위_기록 h LEFT JOIN 배우정보 a ON h.종류 = '배우' AND a.ja = h.값
+            UNION ALL
+            SELECT v.종류, COALESCE(NULLIF(a.main, ''), v.값), '언급 순위', '최근 30일',
+                ROW_NUMBER() OVER (PARTITION BY v.종류 ORDER BY SUM(v."최근 30일 글 수") DESC, SUM(v."전체 글 수") DESC, COALESCE(NULLIF(a.main, ''), v.값)),
+                '최근 30일 글 ' || SUM(v."최근 30일 글 수") || '개', ''
+            FROM 언급_순위 v LEFT JOIN 배우정보 a ON v.종류 = '배우' AND a.ja = v.값
+            GROUP BY 1, 2 HAVING SUM(v."최근 30일 글 수") > 0
+        ) r LEFT JOIN 배우정보 m ON r.종류 = '배우' AND m.ja = r.값
+        LEFT JOIN 배우정보_프로필 p ON r.종류 = '배우' AND p.ja = r.값
+        LEFT JOIN 가슴 g ON r.종류 = '배우' AND g.ja = r.값
+        LEFT JOIN 작품정보 w ON r.종류 = '품번' AND w.품번 = r.값
+        ORDER BY r.순위, r.값`]]);
+    return values(result).map(([kind, value, source, period, rank, comment, url, title, image]) =>
+        ({ kind, value, source: source || '출처 미상', period: period || '기간 미상', rank: Number(rank), comment, url, title, image }));
+}
+
+// 마스터에 없는 예전 활동명만 확인된 대표로 보낸다. 미등록 이름도 원문에서 빼지 않는다.
+const SNS_ACTOR = `COALESCE(NULLIF(m.main, ''), m.ja, (
+    SELECT COALESCE(NULLIF(b.main, ''), n.대표) FROM 배우_활동명 n LEFT JOIN 배우정보 b ON b.ja = n.대표
+    WHERE n.이름 = t.ja AND n.상태 = '확인' AND n.구분 <> '현재' LIMIT 1), t.ja)`;
+// 등록된 X 계정이 없거나 작성 계정이 비었으면 본인·팬 어느 쪽에도 넣지 않는다.
+const X_ACCOUNT = `SELECT 1 FROM 배우정보_SNS s WHERE s.ja IN (t.ja, ${SNS_ACTOR}) AND s.종류 = 'X' AND s.계정 <> ''`;
+const X_AUTHOR = `CASE WHEN t.계정 = '' THEN ''
+    WHEN EXISTS (${X_ACCOUNT} AND s.계정 = t.계정 COLLATE NOCASE) THEN 'own'
+    WHEN EXISTS (${X_ACCOUNT}) THEN 'fan' ELSE '' END`;
+
+// 날짜와 rowid를 함께 써서 같은 날 쓴 글과 날짜가 빈 글도 건너뛰지 않는다.
+export async function readSns(run, { view, actor, name, author, translated, text, before, limit = 30 } = {}) {
+    const summary = view === 'summary';
+    const date = summary ? 't.갱신일' : 't.날짜';
+    const size = Math.min(60, Math.max(1, Math.trunc(Number(limit)) || 30));
+    const where = [];
+    const args = [];
+    if (before) {
+        where.push(`(${date}, t.rowid) < (?, ?)`);
+        args.push(String(before.date), Number(before.id));
+    }
+    if (actor) {
+        where.push(`${SNS_ACTOR} = ?`);
+        args.push(actor);
+    } else if (name) {
+        where.push(`(${SNS_ACTOR} IN (${ACTOR_MATCH}) OR ${has('t.ja')} OR ${has('p.ko')})`);
+        args.push(...Array(10).fill(pattern(String(name).normalize('NFC').trim())));
+    }
+    if (!summary) {
+        if (translated === '1' || translated === true) where.push("t.번역 <> ''");
+        if (author === 'own' || author === 'fan') {
+            where.push(`${X_AUTHOR} = ?`);
+            args.push(author);
+        }
+        if (text) {
+            where.push(`(${has('t.원문')} OR ${has('t.번역')})`);
+            args.push(...Array(2).fill(pattern(String(text).normalize('NFC').trim())));
+        }
+    }
+    const fields = summary ? 't.소식, t.반응, t."글 수", t.날짜'
+        : `t.작성자, t.계정, t.원문, t.번역, t."출처 주소", ${X_AUTHOR} AS 구분`;
+    const [result] = await run([[`SELECT t.rowid, ${date}, ${SNS_ACTOR} AS 대표, COALESCE(NULLIF(a.ko, ''), p.ko) AS 이름, ${fields}
+        FROM ${summary ? '배우_반응' : '배우_SNS글'} t LEFT JOIN 배우정보 m ON m.ja = t.ja
+        LEFT JOIN 배우정보 a ON a.ja = ${SNS_ACTOR} LEFT JOIN 배우정보_프로필 p ON p.ja = ${SNS_ACTOR}
+        ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${date} DESC, t.rowid DESC LIMIT ?`, [...args, size + 1]]]);
+    const rows = values(result);
+    const items = rows.slice(0, size).map(([id, date, ja, ko, ...rest]) => {
+        if (summary) {
+            const [news, mood, total, latest] = rest;
+            return { ja, ko, date, news, mood, total: Number(total), latest };
+        }
+        const [name, account, original, translation, url, author] = rest;
+        return { ja, ko, date, name, account, original, translation, url, author };
+    });
+    const next = rows.length > size ? { date: rows[size - 1][1], id: rows[size - 1][0] } : null;
+    return { items, next };
 }

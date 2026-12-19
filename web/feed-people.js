@@ -518,7 +518,7 @@ function profileView(state, { actor, works = [], posts = [] }) {
         rows.length > 0 && block('프로필', make('dl', { className: 'fp-table' }, ...rows.flatMap(([label, value]) => [make('dt', { textContent: label }), make('dd', { textContent: value })]))),
         oppaiBlock(ctx, actor.oppai),
         gallery,
-        reactionBlock(actor.reaction),
+        reactionBlock(ctx, actor),
         ranks.length > 0 && block('순위', make('div', { className: 'fp-links' }, ...ranks.map(rank => make('span', { className: 'fp-badge', textContent: rankLabel(rank), title: rank.comment ?? '' }))),
             rankHistory(actor.ranks)),
         workGrid,
@@ -558,14 +558,16 @@ function workCard(ctx, work) {
 }
 
 // 소식·팬 반응 요약과 X 게시물(본인 글은 앞에, 표시를 붙여)
-function reactionBlock(reaction) {
-    if (!reaction) return null;
+function reactionBlock(ctx, { ja, reaction, tweets }) {
+    reaction ??= {};
     const lines = [['소식', reaction.news], ['팬 반응', reaction.mood]].filter(([, text]) => text);
     const posts = sortReactionPosts(reaction.posts ?? []);
-    if (!lines.length && !posts.length) return null;
+    if (!lines.length && !posts.length && !tweets?.total) return null;
     return block('팬 반응', make('div', { className: 'fp-reaction' },
         ...lines.flatMap(([label, text]) => [make('h4', { textContent: label }), make('p', { textContent: text })]),
         make('small', { textContent: [reaction.total ? `X 게시물 ${Number(reaction.total).toLocaleString('ko')}개 요약` : '', reaction.date].filter(Boolean).join(' · ') }),
+        tweets?.total > 0 && button('이 배우의 X 게시물 전체 보기', () => ctx.go({ pane: 'sns', filter: { actor: ja } }), { className: 'hash' }),
+        tweets?.total > 0 && make('small', { textContent: `전체 ${tweets.total.toLocaleString('ko')}개 · 번역 있음 ${tweets.translated.toLocaleString('ko')}개` }),
         posts.length > 0 && make('ul', {}, ...posts.map(({ name, account, date, original, text, url, own }) => make('li', {},
             own && make('span', { className: 'fp-badge', textContent: '본인' }), ' ',
             make('span', { textContent: text, title: original ?? '' }),
