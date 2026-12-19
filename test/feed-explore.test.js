@@ -1,8 +1,7 @@
 import { expect, it } from 'vitest';
-import { byViews, filterTiles, groupDigests, pastPeriod, periodStart, PERIODS, postMeta, searchText, siteNames, tileCaption } from '../web/feed-explore.js';
+import { filterTiles, groupDigests, PERIODS, postMeta, searchText, tileCaption } from '../web/feed-explore.js';
 
 const post = (url, props) => ({ url, site: '코네', date: '2026-12-17 09:00', title: '', image: `img/${url}.jpg`, views: null, likes: null, comments: null, ltx: false, actors: [], codes: [], ...props });
-const today = '2026-12-17';
 const posts = [
     post('a', { site: '코네', views: 10, codes: ['ABC-001'] }),
     post('b', { site: '메모리레인', date: '2026-12-05', ltx: true }),
@@ -11,40 +10,10 @@ const posts = [
 ];
 const urls = list => list.map(item => item.url);
 
-it('기간 시작일을 날짜로 셈한다', () => {
+it('사진 격자는 서버 순서 그대로, 사진이 없거나 깨진 글은 뺀다', () => {
     expect(PERIODS.map(([value]) => value)).toEqual(['', '7', '30']);
-    expect(periodStart('', today)).toBe('');
-    expect(periodStart('7', today)).toBe('2026-12-10');
-    expect(periodStart('30', today)).toBe('2026-11-17');
-});
-
-it('이미지 없는 글은 빼고 사이트·기간·LTX로 거른다', () => {
     expect(urls(filterTiles(posts))).toEqual(['a', 'b', 'd']);
-    expect(urls(filterTiles(posts, { site: '코네' }))).toEqual(['a']);
-    expect(urls(filterTiles(posts, { days: '7', today }))).toEqual(['a']);
-    expect(urls(filterTiles(posts, { days: '30', today }))).toEqual(['a', 'b', 'd']);
-    expect(urls(filterTiles(posts, { ltx: true }))).toEqual(['b']);
-    // 품번이 LTX 작품이어도 LTX 글
-    expect(urls(filterTiles(posts, { ltx: true, workBy: new Map([['ABC-001', { ltx: true }]]) }))).toEqual(['a', 'b']);
-});
-
-it('못 읽은 사진의 글은 격자에 다시 넣지 않는다', () => {
-    const broken = new Set(['img/a.jpg', 'img/d.jpg']);
-    expect(urls(filterTiles(posts, { broken }))).toEqual(['b']);
-    expect(urls(filterTiles(posts, { site: '코네', broken }))).toEqual([]);
-    expect(urls(filterTiles(posts, { broken: new Set() }))).toEqual(['a', 'b', 'd']);
-});
-
-it('가장 오래된 글이 기간보다 앞이면 더 읽지 않는다', () => {
-    expect(pastPeriod(posts, '7', today)).toBe(true);
-    expect(pastPeriod(posts, '', today)).toBe(false);
-    expect(pastPeriod(posts.slice(0, 1), '7', today)).toBe(false);
-    expect(pastPeriod([], '7', today)).toBe(false);
-});
-
-it('사이트 이름 목록과 조회 순', () => {
-    expect(siteNames(posts)).toEqual(['메모리레인', '에누키', '코네']);
-    expect(urls(byViews([post('x', { views: 3 }), post('y'), post('z', { views: 0 }), post('w', { views: 9 })]))).toEqual(['w', 'x', 'z', 'y']);
+    expect(urls(filterTiles(posts, new Set(['img/a.jpg', 'img/d.jpg'])))).toEqual(['b']);
 });
 
 it('타일 띠는 첫 배우의 한국어명, 사이트, 조회 수', () => {

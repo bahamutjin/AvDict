@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { feedSchema } from '../web/feed-schema.js';
-import { postFolder, postImages, readActor, readActorPage, readConflicts, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, readWorkDetail, readWorkList, workRating } from '../web/feed-view.js';
+import { postFolder, postImages, readActor, readActorPage, readCollection, readConflicts, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, readWorkDetail, readWorkList, workRating } from '../web/feed-view.js';
 import { expiryOf, seenLabel } from '../web/feed-tab.js';
 import { scoreLines } from '../web/portal-sheet.js';
 
@@ -450,4 +450,59 @@ it('작품 상세의 첫 글 묶음 뒤로는 같은 품번으로 거른 다음 
     const rest = await readFeedPage(run, { filter, before: page.next });
     expect(rest.posts.map(p => p.url)).toEqual(['p21']);
     expect(rest.next).toBeNull();
+});
+
+it('전체 검색은 사진 없는 글과 하이픈 없는 품번, 예전 이름을 찾고 종류별로 20개씩 넘긴다', async () => {
+    const { db, run } = memory();
+    for (let i = 0; i < 21; i++) {
+        const code = 'TEST-' + (100 + i);
+        db.prepare('INSERT INTO 작품정보 (품번) VALUES (?)').run(code);
+        db.prepare('INSERT INTO 배우정보 (ja) VALUES (?)').run('TEST' + i);
+        db.prepare(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태) VALUES (?, 't', ?, '', '읽음')`).run(code, code);
+    }
+    db.exec(`INSERT INTO 배우_활동명 (대표, 이름, 한국어명, 구분, 상태) VALUES ('TEST0', '旧名', '예전 이름', '예전 활동명', '확인');
+        INSERT INTO 게시글_태그 VALUES ('TEST-101', '품번', 'TEST-100', '');
+        INSERT INTO 가슴_작품 (ja, 품번) VALUES ('A', 'TEST-100'), ('B', 'TEST-100')`);
+    for (const q of ['旧名', '예전 이름']) expect((await readSearch(run, { q })).actors[0].ja).toBe('TEST0');
+    const exact = await readSearch(run, { q: 'test100' });
+    expect(exact.posts.map(p => p.url)).toEqual(['TEST-101', 'TEST-100']);
+    expect(exact.works.map(w => w.code)).toEqual(['TEST-100']);
+    const first = await readSearch(run, { q: 'test' });
+    for (const kind of ['actors', 'works', 'posts']) {
+        expect(first[kind]).toHaveLength(20);
+        const last = await readSearch(run, { q: 'test', kind, offset: first.next[kind] });
+        expect(last[kind]).toHaveLength(1);
+        expect(last.next[kind]).toBeNull();
+        const key = item => item.url || item.code || item.ja;
+        expect(new Set([...first[kind], ...last[kind]].map(key)).size).toBe(21);
+    }
+});
+
+it('수집 현황은 읽음, 처음 확인한 시각, 건너뜀, 정리 실패와 태그 없는 전체 글 수를 구분한다', async () => {
+    const { db, run } = memory();
+    db.exec(`INSERT INTO 사이트 (도메인, 이름) VALUES ('none', '빈 사이트');
+        INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "찾은 날", "읽은 날", "글 날짜", "대표 이미지", 분류) VALUES
+        ('1','t','하나','','읽음',date('now','+8 hours'),'2026-01-03',date('now','+9 hours'),'a.png','소식'),
+        ('2','t','둘','','읽음',date('now','+9 hours','-6 days'),'2026-01-02','2000-01-01','','소식'),
+        ('3','t','셋','','새 글',date('now','+9 hours'),NULL,'','',''),
+        ('4','t','','','건너뜀','','2026-01-04','','','');
+        INSERT INTO 게시글_확인 VALUES ('1',datetime('now','+8 hours'),datetime('now','+9 hours'),1),
+            ('2',datetime('now','+8 hours'),datetime('now','+9 hours'),1);
+        INSERT INTO 게시글_정리 ("게시글 주소", 종류, 값, "정리한 곳") VALUES ('1','배우','A','실패'), ('1','배우','B','실패');
+        INSERT INTO 게시글_태그 VALUES ('1','품번','ABC-001',''), ('1','품번','FC2-002','');
+        INSERT INTO 품번_속성 (품번, 속성) VALUES ('ABC-001','LTX');
+        INSERT INTO 배우_SNS글 (ja, 계정, 원문, 번역) VALUES ('A','a','글1','번역'),('A','a','글2','');
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<101)
+            INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태) SELECT 'p'||i, 'b', '글', '', '읽음' FROM n;
+        PRAGMA query_only=ON;`);
+    let calls = 0;
+    const { status, empty } = await readCollection(batch => { calls++; return run(batch); });
+    expect(calls).toBe(1);
+    expect(status).toMatchObject({ totals: { posts: 105, tweets: 2, translated: 1 }, waiting: { works: 1, untagged: 102 }, read: 103, fresh: 1, attention: 104 });
+    expect(empty).toHaveLength(100);
+    expect(status.sites.find(s => s.domain === 't')).toMatchObject({ week: 2, read: 2, lastRead: '2026-01-04', unread: 1, skipped: 1, failed: 2 });
+    expect(status.sites.find(s => s.domain === 'none').total).toBe(0);
+    for (const filter of [{ fresh: true }, { site: 't', category: '소식', grid: true, days: 7, ltx: true }]) {
+        expect((await readFeedPage(run, { filter })).posts.map(p => p.url)).toEqual(['1']);
+    }
 });

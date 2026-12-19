@@ -134,17 +134,17 @@ main:has(#feed:not([hidden])){max-width:1600px;padding-inline:clamp(12px,2vw,32p
 #feed .fp-ranks th,#feed .fp-ranks td{padding:4px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}
 #feed .fp-ranks th{color:var(--soft);font-weight:400;white-space:nowrap}#feed .fp-ranks td:nth-child(-n+3){white-space:nowrap}#feed .fp-ranks a{color:var(--main)}
 #feed .portal{display:grid;grid-template-columns:170px minmax(0,1fr) 250px;gap:24px;align-items:start}
-#feed .menu{position:sticky;top:12px;display:flex;flex-direction:column;gap:4px}
+#feed .menu{position:sticky;top:72px;display:flex;flex-direction:column;gap:4px}
 #feed .menu button{text-align:left;background:none;border-color:transparent}
 #feed .menu button[aria-current=page]{background:var(--main);border-color:var(--main);color:var(--on);font-weight:600}
 #feed section>h2,#feedTrending h2{margin:0 0 12px;font-size:18px}
-#feedHome>.bar{justify-content:flex-end;margin-bottom:8px}#feedFilter{flex:1 1 100%;margin:0;font-weight:600}
+#feedPosts>.bar{justify-content:flex-end;margin-bottom:8px}#feedFilter{flex:1 1 100%;margin:0;font-weight:600}
 #feedFilters{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px}
 #feedFilters select{width:auto;max-width:100%;margin:0;padding:4px 8px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:var(--radius)}
 #feedFilters label,#feedPeriod{display:inline-flex;align-items:center;gap:4px}
-#feed #feedPeriod button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:var(--on);font-weight:600}
-#feedAdmin>.bar{margin-bottom:12px}#feedSources{color:var(--soft)}
-#feedTrending{position:sticky;top:12px;display:flex;flex-direction:column;gap:16px;height:calc(100vh - 100px)}#feedTrending>section{flex:1 1 0;min-height:0;overflow-y:auto}#feedTrending ol{margin:0;padding:0;list-style:none}#feed #feedTrending li{padding:0;border:0}
+#feed :is(#feedPeriod,#feedView) button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:var(--on);font-weight:600}
+#feedManage>.bar{margin-bottom:12px}#feedSources{color:var(--soft)}
+#feedTrending{position:sticky;top:72px;display:flex;flex-direction:column;gap:16px;height:calc(100vh - 100px)}#feedTrending>section{flex:1 1 0;min-height:0;overflow-y:auto}#feedTrending ol{margin:0;padding:0;list-style:none}#feed #feedTrending li{padding:0;border:0}
 #feedTrending .who{display:flex;gap:10px;align-items:center;width:100%;min-height:0;padding:6px;text-align:left;background:none;border-color:transparent}
 #feedTrending .who img,#feedTrending .blank{flex:none;width:44px;height:44px;border-radius:var(--pill);object-fit:cover;background:var(--field)}
 #feedTrending .blank{display:grid;place-items:center;color:var(--soft)}#feedTrending .who small{display:block;color:var(--soft);font-size:13px}
@@ -156,8 +156,8 @@ main:has(#feed:not([hidden])){max-width:1600px;padding-inline:clamp(12px,2vw,32p
 #feed[data-columns="1"]{--cols:1;--card-scale:1.3;--grid-scale:1.8}
 #feed[data-columns="2"]{--cols:2;--card-scale:1.12;--grid-scale:1.3}
 #feed[data-columns="3"]{--cols:3}
-#feedCards{display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));gap:16px;align-items:start}
-#feed[data-columns="1"] #feedCards{max-width:900px;margin:0 auto}
+#feed .post-list{display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));gap:16px;align-items:start}
+#feed[data-columns="1"] :is(.post-list,#feedCards){max-width:900px;margin:0 auto}
 #feedEnd{height:1px}
 #feed .card{display:flex;flex-direction:column;gap:calc(8px*var(--card-scale));padding:calc(14px*var(--card-scale));background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);font-size:calc(15px*var(--card-scale));overflow-wrap:anywhere}
 #feed h2{margin:0;font-size:17px;line-height:1.35}#feed .card h2{font-size:calc(17px*var(--card-scale))}
@@ -205,16 +205,42 @@ main:has(#feed:not([hidden])){max-width:1600px;padding-inline:clamp(12px,2vw,32p
 #feedViewer img,#feedViewer video{display:block;width:100%;height:min(76vh,900px);object-fit:contain}
 #feedViewer [hidden]{display:none}
 #feedViewer .bar{justify-content:center;margin:12px 0 0}
+html:has(#feed:not([hidden])){scroll-padding-top:64px}
+#feedFind{position:sticky;top:0;z-index:3;background:var(--bg);padding:8px 0;margin-bottom:12px;flex-wrap:nowrap}#feedQuery{flex:1 1 auto;width:100%}#feedFind button{flex:none}
+#feedSearch h2{overflow-wrap:anywhere}
+#feed:is([data-pane=feedHome],[data-pane=feedAdmin]) .center{grid-column:2/-1}
+#feed[data-pane=feedAdmin] #feedTrending{display:none}
+#feed .numbers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr));gap:8px}
+#feed .numbers>*{display:grid;gap:3px;text-align:left;padding:12px;background:var(--field);border:1px solid var(--line);border-radius:var(--radius);font-size:14px}
+#feed .numbers strong{font-size:22px;font-variant-numeric:tabular-nums}
+#feedOverview .numbers{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media(max-width:1100px){#feedOverview .numbers{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#feedOverview strong,#feed .status-link{color:var(--main)}
+#feed .status-link{background:none;padding:0;border:0;text-align:left;font-size:14px}
+#feedOverview small{display:block;color:var(--soft)}#feedOverview button:hover{border-color:var(--main);text-decoration:underline}
+#feedStatus table{min-width:max-content;font-size:14px;font-variant-numeric:tabular-nums}
+#feedStatus td,#feedStatus th{vertical-align:middle;text-align:right;white-space:nowrap;padding:8px}
+#feedStatus th:first-child{text-align:left;position:sticky;left:0;background:var(--bg)}
+#feedStatus tbody tr{cursor:pointer}#feedStatus tbody tr:hover,#feedStatus tbody tr:hover th{background:var(--field)}
+#feedStatus small{color:var(--soft)}#feedAdmin h3{font-size:16px;margin:20px 0 8px}
+#feedHomeTrends #feedTrending{position:static;height:auto;margin:8px 0 20px;gap:16px}
+#feedHomeTrends #feedTrending section{flex:none;overflow:visible}
+#feedHomeTrends #feedTrending ol{display:flex;overflow-x:auto;gap:8px;padding-bottom:4px}
+#feedHomeTrends #feedTrending li{flex:none;width:196px}
+#feedHomeTrends .body{display:none}
+#feedHomeTrends .who:hover{background:var(--field)}
 @media(max-width:1100px){#feed .portal{grid-template-columns:150px minmax(0,1fr)}#feed .menu{grid-row:1/span 2}
 #feedTrending{position:static;grid-column:2;grid-row:1;gap:8px;height:auto;min-width:0}#feed .center{grid-column:2;grid-row:2}
-#feed:not([data-pane=feedHome]) #feedTrending{display:none}#feedTrending>section{flex:none;overflow:visible}#feedTrending h2{margin-bottom:4px;font-size:15px}
+#feed:not([data-pane=feedPosts]) .portal>#feedTrending{display:none}#feedTrending>section{flex:none;overflow:visible}#feedTrending h2{margin-bottom:4px;font-size:15px}
 #feedTrending ol{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px}#feed #feedTrending li{flex:none;width:190px}#feedTrending .body{display:none}}
 /* 3열이 좁아지면 2열로 */
 @media(max-width:960px){#feed[data-columns="3"]{--cols:2}}
 /* 좁은 화면: 메뉴는 아래 막대, 카드는 1열 */
-@media(max-width:720px){#feed{padding:8px 8px 72px}#feed .portal{grid-template-columns:minmax(0,1fr)}#feedTrending,#feed .center{grid-column:1}
-#feed .menu{position:fixed;inset:auto 0 0 0;z-index:5;flex-direction:row;padding:4px;background:var(--bg);border-top:1px solid var(--line)}
-#feed .menu button{flex:1;padding:0 4px;font-size:13px;text-align:center}#feed .looks{bottom:56px}#feed[data-columns] #feedCards{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){#feed:is([data-pane=feedHome],[data-pane=feedAdmin]) .center{grid-column:1}
+#feedFind button{padding:0 8px;font-size:14px}#feed .numbers{grid-template-columns:repeat(3,minmax(0,1fr))}#feed .numbers>*{padding:7px;font-size:13px}#feed .numbers strong{font-size:18px}
+#feed{padding:8px 8px 72px}#feed .portal{grid-template-columns:minmax(0,1fr)}#feedTrending,#feed .center{grid-column:1}
+#feed .menu{position:fixed;overflow-x:auto;inset:auto 0 0 0;z-index:5;flex-direction:row;padding:4px;background:var(--bg);border-top:1px solid var(--line)}
+#feed .menu button{flex:1 0 auto;white-space:nowrap;padding:0 10px;font-size:13px;text-align:center}#feed .looks{bottom:56px}#feed[data-columns] .post-list{grid-template-columns:minmax(0,1fr)}}
 td button{white-space:nowrap;min-height:32px;padding:0 10px;font-size:14px}
 details{margin-top:20px;color:var(--soft)}
 li{overflow-wrap:anywhere}
@@ -316,10 +342,22 @@ li{overflow-wrap:anywhere}
   </section>
 </div>
 <div id="feed" role="tabpanel" aria-labelledby="tabFeed" hidden>
+  <form id="feedFind" role="search" aria-label="포털 전체 검색">
+    <input id="feedQuery" type="search" aria-label="전체 검색" placeholder="배우명, 품번, 제목으로 전체 검색" required>
+    <button type="submit" class="main">검색</button>
+    <button type="button" id="feedReload" title="저장된 자료를 다시 읽습니다">새로고침</button>
+  </form>
   <div class="portal">
     <nav id="feedMenu" class="menu" aria-label="피드 메뉴"></nav>
     <div class="center">
-      <section id="feedHome" aria-label="글">
+      <section id="feedHome" aria-label="홈" hidden>
+        <div id="feedOverview" role="status">수집 현황을 읽는 중입니다.</div>
+        <div id="feedHomeTrends"></div>
+        <h2>최근 글</h2>
+        <div id="feedRecent"></div>
+      </section>
+      <section id="feedSearch" aria-label="검색 결과" hidden></section>
+      <section id="feedPosts" aria-label="글" hidden>
         <div class="bar">
           <div id="feedFilters" role="group" aria-label="글 거르기">
             <select id="feedSite" aria-label="사이트"></select>
@@ -327,28 +365,34 @@ li{overflow-wrap:anywhere}
             <span id="feedPeriod" role="group" aria-label="기간"></span>
             <label><input type="checkbox" id="feedLtx"> LTX만</label>
           </div>
-          <button type="button" id="feedReload" title="저장된 자료를 다시 읽습니다">새로고침</button>
+          <div id="feedView" role="group" aria-label="글 보기">
+            <button type="button" class="tag" id="feedCardView">카드</button>
+            <button type="button" class="tag" id="feedGridView">사진 격자</button>
+          </div>
           <p id="feedFilter" hidden><span></span> <button type="button" id="feedFilterClear" class="tag">전체 보기</button></p>
         </div>
         <p id="feedCount" role="status"></p>
         <div id="feedCards"></div>
         <div id="feedEnd"></div>
       </section>
-      <section id="feedExplore" aria-label="탐색" hidden></section>
       <section id="feedActors" aria-label="배우" hidden></section>
       <section id="feedWorks" aria-label="작품" hidden></section>
       <section id="feedOppai" aria-label="가슴" hidden></section>
-      <section id="feedSaved" aria-label="저장" hidden></section>
-      <section id="feedAdmin" aria-label="수집 관리" hidden>
-        <h2>수집 관리</h2>
-        <div class="bar">
-          <button type="button" id="feedCollect" class="main" title="등록한 사이트의 목록에서 새 글을 가져옵니다. 코네(kone.gg)는 이번에는 제외합니다">새 글 가져오기</button>
-          <button type="button" id="feedStop" disabled>중지</button>
-          <span id="feedSources"></span>
+      <section id="feedSaved" aria-label="보관" hidden></section>
+      <section id="feedAdmin" aria-label="수집 현황" hidden>
+        <h2>수집 현황</h2>
+        <div id="feedStatus" role="status">수집 현황을 읽는 중입니다.</div>
+        <div id="feedManage" hidden>
+          <h3>수집 관리</h3>
+          <div class="bar">
+            <button type="button" id="feedCollect" class="main" title="등록한 사이트의 목록에서 새 글을 가져옵니다. 코네(kone.gg)는 이번에는 제외합니다">새 글 가져오기</button>
+            <button type="button" id="feedStop" disabled>중지</button>
+            <span id="feedSources"></span>
+          </div>
+          <details id="feedNames" hidden><summary></summary><ul></ul></details>
+          <details id="feedConflicts" hidden><summary></summary><table><thead><tr><th>이름/품번</th><th>저장된 값</th><th>글의 값</th><th>출처</th></tr></thead><tbody></tbody></table></details>
+          <details id="feedEmpty" hidden><summary></summary><ul></ul></details>
         </div>
-        <details id="feedNames" hidden><summary></summary><ul></ul></details>
-        <details id="feedConflicts" hidden><summary></summary><table><thead><tr><th>이름/품번</th><th>저장된 값</th><th>글의 값</th><th>출처</th></tr></thead><tbody></tbody></table></details>
-        <details id="feedEmpty" hidden><summary></summary><ul></ul></details>
       </section>
     </div>
     <aside id="feedTrending" aria-label="요즘 뜨는 배우와 작품">
