@@ -1,5 +1,5 @@
 // 피드의 배우 목록·배우 프로필·저장·팔로우 화면. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
-// ctx = { api(path, body) → Promise(json), postCard(post, focus?) → HTMLElement(focus { kind, value }: 그 배우·품번의 소개 문장을 앞에), showHome(filter), openOppai(ja), cache?: { read(key), write(key, data) },
+// ctx = { api(path, body) → Promise(json), postCard(post, focus?) → HTMLElement(focus { kind, value }: 그 배우·품번의 소개 문장을 앞에), showHome(filter), openWork(code), openOppai(ja), cache?: { read(key), write(key, data) },
 //   go(route): 화면 이동(주소 기록을 남김. 배우 목록 { pane: 'actors' }, 프로필 { pane: 'actors', actor }), showBodyTag(tag): 몸매 태그 거르기 }
 import { activeLabel, bodyTags, castKind, latestRanks, mainPhoto, patchList, postFor, rankLabel, sortRanks } from './feed-tab.js';
 import { button, enlarge, imageUrl, isWebUrl, link, make } from './feed-ui.js';
@@ -191,9 +191,6 @@ const STYLE = `
 #feed .fp-posts{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:640px}
 #feed .fp-cards{display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));gap:16px;align-items:start}
 #feed[data-columns="1"] .fp-cards{max-width:900px;margin:0 auto}
-#feed .fp-ranks{margin-top:8px}#feed .fp-ranks table{width:100%;min-width:0;margin:8px 0 0;border-collapse:collapse;font-size:14px}
-#feed .fp-ranks th,#feed .fp-ranks td{padding:4px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}
-#feed .fp-ranks th{color:var(--soft);font-weight:400;white-space:nowrap}#feed .fp-ranks td:nth-child(-n+3){white-space:nowrap}#feed .fp-ranks a{color:var(--main)}
 @media(max-width:720px){#feed .fp-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}#feed .fp-cards{grid-template-columns:minmax(0,1fr)}#feed .fp-face.big{width:110px;height:110px}}
 `;
 
@@ -530,7 +527,7 @@ function profileView(state, { actor, works = [], posts = [] }) {
 }
 
 // 전체 순위 이력(최근 기간부터): 기간·출처·순위·코멘트·출처 링크. 펼칠 때 표를 만든다.
-function rankHistory(ranks) {
+export function rankHistory(ranks) {
     const box = make('details', { className: 'fp-ranks' }, make('summary', { textContent: `전체 순위 이력 ${ranks.length.toLocaleString('ko')}건` }));
     box.addEventListener('toggle', () => box.append(make('table', {},
         make('thead', {}, make('tr', {}, ...['기간', '출처', '순위', '코멘트', '링크'].map(textContent => make('th', { textContent })))),
@@ -554,7 +551,7 @@ function oppaiBlock(ctx, oppai) {
 function workCard(ctx, work) {
     const cover = make('div', { className: 'fp-cover', textContent: work.cover ? '' : '표지 없음' });
     if (work.cover) cover.append(make('img', { loading: 'lazy', alt: '', src: imageUrl(work.cover), onerror: ({ target }) => { cover.textContent = '표지 없음'; target.remove(); } }));
-    return button('', () => ctx.showHome({ code: work.code }), { className: 'fp-work', title: `${work.code} 글만 보기` },
+    return button('', () => ctx.openWork(work.code), { className: 'fp-work', title: `${work.code} 작품 상세` },
         cover, make('strong', { textContent: `${work.code}${work.ltx ? ' · LTX' : ''}` }, castKind(work) && ' ', castKind(work) && make('span', { className: 'badge', textContent: castKind(work) })),
         (work.ko || work.ja) && make('span', { textContent: work.ko || work.ja, title: work.ja ?? '' }),
         work.date && make('small', { textContent: work.date }));

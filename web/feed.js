@@ -14,7 +14,7 @@ import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema, refreshViews } from './feed-schema.js';
 import { nameCandidates, topName } from './stage-names.js';
-import { postFolder, postImages, readActor, readActorCounts, readActorPage, readConflicts, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
+import { postFolder, postImages, readActor, readActorCounts, readActorPage, readConflicts, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, readWorkDetail, readWorkList, SNS_POSTS } from './feed-view.js';
 import { createRawStore } from './feed-raw.js';
 import { savePostMedia } from './media.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
@@ -999,6 +999,16 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     const search = async ({ q }) => pictured(await readSearch(await ready(), { q }));
     const postDetail = async ({ url }) => pictured(await readPostDetail(await ready(), { url }));
     const actor = async ({ ja }) => pictured(await readActor(await ready(), { ja }));
+    // 작품 목록은 전체 글 수를 센다. 동시에 연 창끼리도 같은 조회를 쓴다.
+    let workCache = null;
+    async function workList() {
+        if (!workCache || workCache.until <= Date.now()) {
+            const value = ready().then(readWorkList).catch(err => { workCache = null; throw err; });
+            workCache = { until: Date.now() + 600000, value };
+        }
+        return workCache.value;
+    }
+    const workDetail = async ({ code }) => pictured(await readWorkDetail(await ready(), { code }));
     const oppaiList = async () => readOppaiList(await ready());
     const oppaiDetail = async ({ ja }) => readOppaiDetail(await ready(), { ja });
     // 가슴 수집 진행: 받은 배우 수 / おっぱい名鑑 전체 배우 수. 전체는 사이트에 1시간에 한 번만 묻고, 못 받으면 null.
@@ -1332,7 +1342,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return kinds.size;
     }
 
-    return { show, posts, facets, trending, admin, savePost, follow, search, postDetail, actor, actorList, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, bakusaiReact, saveSites, updateReactions, decideName, workTodo, fillWork, workSummaryTodo, makeWorkSummary, prepare: ready };
+    return { show, posts, facets, trending, admin, savePost, follow, search, postDetail, actor, actorList, workList, workDetail, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, bakusaiReact, saveSites, updateReactions, decideName, workTodo, fillWork, workSummaryTodo, makeWorkSummary, prepare: ready };
 }
 
 // 목록의 2쪽부터 last쪽까지 읽어 first 뒤에 붙인다. 한 쪽의 글이 모두 이미 읽은 글이면(isNew가 모두 false)

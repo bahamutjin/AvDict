@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { bodyTags } from './body-tags.js';
-import { postImages, readActorCounts, readActorPage, readFeed, readFeedPage, readOppaiImages, readOppaiList, readTrending, readWorkCodes, oppaiSummary } from './feed-view.js';
+import { postImages, readActorCounts, readActorPage, readFeedPage, readOppaiImages, readOppaiList, readTrending, readPortalWorks, oppaiSummary } from './feed-view.js';
 import { oppaiSections } from './feed-oppai.js';
 import { SCORE_PARTS } from './oppai.js';
 import { activeLabel, castKind, galleryOf, latestRanks, mainPhoto, rankLabel } from './feed-tab.js';
@@ -80,10 +80,8 @@ export async function readPortal(run, dataDir) {
         start = page.next;
     } while (start !== null);
 
-    const { works } = await readFeed(run, { posts: [], codes: await readWorkCodes(run) });
+    const { works, workSummaries } = await readPortalWorks(run);
     const trending = await readTrending(run, { limit: TRENDING });
-    const [summaries] = await run([[`SELECT 품번, 소개, 반응, 갱신일 FROM 작품_요약 WHERE 소개 <> ''`]]);
-    const workSummaries = new Map(summaries.rows.map(row => row.map(cell => cell.value ?? '')).map(([code, intro, reaction, date]) => [code, { intro, reaction, date }]));
     const portal = { posts, postActors, postWorks, actors, works, workSummaries, trending, oppai, oppaiImages: await readOppaiImages(run) };
     const fileSizes = new Map();
     await Promise.all(imageRefs(portal).map(async ({ path }) => {

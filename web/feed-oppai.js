@@ -1,5 +1,5 @@
 // 피드의 가슴 화면: おっぱい名鑑(oppaimeikan.com)에서 읽은 배우 목록과 상세. 외부 자료라서 textContent로만 넣는다.
-// ctx = { api(path, body) → Promise(json), openActor(ja), go(route): 화면 이동(주소 기록을 남김), backLabel(), back(): 상세에서 돌아가기 }
+// ctx = { api(path, body) → Promise(json), openActor(ja), openWork(code), go(route): 화면 이동(주소 기록을 남김), backLabel(), back(): 상세에서 돌아가기 }
 import { button, imageUrl, link, make } from './feed-ui.js';
 import { bustLabel } from './body-tags.js';
 import { isGuessedKo } from './feed-people.js';
@@ -78,8 +78,9 @@ const STYLE = `
 #feed .op-block h4{margin:12px 0 4px;font-size:14px}
 #feed .op-list{margin:0;padding:0;list-style:none}#feed .op-list li{padding:6px 0;border-top:1px solid var(--line)}
 #feed .op-list small{color:var(--soft)}
-#feed .op-works{width:100%;border-collapse:collapse;font-size:14px}#feed .op-works td,#feed .op-works th{padding:4px 6px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
-#feed .op-works img{width:96px;border-radius:4px}
+#feed .op-works{width:100%;min-width:600px;border-collapse:collapse;font-size:14px}#feed .op-works td,#feed .op-works th{padding:4px 6px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+#feed .op-works td:nth-child(4),#feed .op-works td:last-child{white-space:nowrap;width:1%}
+#feed .op-works img{width:84px;height:auto;border-radius:4px}
 @media(max-width:720px){#feed .op-head{grid-template-columns:minmax(0,1fr)}}
 `;
 function addStyle() {
@@ -192,12 +193,13 @@ export function mountOppai(section, ctx) {
                 make('h4', { textContent: `${group} · ${list.length}장` }), pics(list)])),
             block(`댓글 (${comments.length})`, comments.length ? make('ul', { className: 'op-list' }, ...comments.map(c =>
                 make('li', {}, make('small', { textContent: `${c.who} · ${c.date}` }), make('br'), c.text))) : make('p', { textContent: '댓글이 없습니다.' })),
-            works.length > 0 && block(`출연작 (${works.length})`, make('table', { className: 'op-works' },
+            works.length > 0 && block(`출연작 (${works.length})`, make('div', { className: 'scroll' }, make('table', { className: 'op-works' },
                 make('thead', {}, make('tr', {}, ...['', '품번', '제목', '발매일', '플레이', '평점'].map(textContent => make('th', { textContent })))),
                 make('tbody', {}, ...works.map(w => make('tr', {},
-                    make('td', {}, img(w.image)), make('td', {}, w.article ? link(w.code, w.article) : w.code), make('td', { textContent: w.title }),
+                    make('td', {}, img(w.image)), make('td', {}, button(w.code, () => ctx.openWork(w.code), { className: 'hash' }),
+                        w.article && make('small', {}, link('원문', w.article))), make('td', { textContent: w.title }),
                     make('td', { textContent: w.date }), make('td', { textContent: w.plays.join(', ') }),
-                    make('td', { textContent: w.rating === null ? '' : `${stars(w.rating)} (${w.reviews})` })))))),
+                    make('td', { textContent: w.rating === null ? '' : `${stars(w.rating)} (${w.reviews})` }))))))),
             a.similar.length > 0 && block(`닮은 가슴 (${a.similarKey})`, make('div', { className: 'op-bar' }, ...a.similar.map(s =>
                 (s.ja ? button(s.name, () => ctx.go({ pane: 'oppai', oppai: s.ja })) : make('span', { textContent: s.name }))))),
         ].filter(Boolean);

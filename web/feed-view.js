@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join, posix } from 'node:path';
+import { normalizeMaker } from './makers.js';
 import { bodyTags } from './body-tags.js';
 import { isBakusai, threadReviews } from './forum-sites.js';
 import { oppaiScore, SCORE_PARTS } from './oppai.js';
@@ -389,6 +390,86 @@ export async function readActorCounts(run) {
 export async function readWorkCodes(run) {
     const [rows] = (await run([[`SELECT 값 FROM 언급_순위 WHERE 종류 = '품번' UNION SELECT 품번 FROM 작품정보`]])).map(values);
     return rows.map(([code]) => code);
+}
+
+// 포털 화면과 시트가 함께 쓰는 작품과 요약. 제외된 줄은 예전 문장이 남아 있어도 읽지 않는다.
+async function readWorkSummaries(run, code) {
+    const [rows] = (await run([[`SELECT 품번, 소개, 반응, 갱신일 FROM 작품_요약 WHERE 제외 = '' AND 소개 <> ''${code ? ' AND 품번 = ?' : ''}`, code ? [code] : []]])).map(values);
+    return new Map(rows.map(([key, intro, reaction, date]) => [key, { intro, reaction, date }]));
+}
+export async function readPortalWorks(run) {
+    const { works } = await readFeed(run, { posts: [], codes: await readWorkCodes(run) });
+    return { works, workSummaries: await readWorkSummaries(run) };
+}
+
+// 가슴_작품의 제목은 일본어다. 양쪽에 있는 항목 중 하나라도 다르면 같은 품번이어도 빼고,
+// 여러 배우의 출연작에 같은 평가가 있으면 대조한 줄 중 평가 수가 가장 큰 하나만 쓴다.
+const titleKey = text => text.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+export function workRating(work, rows) {
+    let best = null;
+    for (const { title, date, rating, reviews } of rows) {
+        if (!(rating > 0 && rating <= 5 && Number.isInteger(reviews) && reviews > 0)) continue;
+        const byDate = work.date && date;
+        const original = work.ja || (/[가-힣]/.test(title) ? work.ko : '');
+        const byTitle = original && title;
+        if (byDate && work.date !== date) continue;
+        if (byTitle && titleKey(original) !== titleKey(title)) continue;
+        const codeOnly = !byDate && !byTitle;
+        if (!best || (best.codeOnly && !codeOnly) || (best.codeOnly === codeOnly && reviews > best.reviews)) {
+            best = { rating, reviews, codeOnly };
+        }
+    }
+    return best;
+}
+
+// 주연은 작품_배우에서만 가져온다. 가슴_작품은 품번으로 후보를 좁힌 뒤 위에서 대조한다.
+async function workExtras(run, works) {
+    const names = [...new Set(works.flatMap(w => w.actors))];
+    const [actors, rows] = (await run([
+        [`SELECT ja, ko FROM 배우정보 WHERE ja IN (SELECT value FROM json_each(?))`, [JSON.stringify(names)]],
+        [`SELECT DISTINCT 품번, 제목, 발매일, 평점, "평가 수" FROM 가슴_작품
+            WHERE 품번 IN (SELECT value FROM json_each(?)) ORDER BY "평가 수" DESC, 제목, 발매일`, [JSON.stringify(works.map(w => w.code))]],
+    ])).map(values);
+    const ko = new Map(actors);
+    const byCode = new Map();
+    for (const [code, title, date, rating, reviews] of rows) {
+        if (!byCode.has(code)) byCode.set(code, []);
+        byCode.get(code).push({ title, date, rating: number(rating), reviews: Number(reviews) });
+    }
+    return works.map(work => {
+        const entries = byCode.get(work.code) ?? [];
+        const cast = work.actors.map(ja => ({ ja, ko: ko.get(ja) || '' }));
+        return { work, cast, score: workRating(work, entries), entries };
+    });
+}
+
+// 목록은 readFeed의 최근 언급 순 그대로 보낸다. 긴 요약·순위·사진 목록은 상세에서만 보낸다.
+export async function readWorkList(run) {
+    const { works, workSummaries } = await readPortalWorks(run);
+    const extras = await workExtras(run, works);
+    return { works: extras.map(({ work, cast, score }) => {
+        const { code, ko, ja, date, cover, ltx, mentions, recent } = work;
+        return { code, ko, ja, date, cover, ltx, mentions, recent, cast, score, hasSummary: workSummaries.has(code) };
+    }) };
+}
+
+export async function readWorkDetail(run, { code }) {
+    if (typeof code !== 'string' || !code.trim()) throw new Error('품번이 없습니다.');
+    const page = await readFeedPage(run, { filter: { code } });
+    const work = page.works.find(w => w.code === code) ?? (await readFeed(run, { posts: [], codes: [code] })).works[0];
+    const [{ cast, score, entries }] = await workExtras(run, [work]);
+    const summary = (await readWorkSummaries(run, code)).get(code);
+    if (!page.posts.length && !work.mentions && !entries.length && !summary && !work.ranks.length && !work.cover && !work.shots.length && !work.ltx) {
+        const [known] = (await run([['SELECT 1 FROM 작품정보 WHERE 품번 = ?', [code]]])).map(values);
+        if (!known.length) throw new Error('작품을 찾지 못했습니다.');
+    }
+    const makers = work.makers.map(normalizeMaker);
+    const distinct = key => [...new Set(makers.map(row => row[key]).filter(Boolean))];
+    // 탐색이나 가슴 상세에서 온, 마스터에 없는 작품은 제목만 표시용으로 빌린다.
+    const titles = new Set(entries.filter(row => row.title && (!work.date || !row.date || row.date === work.date)).map(row => row.title));
+    const fallback = !work.ko && titles.size === 1 ? [...titles][0] : '';
+    return { ...page, work: { ...work, ja: work.ja || fallback, cast, score, summary,
+        makers: distinct('maker'), labels: distinct('label') } };
 }
 
 // 글 사진 폴더(data 아래 '/' 경로): feed/<호스트>/<주소 끝>. 80자를 넘으면 앞부분 + 주소 해시 8자(모두 80자)로 줄여 다른 글과 겹치지 않게 한다.

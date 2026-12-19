@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { pickWorks } from '../web/feed-works.js';
 import { activeLabel, COLUMNS, createPager, filterFeed, imageUrl, indexFeed, isWebUrl, latestRanks, mainPhoto, rankLabel, readChoice, sumPosts, THEMES, timeAgo, galleryOf, isClip, fillsFrame, samePosts, bodyTags, roleTexts, cachedData, cleanFilter, siteChoices, categoryChoices, routeHash, routeFromHash, isFeedHash, noteLines, castKind, diffKeyed, patchList, postFor } from '../web/feed-tab.js';
 
 const actor = (ja, props) => ({ ja, ko: '', roman: '', codes: [], ranks: [], images: [], hot: false, ...props });
@@ -204,7 +205,10 @@ it('화면 주소: 메뉴·배우 프로필·가슴 상세·거른 글 목록을
     expect(routeHash({ pane: 'actors', actor: ja })).toBe(`#actor=${encodeURIComponent(ja)}`);
     expect(routeFromHash(`#actor=${encodeURIComponent(ja)}`)).toEqual({ pane: 'actors', actor: ja });
     expect(routeFromHash(routeHash({ pane: 'oppai', oppai: ja }))).toEqual({ pane: 'oppai', oppai: ja });
-    for (const pane of ['explore', 'actors', 'oppai', 'saved', 'admin']) expect(routeFromHash(routeHash({ pane }))).toEqual({ pane });
+    expect(routeHash({ pane: 'works', work: 'ABC-001' })).toBe('#work=ABC-001');
+    expect(routeFromHash('#work=ABC-001')).toEqual({ pane: 'works', work: 'ABC-001' });
+    expect(isFeedHash('#work=ABC-001')).toBe(true);
+    for (const pane of ['explore', 'actors', 'works', 'oppai', 'saved', 'admin']) expect(routeFromHash(routeHash({ pane }))).toEqual({ pane });
     const filter = { site: 'kone.gg', category: '후기 & 정보', days: '7', ltx: true, actor: ja, code: 'ABC-001' };
     expect(routeFromHash(routeHash({ pane: 'posts', filter }))).toEqual({ pane: 'posts', filter });
     // 빈 주소와 모르는 주소는 거르지 않은 글 목록이고, 주소로 적으면 같다(같은 화면이면 기록을 더 남기지 않는다).
@@ -339,4 +343,21 @@ it('배우 하나의 글만 볼 때는 그 배우의 평가를 보인다', () =>
     expect(postFor(post, '가').summary).toBe('가의 평가');
     expect(postFor(post, '나')).toBe(post);
     expect(postFor({ summary: '전체' }, '가').summary).toBe('전체');
+});
+
+it('작품 검색과 거르기를 함께 쓰고, 정렬해도 원래의 최근 언급 순을 보존한다', () => {
+    const works = [
+        { code: 'ABC-001', ko: '첫 작품', ja: '一', mentions: 4, date: '2026-01', ltx: true, hasSummary: true, score: { rating: 4, reviews: 2 } },
+        { code: 'ABC-002', ko: '', ja: '二', mentions: 9, date: '', cover: 'b', score: null },
+        { code: 'ABC-003', ko: '세 번째', ja: '', mentions: 3, date: '2026-03', ltx: true, hasSummary: true, cover: 'c', score: { rating: 5, reviews: 1 } },
+    ];
+    const codes = options => pickWorks(works, options).map(w => w.code);
+    expect(codes({ query: 'abc001' })).toEqual(['ABC-001']);
+    expect(codes({ query: '첫작품'.normalize('NFD') })).toEqual(['ABC-001']);
+    expect(codes({ query: '二' })).toEqual(['ABC-002']);
+    expect(codes({ query: 'abc', ltx: true, summary: true, cover: true })).toEqual(['ABC-003']);
+    expect(codes({ sort: 'date' })).toEqual(['ABC-003', 'ABC-001', 'ABC-002']);
+    expect(codes({ sort: 'mentions' })).toEqual(['ABC-002', 'ABC-001', 'ABC-003']);
+    expect(codes({ sort: 'rating' })).toEqual(['ABC-003', 'ABC-001', 'ABC-002']);
+    expect(codes()).toEqual(['ABC-001', 'ABC-002', 'ABC-003']);
 });
