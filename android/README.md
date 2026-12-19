@@ -65,8 +65,8 @@ cd android
 
 ## 휴대폰에 설치
 
-1. APK를 실제 자료 폴더의 `data/feed/_portal/javer.apk`로 복사합니다(`.syncthing.javer.apk.tmp`로 복사한 뒤 이름을 바꾸면 덜 쓴 파일이 옮겨지지 않음). Syncthing이 휴대폰 `/storage/emulated/0/.imgback/_portal/`로 옮깁니다.
-2. 파일 앱에서 숨김 파일 보기를 켜고 `javer.apk`를 엽니다.
+1. APK를 실제 자료 폴더의 `data/feed/_portal/javer-<versionName>.apk`(예: `javer-1.6.apk`)로 복사합니다(`.syncthing.javer-<versionName>.apk.tmp`로 복사한 뒤 이름을 바꾸면 덜 쓴 파일이 옮겨지지 않음). Syncthing이 휴대폰 `/storage/emulated/0/.imgback/_portal/`로 옮깁니다. 예전 버전 파일은 지우지 않습니다(사용자가 직접 지움).
+2. 파일 앱에서 숨김 파일 보기를 켜고 버전이 가장 높은 `javer-<versionName>.apk`를 엽니다.
 3. 「출처를 알 수 없는 앱」 설치를 그 파일 앱에 허락하고 설치합니다.
 4. 앱을 열어 「허락하러 가기」를 누르고 모든 파일 접근을 켠 뒤 돌아옵니다.
 5. 받은 폴더가 `/storage/emulated/0/.imgback`이 아니면 맨 위 톱니(설정)에서 기준 경로를 바꿉니다.
