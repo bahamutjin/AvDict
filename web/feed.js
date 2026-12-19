@@ -14,7 +14,7 @@ import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema } from './feed-schema.js';
 import { nameCandidates } from './stage-names.js';
-import { postImages, readActor, readActorCounts, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
+import { postFolder, postImages, readActor, readActorCounts, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, SNS_POSTS } from './feed-view.js';
 import { createRawStore } from './feed-raw.js';
 import { savePostMedia } from './media.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
@@ -284,8 +284,18 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
     }
 
     // 글 대표 이미지
-    const coverImage = (run, src, domain, url) => (src
-        ? storeImage(run, src, new URL(url).origin + '/', posix.join('feed', domain, url.split('/').filter(Boolean).pop().slice(0, 80), '1')) : null);
+    const coverImage = (run, src, url) => (src
+        ? storeImage(run, src, new URL(url).origin + '/', posix.join(postFolder(url).folder, '1')) : null);
+
+    // 사진·움짤을 저장할 글 폴더. 예전 이름의 폴더에 저장한 글을 다시 읽으면 사진이 두 폴더로 나뉘지 않게 그 폴더를 계속 쓴다.
+    // 대표 이미지에 _해시가 붙어 있으면 다른 글의 폴더이므로 새 이름을 쓴다.
+    async function mediaFolder(run, url) {
+        const { folder, old } = postFolder(url);
+        if (folder === old || existsSync(join(dataDir, folder)) || !existsSync(join(dataDir, old))) return folder;
+        const [saved] = await run([['SELECT "대표 이미지" FROM 게시글 WHERE 주소 = ?', [url]]]);
+        const image = values(saved)[0]?.[0] || '';
+        return posix.dirname(image) === old && !posix.basename(image).includes('_') ? old : folder;
+    }
 
     // 글에 적힌 배우: 프로필과 마스터의 빈 칸을 채운다. 프로필은 대표 이름(ja)으로, 마스터는 글에 적힌 이름(actor.ja)으로 적는다.
     const actorRows = (ja, actor, url) => [
@@ -354,7 +364,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         };
         const byWork = ranking.entries.filter(entry => entry.code).length > ranking.entries.length / 2;
         const saved = await savedImages(run);
-        const image = await coverImage(run, thumbnail, MEMORY_LANE_DOMAIN, url);
+        const image = await coverImage(run, thumbnail, url);
         const statements = articleRows({
             url, domain: MEMORY_LANE_DOMAIN, source, category: 'AV판매순위', title: ranking.title || listTitle, author: '메모리레인', date: ranking.date, image,
         });
@@ -395,7 +405,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         const saved = await savedImages(run);
         // 한국어 글이라 요약하지 않고 머리말을 쓴다. 배우·품번마다의 소개는 태그의 내용에 있다.
         const summary = post.text.split('\n')[0];
-        const image = await coverImage(run, thumbnail, MEMORY_LANE_DOMAIN, url);
+        const image = await coverImage(run, thumbnail, url);
         const statements = [
             ...articleRows({ url, domain: MEMORY_LANE_DOMAIN, source, category, title: post.title || title, author: '메모리레인', date: post.date, summary, image, ltx }),
             // 다시 읽을 때 예전 파서가 잘못 뽑은 값이 남지 않게 이 글의 값을 지우고 새로 넣는다.
@@ -487,7 +497,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         const today = koreaToday();
         const known = new Map((await actorNames(run)).map(name => [name.ja, name.main || name.ja]));
         const summary = summarize ? await summarize(post.text).catch(() => '') : '';
-        const image = post.image && URL.canParse(post.image) && new URL(post.image).origin === KSK ? await coverImage(run, post.image, domain, url) : null;
+        const image = post.image && URL.canParse(post.image) && new URL(post.image).origin === KSK ? await coverImage(run, post.image, url) : null;
         const statements = articleRows({
             url, domain, source, category: post.category, title: post.title, author: 'The JAV Actress Wire', date: post.date, summary, image,
         });
@@ -570,7 +580,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                 const photos = ja ? await ownPhotos(run, ja, post.tweets, address, post.date) : [];
                 await run([
                     ...photos,
-                    ...articleRows({ url: address, domain, source: url, category: SNS_POSTS, title: post.title, author: 'ええぬき', date: post.date, image: await coverImage(run, post.image, domain, address) }),
+                    ...articleRows({ url: address, domain, source: url, category: SNS_POSTS, title: post.title, author: 'ええぬき', date: post.date, image: await coverImage(run, post.image, address) }),
                     ...post.codes.map(code => tagRow(address, '품번', code)),
                     ...(ja ? [tagRow(address, '배우', ja)] : []),
                     ...post.tweets.map(({ name, account, date, text }) => [
@@ -744,14 +754,14 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
                 // 동영상 목록을 주는 파서(이토랜드)의 글은 본문 사진을 모두(작은 사진 빼고) 받고, 동영상은 앞 6초 움짤(mp4)로 만든다. 움짤은 수집용 PC만 만든다.
                 let image;
                 if (post.videos) {
-                    const folder = posix.join('feed', host, address.split('/').filter(Boolean).pop().slice(0, 80));
+                    const folder = await mediaFolder(run, address);
                     const media = await savePostMedia({
                         images: post.images, videos: post.videos, folder, dataDir, clips: !viewer, referer: new URL(address).origin + '/',
                         store: (src, base, accept) => storeImage(run, src, new URL(address).origin + '/', base, accept), log: console.log,
                     });
                     result.media = [...(result.media ?? []), { url: address, saved: media.paths.length, small: media.small, failed: media.failed, clips: media.clips, clipErrors: media.clipErrors }];
                     image = media.paths.length ? { path: media.paths[0], count: media.paths.length } : null;
-                } else image = post.image && URL.canParse(post.image) ? await coverImage(run, post.image, host, address).catch(() => null) : null;
+                } else image = post.image && URL.canParse(post.image) ? await coverImage(run, post.image, address).catch(() => null) : null;
                 const statements = articleRows({ url: address, domain: host, source: url, category: post.category || '', title: post.title, author: (site.postAuthor && post.author) || site.author, date: post.date, summary, image });
                 for (const code of post.codes) statements.push(tagRow(address, '품번', code));
                 const saved = await savedImages(run);

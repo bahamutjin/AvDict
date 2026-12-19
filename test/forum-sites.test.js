@@ -10,6 +10,17 @@ it('제목의 품번: -가 빠져도 찾고 연도는 뺀다', () => {
     expect(codesIn('300MIUM-161 후기', '본문 1300NTK-387')).toEqual(['300MIUM-161']);
 });
 
+it('제목의 품번: 일반 낱말·계정·단위가 붙은 수는 빼고, 처음 보는 앞글자와 앞 숫자 접두는 찾는다', () => {
+    for (const title of ['차트를 지배한 판매량 퀸 TOP 100', '女優ランキングTOP100も', '爆乳ちゃんBEST 480分', 'HD 980円', 'RTX 3090 질문', 'LTX 103部',
+        'スーパーベストBOX694分', 'MAX5000円台', '社員旅行NTR209位', '瀬戸環奈さん @kanna_seto0510 森', '@chee828']) expect(codesIn(title), title).toEqual([]);
+    expect(codesIn('ssis001 후기')).toEqual(['SSIS-001']);
+    expect(codesIn('ipx-123')).toEqual(['IPX-123']);
+    expect(codesIn('300NTK387 / 300mium 161')).toEqual(['300NTK-387', '300MIUM-161']);
+    expect(codesIn('urpw 057 amateur')).toEqual(['URPW-057']);
+    expect(codesIn('#SONE991人妻 (max112) CLUB 251')).toEqual(['SONE-991', 'MAX-112', 'CLUB-251']);
+    expect(codesIn('TOP 10 SONE 991분위기')).toEqual(['SONE-991']);
+});
+
 it('이토랜드 배우: 띄어쓰기와 상관없이 찾고, 더 긴 이름 안의 짧은 이름은 따로 세지 않는다', () => {
     const html = '<main><section><h1>SNOS-517 아오이 스즈</h1></section><div class="view-content"><p>아오이 스즈 신작</p></div></main>';
     const known = new Map([['아오이스즈', '蒼井すず'], ['아오이', '葵']]);

@@ -6,12 +6,16 @@ import { JK_MINOR, jkforumPage, jkforumPageUrl, parseJkforumList, parseJkforumPo
 
 // 앞 숫자 접두 3자리(300NTK-387)까지 품번으로 본다. 접두 앞에 영문·숫자가 붙으면 품번으로 보지 않는다(web/scan.js extractCode 참고).
 const CODE = /(?<![A-Za-z0-9-])(?:\d{3})?[A-Z]{2,6}-\d{3,5}(?![A-Za-z0-9])/g;
-// 제목의 'sone 991', 'SONE991'처럼 -가 빠진 품번(숫자 3~5자리). 제목에서만 찾는다.
-const LOOSE = /(?<![A-Za-z0-9-])([A-Z]{2,6})[\s-]?(\d{3,5})(?![A-Za-z0-9])/g;
+// 제목의 'sone 991', 'SONE991', '300NTK387'처럼 -가 빠진 품번(숫자 3~5자리). 제목에서만 찾는다.
+// 계정(@kanna_seto0510)과 바로 뒤에 단위가 붙은 수(BOX694分, MAX5000円台)는 뺀다. 단위 글자로 시작하는 낱말(ABC123人妻)은 품번으로 본다.
+const LOOSE = /(?<![A-Za-z0-9-]|@[\w.]*)((?:\d{3}(?=[A-Z]{3}))?[A-Z]{2,6})[\s-]?(\d{3,5})(?![A-Za-z0-9]|(?:円台|[分円万人年位枚분원만명년위])(?!\p{L}))/gu;
+// 뒤에 수가 자주 오는 일반 낱말(TOP 100, BEST 480分, HD 980円, RTX 3090). 실제 글에서 잘못 잡힌 것만 넣는다.
+// 실제 품번 앞글자(MAX, CLUB, NTR)는 넣지 않는다. 처음 보는 앞글자도 품번일 수 있어(URPW-057) DB에 있는 앞글자만 받지는 않는다.
+const NOT_CODE = /^(TOP|BEST|SEX|BOX|DVD|HD|VR|TV|TIKTOK|FANZA|LTX|RTX|GTX|RX)$/;
 
 export function codesIn(title, text = '') {
     // 'ITZY 2024'처럼 뒤가 연도(19xx, 20xx)면 품번으로 보지 않는다.
-    const loose = [...title.normalize('NFKC').toUpperCase().matchAll(LOOSE)].filter(m => !/^(19|20)\d\d$/.test(m[2])).map(m => `${m[1]}-${m[2]}`);
+    const loose = [...title.normalize('NFKC').toUpperCase().matchAll(LOOSE)].filter(m => !/^(19|20)\d\d$/.test(m[2]) && !NOT_CODE.test(m[1])).map(m => `${m[1]}-${m[2]}`);
     const strict = `${title}\n${text}`.normalize('NFKC').toUpperCase().match(CODE) || [];
     return [...new Set([...loose, ...strict])];
 }

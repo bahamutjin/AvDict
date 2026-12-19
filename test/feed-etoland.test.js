@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { createFeed } from '../web/feed.js';
+import { postFolder } from '../web/feed-view.js';
 import { FFMPEG } from '../web/media.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -121,4 +122,27 @@ it.runIf(hasFfmpeg)('이토랜드 글: 사진을 모두(작은 사진·배너 �
     expect(page.posts[0].images).toEqual([`${folder}/1.webp`, `${folder}/2.webp`, `${folder}/3.mp4`]);
     expect((await image(`${folder}/3.mp4`)).type).toBe('video/mp4');
     expect(await image(`${folder}/9.mp4`)).toBeNull();
+}, 30000);
+
+it('이토랜드 글: 주소 앞 80자가 같은 두 글은 다른 폴더에 저장하고, 예전 폴더에 저장한 글을 다시 읽으면 그 폴더를 계속 쓴다', async () => {
+    const [one, two] = [1, 2].map(n => `https://etoland.co.kr/b/r_board/view/${'a'.repeat(80)}-${n}`);
+    const page = name => `<main><section><h1>SNOS-517 아오이 스즈</h1><span>2026-12-17 (목) 05:42</span></section><div class="view-content"><p><img src="${CDN}/static/media/r_board/${name}"></p></div></main>`;
+    const { collect } = setup(vi.fn(async url => page(url === one ? 'a.webp' : 'b.webp')));
+    const turso = fetch;
+    const files = { 'a.webp': big, 'b.webp': other };
+    vi.stubGlobal('fetch', async (src, init) => (String(src).startsWith(CDN)
+        ? new Response(files[String(src).split('/').pop()], { headers: { 'content-type': 'image/webp' } }) : turso(src, init)));
+    const image = url => db.prepare('SELECT "대표 이미지" AS i FROM 게시글 WHERE 주소 = ?').get(url).i;
+    for (const url of [one, two]) expect(await collect({ url })).toMatchObject({ read: 1, failed: [] });
+    expect([image(one), image(two)]).toEqual([one, two].map(url => `${postFolder(url).folder}/1.webp`));
+    expect(image(one)).not.toBe(image(two));
+
+    // one을 예전 이름의 폴더에 저장한 글로 바꾸고, 사진이 바뀐 글을 다시 읽는다
+    const { folder, old } = postFolder(one);
+    rmSync(join(dir, folder), { recursive: true });
+    mkdirSync(join(dir, old), { recursive: true });
+    db.prepare('UPDATE 게시글 SET "대표 이미지" = ? WHERE 주소 = ?').run(`${old}/9.webp`, one);
+    db.exec('DELETE FROM 이미지');
+    expect(await collect({ url: one, again: true })).toMatchObject({ read: 1, failed: [] });
+    expect(image(one)).toBe(`${old}/1.webp`);
 }, 30000);

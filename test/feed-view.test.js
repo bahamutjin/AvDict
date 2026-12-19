@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { feedSchema } from '../web/feed-schema.js';
-import { postImages, readActor, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending } from '../web/feed-view.js';
+import { postFolder, postImages, readActor, readActorPage, readConflicts, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending } from '../web/feed-view.js';
 import { expiryOf, seenLabel } from '../web/feed-tab.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -300,6 +300,37 @@ it('글 사진: 첫 사진이 다른 폴더의 파일과 같아도 글 폴더의
         expect(await images('copy', full[1], 3)).toEqual([full[1]]);
         expect(await images('copy', cover, 2)).toEqual([cover]);
         expect(await images('none', '', 0)).toEqual([]);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+it('글 사진 폴더: 80자를 넘는 주소만 해시를 붙여 겹치지 않고, 예전 이름의 폴더에 있는 글도 그대로 보인다', async () => {
+    const site = 'https://etoland.co.kr/b/r_board/view/';
+    expect(postFolder(site + 'a'.repeat(80))).toEqual({ folder: `feed/etoland.co.kr/${'a'.repeat(80)}`, old: `feed/etoland.co.kr/${'a'.repeat(80)}` });
+    const [one, two] = [1, 2].map(n => `${site}${'a'.repeat(80)}-${n}`);
+    const { folder, old } = postFolder(one);
+    expect(folder).toMatch(/^feed\/etoland\.co\.kr\/a{71}_[0-9a-f]{8}$/);
+    expect(postFolder(two)).toEqual({ folder: expect.not.stringContaining(folder), old });
+
+    const dir = mkdtempSync(join(tmpdir(), 'post-folder-'));
+    const put = path => { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), ''); };
+    const images = (url, image) => postImages(dir, { url, image, shots: 2 });
+    try {
+        [`${old}/1.jpg`, `${old}/2.jpg`].forEach(put);
+        expect(await images(one, `${old}/1.jpg`)).toEqual([`${old}/1.jpg`, `${old}/2.jpg`]);
+        // 새 글의 대표가 작품 표지면 예전 폴더(다른 글)의 사진을 섞지 않는다
+        expect(await images(two, 'feed/works/A-1/_cover.jpg')).toEqual(['feed/works/A-1/_cover.jpg']);
+        const fresh = postFolder(two).folder;
+        [`${fresh}/1.jpg`, `${fresh}/2.mp4`].forEach(put);
+        expect(await images(two, `${fresh}/1.jpg`)).toEqual([`${fresh}/1.jpg`, `${fresh}/2.mp4`]);
+        expect(await images(one, `${old}/1.jpg`)).toHaveLength(2);
+        // 예전 폴더를 둘이 나눠 쓰면(번호가 겹치거나 _해시) 대표 이미지만
+        put(`${old}/1.png`);
+        expect(await images(one, `${old}/1.jpg`)).toEqual([`${old}/1.jpg`]);
+        rmSync(join(dir, old, '1.png'));
+        put(`${old}/1_0123abcd.jpg`);
+        expect(await images(one, `${old}/1.jpg`)).toEqual([`${old}/1.jpg`]);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

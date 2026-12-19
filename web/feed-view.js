@@ -1,4 +1,6 @@
 // 피드 탭에 보여 줄 자료: 글, 글이나 순위에 나온 배우와 품번
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { bodyTags } from './body-tags.js';
@@ -371,20 +373,33 @@ export async function readWorkCodes(run) {
     return rows.map(([code]) => code);
 }
 
+// 글 사진 폴더(data 아래 '/' 경로): feed/<호스트>/<주소 끝>. 80자를 넘으면 앞부분 + 주소 해시 8자(모두 80자)로 줄여 다른 글과 겹치지 않게 한다.
+// old: 2026-12-19 전에 쓰던 이름(앞 80자만). 80자 이하면 둘이 같다.
+export function postFolder(url) {
+    const name = url.split('/').filter(Boolean).pop();
+    const path = last => posix.join('feed', new URL(url).hostname, last);
+    const old = path(name.slice(0, 80));
+    return { old, folder: name.length > 80 ? path(`${name.slice(0, 71)}_${createHash('sha256').update(url).digest('hex').slice(0, 8)}`) : old };
+}
+
 // 글 카드 갤러리 사진: 글 폴더(feed/<호스트>/<주소 끝>)의 사진(1, 2, 3… 순). 경로는 data 아래 '/' 경로. DB는 읽지 않는다.
 // 대표 이미지(첫 사진)가 이미 받은 사진과 같으면 다른 폴더(작품 표지, 다른 글)를 가리킨다. 그때는 대표 이미지 뒤에 이 글 폴더의 2번부터 붙인다(1번은 예전에 읽은 첫 사진).
 // 글 폴더에 사진이 없으면 모두 다른 글과 같은 사진이다. 대표가 그 글의 1번이고 장수(shots)도 같을 때만 그 글의 사진을 쓰고, 아니면 대표 이미지만 쓴다.
-// 같은 폴더를 다른 글과 나눠 쓰면(이름 뒤에 _해시가 붙은 파일이 있음) 섞이지 않게 대표 이미지만 쓴다.
+// 같은 폴더를 다른 글과 나눠 쓰면(이름 뒤에 _해시가 붙은 파일이 있거나, 예전 이름의 폴더에 1.jpg와 1.png처럼 번호가 겹치는 파일이 있음) 섞이지 않게 대표 이미지만 쓴다.
 export async function postImages(dataDir, { url, image, shots = 0 }) {
     const only = image ? [image] : [];
     if (!image || !URL.canParse(url)) return only;
+    const { folder, old } = postFolder(url);
     const photos = async (dir) => {
         const names = await readdir(join(dataDir, dir)).catch(() => []);
         if (names.some(name => /^\d+_[0-9a-f]{8}\./.test(name))) return [];
-        return names.filter(name => /^\d+\.(jpe?g|png|webp|gif|avif|mp4)$/i.test(name)).sort((a, b) => parseInt(a) - parseInt(b)).map(name => `${dir}/${name}`);
+        const numbered = names.filter(name => /^\d+\.(jpe?g|png|webp|gif|avif|mp4)$/i.test(name)).sort((a, b) => parseInt(a) - parseInt(b));
+        if (dir === old && old !== folder && new Set(numbered.map(name => parseInt(name))).size < numbered.length) return [];
+        return numbered.map(name => `${dir}/${name}`);
     };
-    const own = posix.join('feed', new URL(url).hostname, url.split('/').filter(Boolean).pop().slice(0, 80));
     const used = posix.dirname(image);
+    // 예전 이름의 폴더는 대표 이미지가 거기 있는 글(예전에 저장한 글)만 본다.
+    const own = used === old && !existsSync(join(dataDir, folder)) ? old : folder;
     const mine = await photos(own);
     if (used === own) return mine.length > 1 ? mine : only;
     const rest = mine.filter(path => parseInt(posix.basename(path)) > 1);
