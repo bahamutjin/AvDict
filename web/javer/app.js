@@ -1,8 +1,8 @@
 // 화면. 글과 이름은 외부 사이트에서 온 자료라서 textContent로만 넣고 HTML로 해석하지 않는다.
 // 안드로이드 앱(android/)과 AvDict 페이지의 /javer(web/server.js)가 이 파일을 같이 쓴다. 다른 점은 자료·사진 주소와 phone을 보는 곳뿐이다.
 // window.Phone: 앱(MainActivity.kt)이 주는 함수 base, setBase, hasAccess, askAccess, dataStamp. 컴퓨터에는 없다.
-import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, imageUrl, indexImages, indexSearch, isClip, isWebUrl, linesOf,
-    listOf, parsePortal, postPhotos, rowsOf, search, snsOf, sortActors, sortPosts, sortWorks, trendingOf, workPhotos } from './logic.js';
+import { HOLD_MS, TABS, TICK_MS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, imageUrl, indexImages, indexSearch, isClip, isWebUrl, linesOf,
+    listOf, parsePortal, placeAt, postPhotos, rowsOf, search, snsOf, sortActors, sortPosts, sortWorks, trendingOf, turnedAt, watchPhoto, workPhotos } from './logic.js';
 
 const PAGE = 30;        // 한 번에 그리는 카드 수
 const TAGS = 6;         // 목록 카드에 보이는 배우·품번 수(나머지는 본문에)
@@ -67,6 +67,11 @@ function unload(node) {
         unloadVideo(video);
     }
     for (const img of node.querySelectorAll('img')) img.removeAttribute('src');
+    for (const row of node.querySelectorAll('.preview')) {
+        previews.unobserve(row);
+        rolling.delete(row);
+    }
+    arm();
 }
 function shots(paths, className) {
     return make('div', { className }, ...paths.map((path, i) => {
@@ -77,33 +82,171 @@ function shots(paths, className) {
         return shot;
     }));
 }
+// 한 장씩 보이는 줄. 두 장부터 좌우 버튼과 번호를 줄 위에 겹친다(줄 밖에 두어야 스크롤돼도 제자리에 있다).
+function roller(paths, className) {
+    const row = shots(paths, className);
+    if (paths.length < 2) return row;
+    previews.observe(row);
+    return make('div', { className: 'roll' }, row,
+        button('‹', () => slide(row, -1), { className: 'side back', ariaLabel: '이전 사진' }),
+        button('›', () => slide(row, 1), { className: 'side next', ariaLabel: '다음 사진' }),
+        make('span', { className: 'place', ariaHidden: 'true', textContent: `1 / ${paths.length}` }));
+}
 
-const viewer = { paths: [], at: 0 };
+// auto: 자동 넘김, touched: 손가락을 대고 있는지, watch: 지금 장을 본 기록, ahead: 미리 받는 다음 사진
+const viewer = { paths: [], at: 0, auto: false, touched: false, watch: null, ahead: null };
 function openViewer(paths, at) {
-    Object.assign(viewer, { paths, at });
+    Object.assign(viewer, { paths, at, touched: false });
     $('viewer').hidden = false;
     showPhoto();
+    setAuto(paths.length > 1);
     $('close').focus();
+}
+// 크게 볼 사진 한 장 { path, node }. 미리 받다가 실패해도 node가 안내 글로 바뀌어 있다.
+function bigPhoto(path) {
+    const photo = { path };
+    photo.node = media(path, () => {
+        const lost = make('p', { textContent: '아직 받지 못한 사진입니다.' });
+        photo.node.replaceWith(lost);
+        photo.node = lost;
+    });
+    return photo;
 }
 function showPhoto() {
     const stage = $('viewer').querySelector('.stage');
     unload(stage);
-    const node = media(viewer.paths[viewer.at], () => node.replaceWith(make('p', { textContent: '아직 받지 못한 사진입니다.' })));
+    const path = viewer.paths[viewer.at];
+    const { node } = viewer.ahead?.path === path ? viewer.ahead : bigPhoto(path);
     stage.replaceChildren(node);
     if (node.dataset.src) node.src = node.dataset.src;
     $('place').textContent = `${viewer.at + 1} / ${viewer.paths.length}`;
-    $('prev').hidden = $('next').hidden = viewer.paths.length < 2;
+    $('prev').hidden = $('next').hidden = $('auto').hidden = viewer.paths.length < 2;
+    viewer.watch = look(null, node, performance.now());
+    const next = viewer.paths[turnedAt(viewer.at, 1, viewer.paths.length)];
+    viewer.ahead = viewer.paths.length > 1 && !isClip(next) ? bigPhoto(next) : null;
+    if (viewer.ahead) viewer.ahead.node.loading = 'eager';
 }
 function turn(step) {
-    viewer.at = (viewer.at + step + viewer.paths.length) % viewer.paths.length;
+    viewer.at = turnedAt(viewer.at, step, viewer.paths.length);
     showPhoto();
+}
+function setAuto(on) {
+    viewer.auto = on;
+    $('auto').textContent = on ? '멈춤' : '자동 넘김';
+    arm();
+}
+// 직접 넘기면 자동 넘김을 멈춘다.
+function turnByHand(step) {
+    setAuto(false);
+    turn(step);
 }
 function closeViewer() {
     const stage = $('viewer').querySelector('.stage');
     unload(stage);
     stage.replaceChildren();
+    viewer.ahead = null;
     $('viewer').hidden = true;
+    arm();
 }
+
+// ---- 자동 넘김 ----
+// 화면에 보이는 미리보기 줄(크게 보기가 열려 있으면 그 사진만)을 타이머 하나로 넘긴다. 넘길 것이 없거나 화면이 뒤로 가면 타이머를 끈다.
+
+const rolling = new Map();  // 보이는 줄 → { at: 몇 번째 장, watch: 본 기록, movedAt: 코드가 넘긴 때, until: 이때까지 쉼 }
+let held = null;            // 손이나 마우스로 누르고 있는 줄
+let timer = 0;
+// 위아래 막대(56px)에 가린 줄은 보이지 않는 것으로 본다.
+const previews = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) rolling.delete(target);
+        else if (!rolling.has(target)) rolling.set(target, { at: -1, watch: null, movedAt: -Infinity, until: 0 });
+    }
+    arm();
+}, { rootMargin: '-56px 0px' });
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+function arm() {
+    const run = !document.hidden && ($('viewer').hidden ? rolling.size > 0 : viewer.auto);
+    if (run === Boolean(timer)) return;
+    clearInterval(timer);
+    timer = run ? setInterval(tick, TICK_MS) : 0;
+}
+// 지금 장(img, video, 받지 못했다는 글)을 본 기록. 한동안 멈췄다 이어가면 처음부터 다시 센다.
+function look(watch, node, now) {
+    const past = watch && now - watch.now < 500 ? watch : null;
+    if (!node.matches('video')) return watchPhoto(past, now, { ready: !node.matches('img') || (node.complete && node.naturalWidth > 0) });
+    if (!past && node.currentTime > 0) node.currentTime = 0;
+    return watchPhoto(past, now, { clip: true, time: node.currentTime, length: node.duration });
+}
+function tick() {
+    const now = performance.now();
+    if (!$('viewer').hidden) {
+        if (viewer.touched) return;
+        viewer.watch = look(viewer.watch, $('viewer').querySelector('.stage').firstElementChild, now);
+        if (viewer.watch.done) turn(1);
+        return;
+    }
+    for (const [row, state] of rolling) if (row !== held) roll(row, state, now);
+}
+const photoIn = (row, at) => row.children[at].firstElementChild;
+const widthOf = (row) => row.children[1].offsetLeft - row.children[0].offsetLeft;   // 숨긴 줄은 0
+const moving = (state, now) => now - state.movedAt < 900;   // 코드가 부드럽게 옮기는 중
+const atOf = (row, state, now) => (moving(state, now) ? state.at : placeAt(row.scrollLeft, widthOf(row), row.children.length));
+const showPlace = (row, at) => { row.parentElement.querySelector('.place').textContent = `${at + 1} / ${row.children.length}`; };
+function roll(row, state, now) {
+    if (!widthOf(row)) return;
+    const at = atOf(row, state, now);
+    if (at !== state.at) return settle(row, state, at, now);
+    state.watch = look(state.watch, photoIn(row, at), now);
+    if (state.watch.done && now >= state.until) move(row, state, 1, now);
+}
+function settle(row, state, at, now) {
+    Object.assign(state, { at, watch: look(null, photoIn(row, at), now) });
+    showPlace(row, at);
+    const next = photoIn(row, turnedAt(at, 1, row.children.length));
+    if (next.matches('img')) next.loading = 'eager';    // 옆으로 벗어난 사진은 lazy면 넘긴 뒤에야 받는다.
+}
+function move(row, state, step, now) {
+    const at = atOf(row, state, now);
+    const next = turnedAt(at, step, row.children.length);
+    state.movedAt = now;
+    // 처음과 끝을 오갈 때는 모든 장을 훑지 않게 바로 옮긴다.
+    row.scrollTo({ left: next * widthOf(row), behavior: still.matches || Math.abs(next - at) > 1 ? 'instant' : 'smooth' });
+    settle(row, state, next, now);
+}
+// 좌우 버튼
+function slide(row, step) {
+    const state = rolling.get(row);
+    if (!state) return;
+    const now = performance.now();
+    state.until = now + HOLD_MS;
+    move(row, state, step, now);
+}
+
+// 손으로 만진 줄은 쉰다. 자동으로 옮기는 중에 만졌으면 그 뒤의 스크롤은 손으로 한 것이다.
+const rest = (row) => {
+    const state = rolling.get(row);
+    if (state) Object.assign(state, { movedAt: -Infinity, until: performance.now() + HOLD_MS });
+};
+const hold = ({ target }) => {
+    held = target.closest('.preview');
+    rest(held);
+};
+const release = () => {
+    rest(held);
+    held = null;
+};
+const passive = { passive: true };
+for (const name of ['touchstart', 'mousedown']) document.addEventListener(name, hold, passive);
+for (const name of ['touchend', 'touchcancel', 'mouseup', 'dragend']) document.addEventListener(name, release, passive);
+document.addEventListener('wheel', ({ target, deltaX }) => { if (deltaX) rest(target.closest('.preview')); }, passive);
+document.addEventListener('scroll', ({ target }) => {
+    const state = rolling.get(target);
+    if (!state || moving(state, performance.now()) || !widthOf(target)) return;
+    rest(target);
+    showPlace(target, placeAt(target.scrollLeft, widthOf(target), target.children.length));
+}, { passive: true, capture: true });
+document.addEventListener('visibilitychange', arm);
 
 // ---- 카드와 본문 ----
 
@@ -123,7 +266,7 @@ const table = (pairs) => {
 };
 const block = (label, ...nodes) => (nodes.some(Boolean) ? [make('h3', { textContent: label }), ...nodes] : []);
 const photoBlock = (label, paths) => (paths.length ? block(`${label} ${paths.length}장`, shots(paths, 'photos')) : []);
-const preview = (paths, className = '') => full && paths.length > 0 && shots(paths, `preview ${className}`.trim());
+const preview = (paths, className = '') => full && paths.length > 0 && roller(paths, `preview ${className}`.trim());
 const link = (text, url) => isWebUrl(url) && make('a', { className: 'link', textContent: text, href: url, rel: 'noreferrer', target: phone ? '' : '_blank' });
 
 // 종류마다 uses: 카드·본문이 다른 탭에서 가져다 쓰는 값(바뀌었는지 비교할 때 줄과 함께 본다)
@@ -594,16 +737,25 @@ $('saveBase').onclick = () => {
 };
 
 $('nav').append(...NAV.map(([value, label]) => button(label, () => moveTab(value), { value })));
-$('prev').onclick = () => turn(-1);
-$('next').onclick = () => turn(1);
+$('prev').onclick = () => turnByHand(-1);
+$('next').onclick = () => turnByHand(1);
+$('auto').onclick = () => setAuto(!viewer.auto);
 $('close').onclick = closeViewer;
 let touch = null;
 const stage = $('viewer').querySelector('.stage');
-stage.ontouchstart = ({ touches }) => { touch = touches.length === 1 ? touches[0].clientX : null; };
-stage.ontouchend = ({ changedTouches }) => {
+stage.ontouchstart = ({ touches }) => {
+    touch = touches.length === 1 ? touches[0].clientX : null;
+    viewer.touched = true;
+};
+stage.ontouchend = ({ changedTouches, touches }) => {
+    viewer.touched = touches.length > 0;
     const moved = touch === null ? 0 : changedTouches[0].clientX - touch;
-    if (Math.abs(moved) > 50 && viewer.paths.length > 1) turn(moved < 0 ? 1 : -1);
+    if (Math.abs(moved) > 50 && viewer.paths.length > 1) turnByHand(moved < 0 ? 1 : -1);
     touch = null;
+};
+stage.ontouchcancel = () => {
+    touch = null;
+    viewer.touched = false;
 };
 
 // 앱(MainActivity.kt)이 부른다: 앞으로 왔을 때, 뒤로 가기(닫을 것이 있었으면 true)

@@ -103,6 +103,29 @@ export const actorPhotos = (row, index) => ({
     breast: usable([row['가슴 사진'], ...index.of('가슴', row['키'])], index),
 });
 
+// ---- 사진 넘기기 ----
+
+export const TICK_MS = 100;         // 자동 넘김을 확인하는 간격
+export const HOLD_MS = 3000;        // 손으로 넘긴 뒤 자동 넘김을 쉬는 시간
+const SHOW_MS = 1000 - TICK_MS / 2; // 한 장을 보이는 시간(타이머가 조금 일찍 불려도 한 번 더 기다리지 않게 반 칸 뺌)
+const CLIP_MS = 6000;               // 길이를 모르거나 재생이 멈춘 움짤을 기다리는 시간
+
+// 마지막 다음은 첫 장, 첫 장 앞은 마지막 장
+export const turnedAt = (at, step, total) => (at + step + total) % total;
+// 가로 스크롤 위치 → 몇 번째 장. width: 한 장의 너비(사이 간격 포함)
+export const placeAt = (left, width, total) => Math.min(total - 1, Math.max(0, Math.round(left / width)));
+
+// 지금 장을 본 기록을 잇는다. done이면 다음 장으로 넘긴다. past: 지난 기록(새 장이면 null)
+// 사진 { ready: 다 받았거나 받지 못했음 }, 움짤 { clip: true, time: 재생 위치, length: 길이(초) }
+// since: 사진은 다 받은 때, 움짤은 재생이 마지막으로 나아간 때
+export function watchPhoto(past, now, { clip, ready, time, length }) {
+    const { start, since, time: before, played } = past ?? { start: now, since: now, time, played: false };
+    if (!clip) return { start, since: ready ? since : now, now, done: ready && now - since >= SHOW_MS };
+    const next = { start, since: time === before ? since : now, now, time, played: played || time < before };   // 반복 재생이라 처음으로 돌아가면 다 본 것이다.
+    const stuck = now - next.since >= CLIP_MS || (!(length > 0 && length < Infinity) && now - start >= CLIP_MS);
+    return { ...next, done: stuck || (next.played && now - start >= SHOW_MS) };
+}
+
 // ---- 차례와 거르기 ----
 
 const down = (a, b) => (a < b ? 1 : a > b ? -1 : 0);

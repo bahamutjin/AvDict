@@ -26,7 +26,7 @@ main>section{display:flex;flex-direction:column;gap:12px}
 .seg button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:var(--on);font-weight:600}
 .cards{display:flex;flex-direction:column;gap:12px}.end{height:1px}
 .card{display:flex;flex-direction:column;gap:8px;padding:14px;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius)}
-.card.open{border-color:var(--main)}.card.open>.preview{display:none}
+.card.open{border-color:var(--main)}.card.open>.preview,.card.open>.roll{display:none}
 .card header{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
 .lead{font-weight:600}
 .title{min-height:0;padding:0;text-align:left;background:none;border:0;border-radius:4px;font-size:17px;line-height:1.35;font-weight:600}
@@ -49,11 +49,17 @@ ul{margin:0;padding:0;list-style:none}li{padding:10px 0;border-top:1px solid var
 .shot .lost{position:absolute;inset:0;display:grid;place-items:center;padding:8px;color:var(--soft);font-size:13px}
 .photos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.photos .shot{aspect-ratio:3/4}
 .photos .shot:first-child{grid-column:1/-1;aspect-ratio:3/2}.photos .shot:first-child>*{object-fit:contain}
-.preview{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory}
+.preview{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.preview::-webkit-scrollbar{display:none}
 .preview .shot{flex:0 0 100%;aspect-ratio:3/2;scroll-snap-align:start}.preview .shot>*{object-fit:contain}
 .preview.face .shot{flex-basis:96px;aspect-ratio:1}.preview.face .shot>*{object-fit:cover}
+/* 사진 위에 겹치는 좌우 버튼과 번호. 밝은 사진과 어두운 사진 모두에서 보이게 어두운 바탕에 밝은 테두리를 두른다. */
+.roll,.frame{position:relative}
+.side{position:absolute;top:50%;width:44px;height:44px;margin-top:-22px;padding:0 0 6px;font-size:40px;line-height:1;touch-action:manipulation}
+.side.back{left:8px}.side.next{right:8px}
+.side,#viewer .side,.place{color:#fff;background:rgb(0 0 0/.55);border:1px solid rgb(255 255 255/.6);border-radius:99px}
+.place{position:absolute;right:8px;bottom:8px;padding:0 8px;font-size:13px;pointer-events:none}
 #viewer{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:#000;color:#fff}
-#viewer .stage{flex:1;min-height:0;touch-action:pan-y}#viewer .stage>*{display:block;width:100%;height:100%;object-fit:contain}
+#viewer .frame{flex:1;min-height:0}#viewer .stage{height:100%;touch-action:pan-y}#viewer .stage>*{display:block;width:100%;height:100%;object-fit:contain}
 #viewer .bar{justify-content:center;padding:8px}#viewer button{color:#fff;background:#222226;border-color:#36363b}
 #toast{position:fixed;inset:auto 16px 84px;z-index:11;max-width:520px;margin:auto;padding:10px 14px;color:var(--bg);background:var(--ink);border-radius:var(--radius);font-size:15px}
 #notice{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:16px 0}

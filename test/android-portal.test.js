@@ -1,8 +1,8 @@
 // 안드로이드 앱(android/)과 /javer가 같이 쓰는 화면(web/javer/)의 순수 함수. 자료는 모두 지어낸 것이다.
 import { describe, expect, it } from 'vitest';
 import { ACTOR_HEADER, IMAGE_HEADER, POST_HEADER, TRENDING_HEADER, WORK_HEADER } from '../web/portal-sheet.js';
-import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, imageUrl, indexImages, indexSearch, parsePortal, postPhotos,
-    rowsOf, search, snsOf, sortActors, sortPosts, trendingOf, workPhotos } from '../web/javer/logic.js';
+import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, imageUrl, indexImages, indexSearch, parsePortal, placeAt, postPhotos,
+    rowsOf, search, snsOf, sortActors, sortPosts, trendingOf, turnedAt, watchPhoto, workPhotos } from '../web/javer/logic.js';
 
 const tab = (header, ...items) => ({ header, rows: items.map(item => header.map(name => item[name] ?? '')) });
 const portal = (more = {}) => ({ format: 1, guideVersion: 'v1.2', changedAt: Object.fromEntries(TABS.map(name => [name, '2026-01-01 09:00'])),
@@ -58,6 +58,39 @@ describe('사진', () => {
         expect(postPhotos({ 키: 'u', 갤러리: 'c.jpg\nnone.jpg' }, index)).toEqual(['c.jpg', 'a.jpg', 'b.jpg']);
         expect(workPhotos({ 키: 'AAA-001', '커버 이미지': 'c.jpg' }, index)).toEqual(['c.jpg']);
         expect(actorPhotos({ 키: '花', '프로필 이미지': '', '가슴 사진': 'none.jpg' }, index)).toEqual({ profile: ['p.jpg'], breast: ['o.jpg'] });
+    });
+});
+
+describe('사진 넘기기', () => {
+    // 100ms마다 본다고 치고 넘기는 때(ms)를 구한다. photoAt(now): 그때의 사진 상태
+    const turnsAt = (photoAt, limit = 20000) => {
+        let watch = null;
+        for (let now = 0; now <= limit; now += 100) {
+            watch = watchPhoto(watch, now, photoAt(now));
+            if (watch.done) return now;
+        }
+        return null;
+    };
+    const clip = (length, timeAt) => (now) => ({ clip: true, length, time: timeAt(now / 1000) });
+
+    it('마지막 다음은 첫 장, 첫 장 앞은 마지막 장. 스크롤 위치에서 가장 가까운 장을 고른다', () => {
+        expect([turnedAt(0, 1, 3), turnedAt(2, 1, 3), turnedAt(0, -1, 3)]).toEqual([1, 0, 2]);
+        expect([placeAt(0, 106, 3), placeAt(60, 106, 3), placeAt(206, 106, 3), placeAt(999, 106, 3), placeAt(-60, 106, 3)]).toEqual([0, 1, 2, 2, 0]);
+    });
+    it('사진은 다 받은 뒤 1초, 안 받아지면 넘기지 않는다', () => {
+        expect(turnsAt(() => ({ ready: true }))).toBe(1000);
+        expect(turnsAt(now => ({ ready: now >= 2500 }))).toBe(3400);
+        expect(turnsAt(() => ({ ready: false }))).toBe(null);
+    });
+    it('움짤은 한 번 다 재생한 뒤, 짧아도 1초는 보인다', () => {
+        expect(turnsAt(clip(2.5, s => s % 2.5))).toBe(2500);
+        expect(turnsAt(clip(9, s => s % 9))).toBe(9000);
+        expect(turnsAt(clip(0.5, s => s % 0.5))).toBe(1000);
+    });
+    it('길이를 모르거나 재생이 멈춘 움짤은 6초 뒤 넘긴다', () => {
+        expect(turnsAt(clip(NaN, () => 0))).toBe(6000);
+        expect(turnsAt(clip(Infinity, s => s))).toBe(6000);
+        expect(turnsAt(clip(9, s => Math.min(s, 2)))).toBe(8000);
     });
 });
 
