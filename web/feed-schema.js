@@ -1,6 +1,19 @@
 // 피드 표(Turso). 설명은 docs/feed-portal-spec.md 4장.
 // 배우는 어느 표에서나 대표 이름(배우정보.main, 없으면 ja)으로, 품번은 'SSIS-001' 형식으로 적는다.
 // 날짜는 'YYYY-MM-DD', 파일 경로는 data 아래 경로를 '/'로 적는다(Windows도 같음).
+import { SNS_POSTS } from './feed-view.js';
+
+// 품번·배우가 언급된 글 수. 최근 30일 글 수가 많을수록 요즘 많이 언급되는 배우·작품이다.
+// 최근 30일 글 수에는 ええぬき의 X 모음 글(SNS_POSTS)을 세지 않는다. 전체 글 수에는 센다(포털-지침 「공통|🔥」).
+// 이 문장을 고치면 이미 있는 DB의 뷰는 refreshViews가 바꾼다.
+const MENTIONS = `CREATE VIEW IF NOT EXISTS 언급_순위 AS
+        SELECT t.종류, t.값, COUNT(*) AS "전체 글 수",
+            SUM(g.분류 <> '${SNS_POSTS}' AND COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날") >= date('now', '+9 hours', '-30 days')) AS "최근 30일 글 수",
+            COUNT(DISTINCT g.도메인) AS "사이트 수",
+            MAX(substr(COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날"), 1, 10)) AS "최근 언급일"
+        FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소"
+        GROUP BY t.종류, t.값`;
+
 export const feedSchema = [
     // 구글 시트 「뮤즈-사이트」에서 옮긴 사이트 목록. 시트가 원본이고 여기는 덮어쓴다.
     `CREATE TABLE IF NOT EXISTS 사이트 (
@@ -106,6 +119,13 @@ export const feedSchema = [
         ja TEXT PRIMARY KEY, 소식 TEXT NOT NULL DEFAULT '', 반응 TEXT NOT NULL DEFAULT '', "글 수" INTEGER NOT NULL DEFAULT 0,
         날짜 TEXT NOT NULL DEFAULT '', 갱신일 TEXT NOT NULL DEFAULT ''
     )`,
+    // 글이 여러 개인 작품의 요약(scripts/work-summaries.mjs, web/work-summary.js). 반응은 실제 평가·감상·판매 순위가 있을 때만 있다.
+    // 글 수: 요약할 때 이 품번을 다룬 글 수, 재료 날짜: 재료로 쓴 가장 최근 글, 재료: 재료의 해시(달라지면 다시 요약한다)
+    // 제외: 요약하지 않은 이유(미성년 / 다른 작품). 이때 소개와 반응은 빈칸이다.
+    `CREATE TABLE IF NOT EXISTS 작품_요약 (
+        품번 TEXT PRIMARY KEY, 소개 TEXT NOT NULL DEFAULT '', 반응 TEXT NOT NULL DEFAULT '', "글 수" INTEGER NOT NULL DEFAULT 0,
+        "재료 날짜" TEXT NOT NULL DEFAULT '', 재료 TEXT NOT NULL DEFAULT '', 제외 TEXT NOT NULL DEFAULT '', 갱신일 TEXT NOT NULL DEFAULT ''
+    )`,
     // 받은 이미지 파일. 같은 원본 주소(쿼리 제외)는 다시 받지 않고, 내용(해시)이 같으면 먼저 받은 파일을 쓴다.
     `CREATE TABLE IF NOT EXISTS 이미지 (
         "원본 주소" TEXT PRIMARY KEY, "원본 파일명" TEXT NOT NULL DEFAULT '', 해시 TEXT NOT NULL, 크기 INTEGER NOT NULL DEFAULT 0,
@@ -162,12 +182,15 @@ export const feedSchema = [
             SELECT w.품번, CASE WHEN e.value LIKE '%(%)' THEN rtrim(substr(e.value, instr(e.value, '(') + 1), ')') ELSE e.value END AS ja
             FROM 작품정보 w, json_each('[' || replace(json_quote(w.배우), ', ', '","') || ']') e WHERE e.value <> ''
         ) x LEFT JOIN 배우정보 m ON m.ja = x.ja`,
-    // 품번·배우가 언급된 글 수. 최근 30일 글 수가 많을수록 요즘 많이 언급되는 배우·작품이다.
-    `CREATE VIEW IF NOT EXISTS 언급_순위 AS
-        SELECT t.종류, t.값, COUNT(*) AS "전체 글 수",
-            SUM(COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날") >= date('now', '+9 hours', '-30 days')) AS "최근 30일 글 수",
-            COUNT(DISTINCT g.도메인) AS "사이트 수",
-            MAX(substr(COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날"), 1, 10)) AS "최근 언급일"
-        FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소"
-        GROUP BY t.종류, t.값`,
+    MENTIONS,
 ].map(sql => [sql]);
+
+// CREATE VIEW IF NOT EXISTS는 이미 있는 뷰를 바꾸지 않는다. DB의 뷰가 위 정의와 다를 때만 한 트랜잭션으로 지우고 다시 만든다(표의 자료는 그대로).
+// 서버를 켠 뒤 feedSchema 다음에 한 번 부른다(web/feed.js ready). 바꿨으면 true.
+export async function refreshViews(run) {
+    const [found] = await run([["SELECT sql FROM sqlite_master WHERE type = 'view' AND name = '언급_순위'"]]);
+    // SQLite는 IF NOT EXISTS를 빼고 적어 둔다.
+    if (found.rows[0]?.[0]?.value === MENTIONS.replace('IF NOT EXISTS ', '')) return false;
+    await run([['DROP VIEW IF EXISTS 언급_순위'], [MENTIONS]]);
+    return true;
+}

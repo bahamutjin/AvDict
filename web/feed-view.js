@@ -8,7 +8,7 @@ import { isBakusai, threadReviews } from './forum-sites.js';
 import { oppaiScore, SCORE_PARTS } from './oppai.js';
 const values = result => result.rows.map(row => row.map(cell => cell.value ?? ''));
 const number = text => (text === '' ? null : Number(text));
-export const SNS_POSTS = 'SNS 모음';   // 15분마다 자동으로 올라오는 글이라 🔥에는 세지 않는다.
+export const SNS_POSTS = 'SNS 모음';   // 15분마다 자동으로 올라오는 글이라 최근 30일 글 수와 🔥에는 세지 않는다(언급_순위 뷰, web/feed-schema.js).
 const HOT = 2;   // 최근 30일에 이만큼 언급되면 🔥
 
 // 전체를 읽는 쿼리(예전 /api/feed). 글이 늘면 읽은 행이 많아지므로 화면은 readFeedPage를 쓴다.
@@ -69,7 +69,7 @@ async function fetchFeed(run, scope) {
         // 언급 수는 이 묶음이 아니라 전체 글 기준(언급_순위 뷰, 값으로 찾음)
         // (언급_순위 뷰는 표 전체를 묶어 읽으므로 값 인덱스로 직접 센다)
         ...[['배우', actors], ['품번', codes]].map(([kind, list]) => [`SELECT t.종류, t.값, COUNT(*),
-            SUM(COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날") >= date('now', '+9 hours', '-30 days'))
+            SUM(g.분류 <> '${SNS_POSTS}' AND COALESCE(NULLIF(g."글 날짜", ''), g."찾은 날") >= date('now', '+9 hours', '-30 days'))
             FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소" WHERE t.종류 = ? AND t.값 ${inActors} GROUP BY t.종류, t.값`, [kind, list]]),
     ])).map(values);
     const [ranks, profiles, sns, photos, titles, casts, shots, ltx, reactions, tweets, periods, workPosts, actorMentions, workMentions] = results;
@@ -260,10 +260,15 @@ export async function readFeedPage(run, { before = '', limit = 20, filter = {} }
     return { ...feed, next: rows.length > size ? `${last[5]}\n${last[0]}` : null };
 }
 
-// 요즘 뜨는 배우·작품: 최근 30일 언급 순 상위 limit개. 모양은 readFeed의 actors·works와 같다(글은 그들의 최근 글 몇 개).
+// 요즘 뜨는 배우·작품: 최근 30일 언급 순으로 종류마다 상위 limit개(배우는 대표 이름으로 묶음). 모양은 readFeed의 actors·works와 같다(글은 그들의 최근 글 몇 개).
 export async function readTrending(run, { limit = 20 } = {}) {
-    const [top] = (await run([[`SELECT 종류, 값 FROM 언급_순위 WHERE "최근 30일 글 수" > 0
-        ORDER BY "최근 30일 글 수" DESC, "전체 글 수" DESC LIMIT ?`, [limit * 2]]])).map(values);
+    const top = (await run([
+        [`SELECT '배우', COALESCE(NULLIF(m.main, ''), v.값) FROM 언급_순위 v LEFT JOIN 배우정보 m ON m.ja = v.값
+            WHERE v.종류 = '배우' GROUP BY 2 HAVING SUM(v."최근 30일 글 수") > 0
+            ORDER BY SUM(v."최근 30일 글 수") DESC, SUM(v."전체 글 수") DESC LIMIT ?`, [limit]],
+        [`SELECT 종류, 값 FROM 언급_순위 WHERE 종류 = '품번' AND "최근 30일 글 수" > 0
+            ORDER BY "최근 30일 글 수" DESC, "전체 글 수" DESC LIMIT ?`, [limit]],
+    ])).flatMap(values);
     const want = new Set(top.map(([kind, value]) => `${kind}\n${value}`));
     const { actors, works } = await entitiesOf(run, top);
     const pick = (list, kind, key) => list.filter(item => want.has(`${kind}\n${item[key]}`)).slice(0, limit);

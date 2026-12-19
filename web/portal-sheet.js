@@ -13,7 +13,7 @@ import { activeLabel, castKind, galleryOf, latestRanks, mainPhoto, rankLabel } f
 import { isGuessedKo, nameLines, oppaiLines, snsLinks, sortWorks } from './feed-people.js';
 import { SOURCE_AI, SOURCE_COMMUNITY, SOURCE_RULE } from './kana-ko.js';
 
-export const PORTAL_VERSION = 'v1.3';
+export const PORTAL_VERSION = 'v1.4';
 export const PORTAL_DATE = '2026-12-19';
 export const IMAGE_BASE = '이미지 기준 경로';   // 포털-설정에서 사용자가 값을 넣는 줄. AvDict는 값을 보내지 않는다.
 export const STAMP = '내보낸 시각';            // 다른 포털 탭이 바뀐 때만 고친다(안 바뀌면 다시 돌려도 바뀔 줄 0).
@@ -33,7 +33,7 @@ export const ACTOR_HEADER = ['키', '배우(원문)', '배우(한국어)', '한�
     '생년월일', '신장', '데뷔일', '레이블', '소속사', '출신', '활동 기간', '은퇴', 'SNS', '전체 글 수', '최근 30일 글 수', '🔥', '순위',
     '팔로우', '출연작 수', '출연작 품번', '가슴', '가슴 사진', '가슴 사진 수', '팬 반응 소식', '팬 반응', '프로필 이미지', '사진 수'];
 export const WORK_HEADER = ['키', '품번', '제목(한국어)', '제목(일본어)', '배우(원문)', '배우(한국어)', '발매일', '제작사', 'LTX',
-    '전체 글 수', '최근 30일 글 수', '🔥', '순위', '커버 이미지', '스크린샷 수', '작품 구분'];
+    '전체 글 수', '최근 30일 글 수', '🔥', '순위', '커버 이미지', '스크린샷 수', '작품 구분', '소개 요약', '반응 요약', '요약 날짜'];
 export const TRENDING_HEADER = ['키', '종류', '값', '순위', '이름', '최근 30일 글 수', '전체 글 수', '🔥', '이미지'];
 export const IMAGE_HEADER = ['키', '종류', '대상 키', '순서', '파일 크기'];
 export const SETTING_HEADER = ['키', '값', '설명'];
@@ -77,7 +77,9 @@ export async function readPortal(run, dataDir) {
 
     const { works } = await readFeed(run, { posts: [], codes: await readWorkCodes(run) });
     const trending = await readTrending(run, { limit: TRENDING });
-    const portal = { posts, postActors, postWorks, actors, works, trending, oppai, oppaiImages: await readOppaiImages(run) };
+    const [summaries] = await run([[`SELECT 품번, 소개, 반응, 갱신일 FROM 작품_요약 WHERE 소개 <> ''`]]);
+    const workSummaries = new Map(summaries.rows.map(row => row.map(cell => cell.value ?? '')).map(([code, intro, reaction, date]) => [code, { intro, reaction, date }]));
+    const portal = { posts, postActors, postWorks, actors, works, workSummaries, trending, oppai, oppaiImages: await readOppaiImages(run) };
     const fileSizes = new Map();
     await Promise.all(imageRefs(portal).map(async ({ path }) => {
         const info = await stat(join(dataDir, 'feed', path)).catch(() => null);
@@ -126,13 +128,15 @@ export function actorRow(actor, works, oppaiBy) {
     };
 }
 
-export function workRow(work, koOf) {
+// summary: 작품_요약의 { intro, reaction, date }(요약이 없으면 없음)
+export function workRow(work, koOf, summary) {
     return {
         키: work.code, 품번: work.code, '제목(한국어)': work.ko, '제목(일본어)': work.ja, '배우(원문)': work.actors.join(', '),
         '배우(한국어)': work.actors.map(koOf).join(', '), 발매일: work.date, 제작사: work.makers.join(', '), LTX: yes(work.ltx),
         '전체 글 수': String(work.mentions), '최근 30일 글 수': String(work.recent), '🔥': yes(work.hot),
         순위: latestRanks(work.ranks ?? []).map(rankLabel).join('\n'), '커버 이미지': relative(work.cover),
         '스크린샷 수': work.shots.length ? String(work.shots.length) : '', '작품 구분': castKind(work),
+        '소개 요약': summary?.intro ?? '', '반응 요약': summary?.reaction ?? '', '요약 날짜': summary?.date ?? '',
     };
 }
 
@@ -186,11 +190,12 @@ export const GUIDE = [
     ['탭', '포털-글 카테고리', '「사이트」는 사이트 이름(코네, 메모리레인, ええぬき 등), 「분류」는 그 사이트의 게시판·글 분류(🌸 AV, 배우추천, SNS 모음 등)입니다. 포털의 사이트 거르기는 「사이트」, LTX만은 「LTX」, 🔥는 「🔥」 열로 합니다.', '「요청 글」: 제목에 요청이 든 코네 글'],
     ['탭', '포털-글 정리(JSON)', '배우·품번마다의 정리: [{"종류":"배우|품번","값":…,"메모":…,"요약":…,"평가 태그":[…]}]. 「메모」 열은 첫 메모(카드 맨 위 굵은 줄)입니다.', ''],
     ['탭', '포털-글 갤러리', '카드 사진 최대 10장(상대 경로, 줄바꿈). 글 사진이 한 장 이하이면 다룬 작품의 커버를 더합니다. 「대표 이미지」는 글의 첫 사진입니다.', ''],
-    ['탭', '작품 구분', '포털-글과 포털-작품의 맨 뒤 열(v1.2). 작품 하나(포털-작품의 줄, 품번이 하나인 글)에 배우가 대표 이름으로 2명 이상이면 「단체작」, 아니면 빈칸입니다. 여러 배우를 다룬 글(순위·목록·소식)과 바쿠사이 글은 빈칸입니다.', '카드와 작품에 작은 배지로 보입니다.'],
+    ['탭', '작품 구분', '포털-글의 맨 뒤 열, 포털-작품의 「스크린샷 수」 다음 열(v1.2). 작품 하나(포털-작품의 줄, 품번이 하나인 글)에 배우가 대표 이름으로 2명 이상이면 「단체작」, 아니면 빈칸입니다. 여러 배우를 다룬 글(순위·목록·소식)과 바쿠사이 글은 빈칸입니다.', '카드와 작품에 작은 배지로 보입니다.'],
     ['탭', '포털-배우', '배우 한 줄(키: 대표 ja). 배우 목록과 프로필 값입니다. 목록 차례는 「최근 30일 글 수」 많은 순, 같으면 「전체 글 수」 많은 순입니다. 글이 없는 가슴 배우는 뒤에 붙습니다.', '「몸매 태그」: 슬렌더·글래머·빈유·폭유·육덕·엉덩이(쓰리사이즈로 계산)'],
     ['탭', '포털-배우 출연작', '「출연작 품번」은 프로필 출연작(발매일 새로운 순, 최대 60편). 작품 정보는 포털-작품에서 품번으로 찾습니다.', ''],
     ['탭', '포털-배우 한국어명', '「한국어명 추정」이 O이면 가나 읽기 규칙·AI로 추정한 이름이라 화면에 「추정」을 붙입니다.', ''],
     ['탭', '포털-작품', '품번 한 줄(키: 품번). 글에 나온 품번과 작품정보의 품번입니다. 품번이 같아도 다른 작품일 수 있어 제목·발매일을 함께 봅니다.', ''],
+    ['탭', '포털-작품 요약', '맨 뒤 열 「소개 요약」「반응 요약」「요약 날짜」(v1.4). 글이 3개 이상인 작품을 다룬 글들의 내용을 AI가 줄인 글입니다(여러 줄은 줄바꿈). 「소개 요약」은 어떤 작품인지, 「반응 요약」은 글에 나온 실제 평가·감상·판매 순위입니다. 「요약 날짜」는 요약한 날(YYYY-MM-DD)입니다.', '평가가 없으면 「반응 요약」은 빈칸입니다. 세 열이 모두 빈칸이면 요약이 없는 작품이니 요약 칸을 보이지 않습니다.'],
     ['탭', '포털-요즘', '요즘 뜨는 배우·작품 각 20개(키: 종류|값). 「순위」는 종류 안의 차례입니다.', '종류: 배우 / 품번'],
     ['탭', '포털-이미지', '이미지 파일 한 줄(키: 상대 경로). 「종류」 글·작품·배우·가슴, 「대상 키」는 그 탭의 키(글 URL·품번·배우 대표 ja), 「순서」는 대상 안의 화면 차례(작은 수부터, 빈 번호가 있을 수 있음), 「파일 크기」는 바이트.', '같은 파일은 처음 나온 대상 한 줄만'],
     ['탭', '포털-이미지 가슴', '종류 「가슴」은 가슴 화면 상세의 사진입니다. 순서: 가슴 사진·얼굴 사진, 가슴 사진 목록, 자주 보는 플레이, 플레이별 갤러리(분류별). 포털-배우 「가슴 사진 수」가 그 배우의 줄 수입니다.', '가슴 배우가 포털-배우에 없으면 대상 키는 가슴 사이트의 일본어명'],
@@ -229,7 +234,7 @@ export function portalTables(portal, { now }) {
         { name: '포털-글', header: POST_HEADER, rows: portal.posts.map(post => postRow(post, portal.postActors, portal.postWorks)) },
         { name: '포털-배우', header: ACTOR_HEADER, rows: portal.actors.map(actor => ({
             ...actorRow(actor, portal.works, oppaiBy), '가슴 사진 수': text(breastCount.get(actor.ja) || '') })) },
-        { name: '포털-작품', header: WORK_HEADER, rows: portal.works.map(work => workRow(work, ja => koOf.get(ja) || '')) },
+        { name: '포털-작품', header: WORK_HEADER, rows: portal.works.map(work => workRow(work, ja => koOf.get(ja) || '', portal.workSummaries?.get(work.code))) },
         { name: '포털-요즘', header: TRENDING_HEADER, rows: trendingRows(portal.trending) },
         { name: '포털-이미지', header: IMAGE_HEADER, rows: images.map(({ path, kind, target, order }) => ({
             키: path, 종류: kind, '대상 키': target, 순서: String(order), '파일 크기': String(portal.fileSizes.get(path)) })), missing },

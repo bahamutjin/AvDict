@@ -19,6 +19,8 @@ const MINOR = new RegExp(`小学|中学生|高校生|校生|学生服|幼女|幼
     + `|女子${MASK}|${MASK}(学|校)?生|学${MASK}|[小高]${MASK}|中${MASK}(?!し)|${MASK}[校学]|幼${MASK}|少${MASK}|ロ${MASK}|${MASK}リ(?!ー)|[JＪ]${MASK}|${MASK}[CKＣＫ](?![A-Za-z])`
     + `|초등|중학생|고등학생|고교생|여학생|여고생|여중생|소녀|로리|미성년|${MASK}등|${MASK}학생|[여초중고]${MASK}|${MASK}생`);
 
+export const isMinorTitle = title => MINOR.test(title);
+
 // 가린 단어를 되살려 번역할 제목인지
 export const isCensored = (title) => isMasked(title) && !MINOR.test(title);
 

@@ -198,7 +198,7 @@ it('포털-지침: 캐시 규칙은 「캐시|…」 키로 넣어 사용자가 
     expect(result.sheetOnly).toBe(1);
 });
 
-it('작품 구분: 맨 뒤 열이고, 머리글에 없던 시트에는 값이 있는 줄만 보내며 있던 열은 그대로 둔다', async () => {
+it('작품 구분: 포털-글은 맨 뒤 열, 포털-작품은 요약 열 앞이고, 머리글에 없던 시트에는 값이 있는 줄만 보내며 있던 열은 그대로 둔다', async () => {
     const { db, run } = memory();
     db.exec(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태, "글 날짜") VALUES
             ('https://kone.gg/1', 'kone.gg', '하나', '1', '읽음', '2026-12-03'), ('https://kone.gg/2', 'kone.gg', '둘', '2', '읽음', '2026-12-02');
@@ -207,13 +207,24 @@ it('작품 구분: 맨 뒤 열이고, 머리글에 없던 시트에는 값이 �
     const tables = portalTables(await readPortal(run, dataDir()), { now: '2026-12-19 10:00' });
     for (const [name, header] of [['포털-글', POST_HEADER], ['포털-작품', WORK_HEADER]]) {
         const table = tables.find(item => item.name === name);
-        expect(header.at(-1)).toBe('작품 구분');
+        expect(header.slice(header.indexOf('작품 구분') + 1)).toEqual(name === '포털-글' ? [] : ['소개 요약', '반응 요약', '요약 날짜']);
         expect(table.rows.map(row => row['작품 구분'])).toEqual(['단체작', '']);
-        const old = header.slice(0, -1);
+        const old = header.slice(0, header.indexOf('작품 구분'));
         const { changes, added, same } = diffRows(table, [old, ...table.rows.map(row => old.map(title => row[title]))]);
         expect([added, same, changes.length]).toEqual([0, 1, 1]);
         expect(changes[0].values['작품 구분']).toBe('단체작');
     }
+});
+
+it('포털-작품 요약: 있던 열 차례는 그대로 두고 맨 뒤 세 열에 넣으며, 요약이 없거나 거른 작품은 빈칸', async () => {
+    const { db, run } = memory();
+    db.exec(`INSERT INTO 작품정보 (품번, 배우) VALUES ('ABC-001', ''), ('ABC-002', ''), ('ABC-003', '');
+        INSERT INTO 작품_요약 (품번, 소개, 반응, 제외, 갱신일) VALUES ('ABC-001', '소개 1\n소개 2', '', '', '2026-12-19'), ('ABC-002', '', '', '미성년', '2026-12-19');`);
+    const { header, rows } = portalTables(await readPortal(run, dataDir()), { now: '2026-12-19 10:00' }).find(table => table.name === '포털-작품');
+    expect(header).toEqual(['키', '품번', '제목(한국어)', '제목(일본어)', '배우(원문)', '배우(한국어)', '발매일', '제작사', 'LTX', '전체 글 수', '최근 30일 글 수', '🔥', '순위',
+        '커버 이미지', '스크린샷 수', '작품 구분', '소개 요약', '반응 요약', '요약 날짜']);
+    expect(rows.map(row => [row.키, row['소개 요약'], row['반응 요약'], row['요약 날짜']]).sort())
+        .toEqual([['ABC-001', '소개 1\n소개 2', '', '2026-12-19'], ['ABC-002', '', '', ''], ['ABC-003', '', '', '']]);
 });
 
 const quiet = () => {};
@@ -296,9 +307,9 @@ it('portal.json: dry와 보기 전용 PC는 쓰지 않고, 시트로 보내지 �
     expect(readJson(dir).tabs['포털-글'].rows).toHaveLength(2);
 });
 
-it('포털-지침: portal.json 안내가 있고 버전은 v1.3', async () => {
+it('포털-지침: portal.json 안내가 있고 버전은 v1.4', async () => {
     const tables = portalTables(await readPortal(sample(), dataDir()), { now: '2026-12-19 10:00' });
     const guide = tables.find(table => table.name === '포털-지침').rows;
     expect(guide.find(row => row.키 === '개요|portal.json').내용).toContain('data/feed/_portal/portal.json');
-    expect(guide.find(row => row.키 === '개요|버전').내용).toMatch(/^v1\.3 /);
+    expect(guide.find(row => row.키 === '개요|버전').내용).toMatch(/^v1\.4 /);
 });
