@@ -1,5 +1,7 @@
 /* 색은 맥 포털(web/index.html)의 기본 테마와 같다. */
-:root{color-scheme:light dark;--bg:#fff;--ink:#17171a;--soft:#66666e;--line:#dcdce0;--field:#f4f4f5;--main:#b3174d;--on:#fff;--ok:#17703a;--bad:#b42318;--glass:rgb(255 255 255/.78);--rim:rgb(255 255 255/.7);--pill:rgb(0 0 0/.08);--radius:10px}
+:root{color-scheme:light dark;--bg:#fff;--ink:#17171a;--soft:#66666e;--line:#dcdce0;--field:#f4f4f5;--main:#b3174d;--on:#fff;--ok:#17703a;--bad:#b42318;--glass:rgb(255 255 255/.78);--rim:rgb(255 255 255/.7);--pill:rgb(0 0 0/.08);--radius:10px;
+/* 머리줄 높이(app.js도 읽음)와 본문 너비 */
+--head:48px;--page:720px}
 @media(prefers-color-scheme:dark){:root{--bg:#161618;--ink:#ececee;--soft:#a2a2ab;--line:#36363b;--field:#222226;--main:#ff7ba5;--on:#2a0714;--ok:#6fd394;--bad:#ff9489;--glass:rgb(34 34 38/.8);--rim:rgb(255 255 255/.18);--pill:rgb(255 255 255/.14)}}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
@@ -12,9 +14,10 @@ button.main{background:var(--main);border-color:var(--main);color:var(--on);font
 h1{font-size:28px}h2{margin:0;font-size:17px;line-height:1.35}p{margin:0}a{color:inherit}
 .soft,small{color:var(--soft)}small{font-size:14px}
 #gate{display:flex;flex-direction:column;justify-content:center;gap:16px;min-height:100vh;max-width:520px;margin:auto;padding:24px}#gate h1{margin:0}
-#top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;height:56px;padding:0 12px;background:var(--bg);border-bottom:1px solid var(--line)}
-#top strong{flex:1;font-size:17px;white-space:nowrap}#top .seg{flex:none}#top button{flex:none;white-space:nowrap;min-height:38px;padding:0 10px;font-size:14px}#top #gear{display:grid;place-items:center;width:44px;height:44px;padding:0;background:none;border-color:transparent}#top button{position:relative}#top button::after{content:'';position:absolute;inset:-4px 0}#gear[aria-current]{color:var(--main)}
-main{max-width:720px;margin:auto;padding:12px 12px calc(92px + env(safe-area-inset-bottom))}
+#top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;height:var(--head);padding:0 max(12px,calc((100% - var(--page))/2 + 12px));background:var(--bg);border-bottom:1px solid var(--line)}
+#top strong{flex:1;font-size:17px;white-space:nowrap}#top .seg{flex:none}/* 보이는 높이는 36px, 누르는 높이는 44px */
+#top button{flex:none;white-space:nowrap;min-height:36px;padding:0 10px;font-size:14px}#top #gear{display:grid;place-items:center;width:44px;height:44px;padding:0;background:none;border-color:transparent}#top button{position:relative}#top button::after{content:'';position:absolute;inset:-5px 0}#gear[aria-current]{color:var(--main)}
+main{max-width:var(--page);margin:auto;padding:12px 12px calc(92px + env(safe-area-inset-bottom))}
 main>section{display:flex;flex-direction:column;gap:12px}
 /* 화면 아래에 떠 있는 유리 막대. 뒤가 비쳐도 글자가 읽히게 바탕을 꽤 불투명하게 둔다. */
 .dock{position:fixed;inset:auto 12px calc(10px + env(safe-area-inset-bottom));z-index:5;display:flex;gap:4px;max-width:400px;margin:auto;padding:6px;background:var(--glass);border:1px solid var(--rim);border-radius:99px;box-shadow:0 6px 24px rgb(0 0 0/.22);backdrop-filter:blur(16px) saturate(1.6)}
@@ -62,11 +65,11 @@ h4{margin:0;font-size:14px;color:var(--soft)}
 .thumb{position:relative;flex:none;display:block;overflow:hidden;background:var(--field);border-radius:6px}.thumb>*{display:block;width:100%;height:100%;object-fit:cover}
 .thumb .lost,.pin .lost{font-size:0}
 .row .thumb.cover{width:84px;height:56px}.row .thumb.face{width:60px;height:60px;border-radius:99px;background:var(--line)}
-/* 상세 화면. 머리줄(56px) 바로 아래에 붙는 줄과 구역들 */
-.pin{position:sticky;top:56px;z-index:4;display:flex;align-items:center;gap:8px;min-height:64px;margin:-12px -12px 0;padding:6px 12px 6px 4px;background:var(--bg);border-bottom:1px solid var(--line)}
+/* 상세 화면. 머리줄 바로 아래에 붙는 줄과 구역들 */
+.pin{position:sticky;top:var(--head);z-index:4;display:flex;align-items:center;gap:8px;min-height:51px;margin:-12px -12px 0;padding:3px 12px 3px 4px;background:var(--bg);border-bottom:1px solid var(--line)}
 .pin .back{flex:none;width:44px;padding:0 0 6px;font-size:34px;line-height:1;background:none;border-color:transparent}
-.pin .shot{flex:none;width:52px;height:52px;border-radius:8px}.pin .who{flex:1;display:flex;flex-direction:column}
-.pin h2,.pin small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.who>div{display:flex;align-items:center;gap:6px}.pin .badge{flex:none;padding:0 7px;font-size:12px}
+.pin .shot{flex:none;width:44px;height:44px;border-radius:8px}.pin .who{flex:1;display:flex;flex-direction:column}
+.pin h2{line-height:1.3}.pin small{font-size:13px}.pin h2,.pin small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.who>div{display:flex;align-items:center;gap:6px}.pin .badge{flex:none;padding:0 7px;font-size:12px}
 .part{display:flex;flex-direction:column;gap:12px}.part+.part{padding-top:16px;border-top:1px solid var(--line)}
 .part p,.panel p{white-space:pre-line}.part h2{font-size:21px}.part h3{margin:0;font-size:17px}.part .body h3{font-size:15px}
 /* 요즘. 가로로 미는 줄과 그 아래 열리는 칸 */
@@ -100,3 +103,33 @@ h4{margin:0;font-size:14px;color:var(--soft)}
 #toast{position:fixed;inset:auto 16px calc(84px + env(safe-area-inset-bottom));z-index:11;max-width:520px;margin:auto;padding:10px 14px;color:var(--bg);background:var(--ink);border-radius:var(--radius);font-size:15px}
 #notice{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:16px 0}
 #settings h2{margin-top:12px}
+/* 가슴 평점 */
+.score{display:flex;flex-direction:column;gap:8px;max-width:440px;padding:12px;background:var(--field);border:1px solid var(--line);border-radius:var(--radius)}
+.score .total{display:flex;align-items:baseline;gap:8px}.score .total strong{font-size:26px;line-height:1.1;color:var(--main)}.score .total meter{flex:1;align-self:center;height:12px}
+.score dl{grid-template-columns:auto 1fr;gap:2px 12px;font-size:14px}.score dd{display:flex;align-items:center;gap:10px}.score dd meter{flex:1;height:7px}.score>small{font-size:12px}
+meter{display:block;width:100%;background:none;border:0}
+meter::-webkit-meter-inner-element{display:block;height:100%}
+meter::-webkit-meter-bar{height:100%;background:var(--line);border:0;border-radius:99px}
+meter::-webkit-meter-optimum-value{background:var(--main);border-radius:99px}
+/* 넓은 화면: 본문을 넓히고 여러 열로 놓는다. 글은 읽기 좋은 너비를 지킨다. */
+@media(min-width:900px){
+:root{--page:1080px}
+#home,#settings,.rows li>.body{width:100%;max-width:720px}#home,#settings{margin-inline:auto}
+#actors .cards,#works .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+.part>p,.panel>p,.row>.note{max-width:46em}
+.part>dl{grid-template-columns:auto 1fr auto 1fr;column-gap:20px}
+.part>.photos{grid-template-columns:repeat(6,1fr)}.part>.photos .shot:first-child{grid-column:span 2;grid-row:span 2;aspect-ratio:auto}
+.part>.scenes .shot{aspect-ratio:3/2}
+.films{display:grid;grid-template-columns:1fr 1fr;column-gap:24px}.films li:first-child{border-top:1px solid var(--line)}
+}
+/* PC(넓은 화면 + 마우스): 손가락으로 누르지 않으니 막대와 버튼을 낮춘다. */
+@media(min-width:900px) and (hover:hover) and (pointer:fine){
+:root{--head:42px}
+body{font-size:15px}button,input,select{min-height:36px}
+#top strong{font-size:15px}#top button{min-height:28px;padding:0 10px;font-size:13px}#top button::after{content:none}#top #gear{width:32px;height:32px}
+.pin{min-height:45px;padding-block:4px}.pin .back{width:36px;min-height:36px;font-size:28px}.pin .shot{width:36px;height:36px;border-radius:6px}
+.pin .who{flex-direction:row;align-items:center;gap:10px}.pin h2{flex:none;font-size:16px}
+.dock{padding:4px;max-width:340px}.dock button{min-height:34px;font-size:13px}
+.tag{min-height:28px;font-size:13px}.tag::after{content:none}.tags{row-gap:6px}.link{min-height:32px}
+main{padding-bottom:76px}
+}

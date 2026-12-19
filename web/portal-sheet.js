@@ -9,11 +9,12 @@ import { dirname, join } from 'node:path';
 import { bodyTags } from './body-tags.js';
 import { postImages, readActorCounts, readActorPage, readFeed, readFeedPage, readOppaiImages, readOppaiList, readTrending, readWorkCodes, oppaiSummary } from './feed-view.js';
 import { oppaiSections } from './feed-oppai.js';
+import { SCORE_PARTS } from './oppai.js';
 import { activeLabel, castKind, galleryOf, latestRanks, mainPhoto, rankLabel } from './feed-tab.js';
 import { isGuessedKo, nameLines, oppaiLines, snsLinks, sortWorks } from './feed-people.js';
 import { SOURCE_AI, SOURCE_COMMUNITY, SOURCE_RULE } from './kana-ko.js';
 
-export const PORTAL_VERSION = 'v1.4';
+export const PORTAL_VERSION = 'v1.5';
 export const PORTAL_DATE = '2026-12-19';
 export const IMAGE_BASE = '이미지 기준 경로';   // 포털-설정에서 사용자가 값을 넣는 줄. AvDict는 값을 보내지 않는다.
 export const STAMP = '내보낸 시각';            // 다른 포털 탭이 바뀐 때만 고친다(안 바뀌면 다시 돌려도 바뀔 줄 0).
@@ -31,7 +32,7 @@ export const POST_HEADER = ['키', '사이트', '분류', '요청 글', 'LTX', '
     '이미지 수', '대표 이미지', '갤러리', '작품 구분'];
 export const ACTOR_HEADER = ['키', '배우(원문)', '배우(한국어)', '한국어명 추정', '한국어명 출처', '로마자', '다른 이름', '쓰리사이즈', '몸매 태그',
     '생년월일', '신장', '데뷔일', '레이블', '소속사', '출신', '활동 기간', '은퇴', 'SNS', '전체 글 수', '최근 30일 글 수', '🔥', '순위',
-    '팔로우', '출연작 수', '출연작 품번', '가슴', '가슴 사진', '가슴 사진 수', '팬 반응 소식', '팬 반응', '프로필 이미지', '사진 수'];
+    '팔로우', '출연작 수', '출연작 품번', '가슴', '가슴 사진', '가슴 사진 수', '팬 반응 소식', '팬 반응', '프로필 이미지', '사진 수', '가슴 평점'];
 export const WORK_HEADER = ['키', '품번', '제목(한국어)', '제목(일본어)', '배우(원문)', '배우(한국어)', '발매일', '제작사', 'LTX',
     '전체 글 수', '최근 30일 글 수', '🔥', '순위', '커버 이미지', '스크린샷 수', '작품 구분', '소개 요약', '반응 요약', '요약 날짜'];
 export const TRENDING_HEADER = ['키', '종류', '값', '순위', '이름', '최근 30일 글 수', '전체 글 수', '🔥', '이미지'];
@@ -63,6 +64,10 @@ export async function readPortal(run, dataDir) {
     } while (before);
 
     const oppai = (await readOppaiList(run)).actors;
+    // 출연작 평가가 있는 가슴 배우(oppaiScore가 세는 것과 같은 조건)
+    const [reviewed] = await run([[`SELECT DISTINCT ja FROM 가슴_작품 WHERE 평점 > 0 AND "평가 수" > 0`]]);
+    const reviewedJa = new Set(reviewed.rows.map(([cell]) => cell.value));
+    for (const actor of oppai) actor.reviewed = reviewedJa.has(actor.ja);
     const { counts, sizes } = await readActorCounts(run);
     // 글이 없는 가슴 배우도 가슴 화면에서 프로필을 열 수 있으므로 목록 뒤에 붙인다.
     const listed = new Set(counts.map(([ja]) => ja));
@@ -106,6 +111,12 @@ export function postRow(post, actorBy, workBy) {
     };
 }
 
+// 「가슴 평점」 줄: 종합(가슴 화면과 같은 값)과 항목(5점 만점). 자료가 없어 기본값으로 계산된 항목은 뺀다.
+export function scoreLines(actor) {
+    const known = { size: actor.sizeRating !== null, natural: actor.natural + actor.fake > 0, shape: Boolean(actor.shapeCode), popular: actor.favorites > 0, works: actor.reviewed };
+    return [['종합', actor.score], ...SCORE_PARTS.filter(([key]) => known[key]).map(([key, label]) => [label, actor.parts[key]])].map(([label, value]) => `${label} ${value.toFixed(1)}`);
+}
+
 // 배우 한 줄. works: 포털-작품의 작품들(출연작), oppaiBy: 가슴 배우(ja → 가슴 화면 줄)
 export function actorRow(actor, works, oppaiBy) {
     const names = [actor.ja, ...(actor.names ?? []).map(name => name.ja)];
@@ -125,6 +136,7 @@ export function actorRow(actor, works, oppaiBy) {
         가슴: oppaiLines(oppai).map(([label, value]) => `${label} ${value}`).join('\n'), '가슴 사진': relative(oppai?.chest), '가슴 사진 수': '',
         '팬 반응 소식': clip(actor.reaction?.news ?? ''), '팬 반응': clip(actor.reaction?.mood ?? ''),
         '프로필 이미지': relative(mainPhoto(actor.images ?? [])), '사진 수': actor.images?.length ? String(actor.images.length) : '',
+        '가슴 평점': breast ? scoreLines(breast).join('\n') : '',
     };
 }
 
@@ -181,7 +193,7 @@ export const GUIDE = [
     ['개요', 'portal.json', '포털-글·배우·작품·요즘·이미지·설정·지침의 같은 내용이 맥 data/feed/_portal/portal.json에도 있습니다(v1.3). Syncthing이 휴대폰의 「이미지 기준 경로」 아래 _portal/portal.json으로 옮기며, 안드로이드 앱이 읽습니다.', '미니앱은 계속 이 시트를 읽습니다.'],
     ['공통', '키', '모든 탭의 첫 열 「키」가 줄을 가리킵니다. 같은 키는 한 줄입니다.', ''],
     ['공통', '배우 이름', '배우는 일본어 대표 이름(배우정보 main, 없으면 ja)으로 적습니다. 「배우(한국어)」는 같은 순서의 한국어명이며 모르면 빈칸입니다.', ''],
-    ['공통', '목록 값', '여러 값은 「, 」로, 여러 줄 값(갤러리·SNS·순위·다른 이름·가슴)은 줄바꿈으로 나눕니다. O는 예, 빈칸은 아니오입니다.', ''],
+    ['공통', '목록 값', '여러 값은 「, 」로, 여러 줄 값(갤러리·SNS·순위·다른 이름·가슴·가슴 평점)은 줄바꿈으로 나눕니다. O는 예, 빈칸은 아니오입니다.', ''],
     ['공통', '🔥', '최근 30일 글이 2개 이상인 배우·작품. 글은 🔥 배우나 작품이 나오면 🔥입니다.', '「SNS 모음」 글은 최근 30일 수에 세지 않습니다.'],
     ['이미지', '전체 경로', '이미지 파일 = 포털-설정 「이미지 기준 경로」 + \'/\' + 상대 경로. 상대 경로는 맥 data/feed(Syncthing 폴더 루트) 기준이고 구분자는 \'/\'입니다.', '이미지는 시트나 클라우드에 올리지 않습니다.'],
     ['이미지', '움짤', '.mp4로 끝나는 경로는 소리 없는 짧은 동영상(움짤)입니다. 반복 재생합니다.', ''],
@@ -194,6 +206,7 @@ export const GUIDE = [
     ['탭', '포털-배우', '배우 한 줄(키: 대표 ja). 배우 목록과 프로필 값입니다. 목록 차례는 「최근 30일 글 수」 많은 순, 같으면 「전체 글 수」 많은 순입니다. 글이 없는 가슴 배우는 뒤에 붙습니다.', '「몸매 태그」: 슬렌더·글래머·빈유·폭유·육덕·엉덩이(쓰리사이즈로 계산)'],
     ['탭', '포털-배우 출연작', '「출연작 품번」은 프로필 출연작(발매일 새로운 순, 최대 60편). 작품 정보는 포털-작품에서 품번으로 찾습니다.', ''],
     ['탭', '포털-배우 한국어명', '「한국어명 추정」이 O이면 가나 읽기 규칙·AI로 추정한 이름이라 화면에 「추정」을 붙입니다.', ''],
+    ['탭', '포털-배우 가슴 평점', '맨 뒤 열 「가슴 평점」(v1.5). 줄마다 「이름 점수」이고 5점 만점입니다. 첫 줄 「종합」은 가슴 화면의 종합 평점과 같고, 「크기」「천연」「모양」「인기」「작품」은 항목 점수입니다. 종합 = 크기 25% + 천연 25% + 모양 20% + 인기 15% + 작품 15%.', '자료가 없어 기본값으로 계산한 항목은 줄이 없습니다(종합에는 기본값이 들어감). 가슴 자료가 없는 배우는 빈칸입니다.'],
     ['탭', '포털-작품', '품번 한 줄(키: 품번). 글에 나온 품번과 작품정보의 품번입니다. 품번이 같아도 다른 작품일 수 있어 제목·발매일을 함께 봅니다.', ''],
     ['탭', '포털-작품 요약', '맨 뒤 열 「소개 요약」「반응 요약」「요약 날짜」(v1.4). 글이 3개 이상인 작품을 다룬 글들의 내용을 AI가 줄인 글입니다(여러 줄은 줄바꿈). 「소개 요약」은 어떤 작품인지, 「반응 요약」은 글에 나온 실제 평가·감상·판매 순위입니다. 「요약 날짜」는 요약한 날(YYYY-MM-DD)입니다.', '평가가 없으면 「반응 요약」은 빈칸입니다. 세 열이 모두 빈칸이면 요약이 없는 작품이니 요약 칸을 보이지 않습니다.'],
     ['탭', '포털-요즘', '요즘 뜨는 배우·작품 각 20개(키: 종류|값). 「순위」는 종류 안의 차례입니다.', '종류: 배우 / 품번'],

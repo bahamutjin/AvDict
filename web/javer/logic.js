@@ -72,6 +72,14 @@ export const snsOf = (value) => linesOf(value).map((line) => {
     return { label: line.slice(0, at), url: line.slice(at + 1) };
 }).filter(({ url }) => isWebUrl(url));
 
+// 「가슴 평점」 줄 「이름 점수」 → [{ name, score }]. 첫 줄이 종합, 5점 만점
+export const scoresOf = (value) => linesOf(value).map((line) => {
+    const at = line.lastIndexOf(' ');
+    return { name: line.slice(0, at), score: Number(line.slice(at + 1)) };
+});
+// 비중은 web/oppai.js SCORE_PARTS와 같다(test/android-portal.test.js에서 비교).
+export const SCORE_NOTE = '종합 = 크기 25% + 천연 25% + 모양 20% + 인기 15% + 작품 15%';
+
 // 정리(JSON) 칸. 너무 길어 잘린 값이면 빈 목록
 export function digestsOf(value) {
     try {

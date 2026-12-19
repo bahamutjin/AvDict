@@ -1,8 +1,9 @@
 // 안드로이드 앱(android/)과 /javer가 같이 쓰는 화면(web/javer/)의 순수 함수. 자료는 모두 지어낸 것이다.
 import { describe, expect, it } from 'vitest';
+import { SCORE_PARTS } from '../web/oppai.js';
 import { ACTOR_HEADER, IMAGE_HEADER, POST_HEADER, TRENDING_HEADER, WORK_HEADER } from '../web/portal-sheet.js';
 import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, groupPosts, imageUrl, indexImages, indexPosts, indexSearch, noteOf, parsePortal, partAt, placeAt,
-    postPhotos, relatedPhotos, rowsOf, search, snsOf, sortActors, sortPosts, topShown, trendingOf, turnedAt, watchPhoto, workPhotos } from '../web/javer/logic.js';
+    postPhotos, SCORE_NOTE, relatedPhotos, rowsOf, scoresOf, search, snsOf, sortActors, sortPosts, topShown, trendingOf, turnedAt, watchPhoto, workPhotos } from '../web/javer/logic.js';
 
 const tab = (header, ...items) => ({ header, rows: items.map(item => header.map(name => item[name] ?? '')) });
 const portal = (more = {}) => ({ format: 1, guideVersion: 'v1.2', changedAt: Object.fromEntries(TABS.map(name => [name, '2026-01-01 09:00'])),
@@ -140,6 +141,11 @@ describe('칸 값', () => {
         expect(castOf({ '배우(원문)': 'あ, い, う', '배우(한국어)': '아, , 우' }, actors))
             .toEqual([{ ja: 'あ', ko: '아', guess: false }, { ja: 'い', ko: '', guess: false }, { ja: 'う', ko: '우', guess: true }]);
         expect(castOf({ '배우(원문)': '', '배우(한국어)': '' }, actors)).toEqual([]);
+    });
+    it('가슴 평점을 줄마다 나누고, 비중 설명은 계산식과 같다', () => {
+        expect(scoresOf('종합 4.2\n크기 5.0')).toEqual([{ name: '종합', score: 4.2 }, { name: '크기', score: 5 }]);
+        expect(scoresOf(undefined)).toEqual([]);
+        expect(SCORE_NOTE).toBe(`종합 = ${SCORE_PARTS.map(([, label, weight]) => `${label} ${Math.round(weight * 100)}%`).join(' + ')}`);
     });
     it('SNS는 웹 주소만, 잘린 정리(JSON)는 빈 목록', () => {
         expect(snsOf('X 서브 https://x.test/a\nX javascript:alert(1)')).toEqual([{ label: 'X 서브', url: 'https://x.test/a' }]);

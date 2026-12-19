@@ -7,7 +7,7 @@ import { feedSchema } from '../web/feed-schema.js';
 import { diffRows, mirrorSheets, stampRows } from '../web/sheet-mirror.js';
 import { oppaiSections } from '../web/feed-oppai.js';
 import { readOppaiDetail, readOppaiImages } from '../web/feed-view.js';
-import { ACTOR_HEADER, cellCount, IMAGE_BASE, imageRefs, PORTAL_DATE, PORTAL_VERSION, portalJsonFile, POST_HEADER, portalTables, readPortal, relative, savePortalJson, STAMP, STAMPED_TABS, tabStamp, WORK_HEADER } from '../web/portal-sheet.js';
+import { ACTOR_HEADER, cellCount, IMAGE_BASE, imageRefs, PORTAL_DATE, PORTAL_VERSION, portalJsonFile, POST_HEADER, portalTables, readPortal, scoreLines, relative, savePortalJson, STAMP, STAMPED_TABS, tabStamp, WORK_HEADER } from '../web/portal-sheet.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
@@ -96,6 +96,8 @@ it('포털 화면 함수로 글·배우·작품·요즘·이미지 탭을 만든
     // 추정 표시가 아닌 source(글 제목 등)는 옮기지 않는다. 글이 없는 가슴 배우도 뒤에 붙는다.
     expect(actors[1]).toMatchObject({ '배우(한국어)': '가슴배우', '한국어명 출처': '', '전체 글 수': '0', '가슴 사진': 'actors/胸/breast/chest/01.jpg', '가슴 사진 수': '5' });
     expect(Object.keys(actors[0])).toEqual(ACTOR_HEADER);
+    // 가슴 자료가 없으면 빈칸, 특징이 하나도 없으면 종합만(항목은 모두 기본값이라 뺌)
+    expect([ACTOR_HEADER.at(-1), actors[0]['가슴 평점'], actors[1]['가슴 평점']]).toEqual(['가슴 평점', '', `종합 ${portal.oppai[0].score.toFixed(1)}`]);
 
     const works = tab('포털-작품').rows;
     expect(works.map(row => row.키).sort()).toEqual(['ABC-001', 'OLD-001']);
@@ -307,9 +309,22 @@ it('portal.json: dry와 보기 전용 PC는 쓰지 않고, 시트로 보내지 �
     expect(readJson(dir).tabs['포털-글'].rows).toHaveLength(2);
 });
 
-it('포털-지침: portal.json 안내가 있고 버전은 v1.4', async () => {
+it('가슴 평점: 종합과 자료가 있는 항목만, 출연작 평가가 있어야 작품을 넣는다', async () => {
+    const actor = { score: 4.2, parts: { size: 5, natural: 2.5, shape: 4, popular: 3.1, works: 3.5 }, sizeRating: 5, natural: 0, fake: 0, shapeCode: '', favorites: 9, reviewed: false };
+    expect(scoreLines(actor)).toEqual(['종합 4.2', '크기 5.0', '인기 3.1']);
+    expect(scoreLines({ ...actor, sizeRating: null, fake: 3, shapeCode: 'relaxed', favorites: 0, reviewed: true })).toEqual(['종합 4.2', '천연 2.5', '모양 4.0', '작품 3.5']);
+    const { db, run } = memory();
+    db.exec(`INSERT INTO 가슴 (ja, "사이트 이름", 주소, "크기 평점", "모양 코드", "천연 표", "인공 표", 즐겨찾기) VALUES ('胸', '胸', 'u', 5, 'normal-type', 30, 0, 10), ('胸二', '胸二', 'u2', 3, '', 0, 0, 0);
+        INSERT INTO 가슴_작품 (ja, 품번, 평점, "평가 수") VALUES ('胸', 'X-1', 4, 7), ('胸二', 'X-2', NULL, 0);`);
+    const portal = await readPortal(run, dataDir());
+    const rows = portalTables(portal, { now: '2026-12-19 10:00' }).find(table => table.name === '포털-배우').rows;
+    expect(Object.fromEntries(rows.map(row => [row.키, row['가슴 평점'].replace(/^종합 [\d.]+/, '종합')]))).toEqual({ 胸: '종합\n크기 5.0\n천연 4.4\n모양 4.0\n인기 5.0\n작품 3.9', 胸二: '종합\n크기 3.0' });
+    expect(rows[0].가슴).toContain(`종합 평점 ${portal.oppai[0].score.toFixed(1)} / 5`);
+});
+
+it('포털-지침: portal.json 안내가 있고 버전은 v1.5', async () => {
     const tables = portalTables(await readPortal(sample(), dataDir()), { now: '2026-12-19 10:00' });
     const guide = tables.find(table => table.name === '포털-지침').rows;
     expect(guide.find(row => row.키 === '개요|portal.json').내용).toContain('data/feed/_portal/portal.json');
-    expect(guide.find(row => row.키 === '개요|버전').내용).toMatch(/^v1\.4 /);
+    expect(guide.find(row => row.키 === '개요|버전').내용).toMatch(/^v1\.5 /);
 });
