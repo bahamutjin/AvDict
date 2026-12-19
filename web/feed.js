@@ -13,8 +13,8 @@ import { parseMemoryLaneList } from './memorylane.js';
 import { parseMemoryLanePost } from './memorylane-post.js';
 import { parseMemoryLaneGallery, parseMemoryLaneRanking } from './memorylane-rank.js';
 import { feedSchema, refreshViews } from './feed-schema.js';
-import { nameCandidates, topName } from './stage-names.js';
-import { postFolder, postImages, readActor, readActorCounts, readActorPage, readConflicts, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, readWorkDetail, readWorkList, SNS_POSTS } from './feed-view.js';
+import { topName } from './stage-names.js';
+import { needsSummary, workInputs, postFolder, postImages, readActor, readActorCounts, readActorPage, readCollection, readConflicts, readPendingNames, readFacets, readFeed, readFeedPage, readOppaiDetail, readOppaiList, readPostDetail, readSearch, readTrending, readWorkDetail, readWorkList, SNS_POSTS } from './feed-view.js';
 import { createRawStore } from './feed-raw.js';
 import { savePostMedia } from './media.js';
 import { parseAvKenkyukaiList } from './avkenkyukai.js';
@@ -24,7 +24,6 @@ import { parseNanjotonaList, parseNanjotonaPost } from './nanjotona.js';
 import { parseMayonakabinList, parseMayonakabinPost } from './mayonakabin.js';
 import { parseInvenList, parseInvenPost } from './inven.js';
 import { tursoRun, tursoTarget } from './turso.js';
-import { workMaterials } from './work-summary.js';
 
 const KSK = 'https://blog.kskjapan-store.com';
 // 공개 사이트에서 동시에 읽는 글 수. 사이트가 빠른 연속 접속을 막지 않을 만큼만.
@@ -924,19 +923,6 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return { done, failed, left: Number(left) };
     }
 
-    // 같은 사람인지 사용자가 확인할 배우. 이미 정한 배우는 뺀다.
-    async function nameTodo() {
-        const results = await database()([...feedSchema,
-            ['SELECT ja, ko, main FROM 배우정보'],
-            ['SELECT 제목 FROM 게시글'],
-            ["SELECT 값, 코멘트 FROM 순위_기록 WHERE 종류 = '배우' AND 코멘트 <> ''"],
-            ["SELECT ja, 원문 FROM 배우_SNS글 WHERE 원문 LIKE '%改名%' OR 원문 LIKE '%旧名%' OR 원문 LIKE '%旧芸名%'"],
-            ['SELECT 대표, 이름 FROM 배우_활동명'],
-            ['SELECT ja, 이름, 한국어명, "출처 주소" FROM 배우_예명후보']]);
-        const [people, titles, comments, tweets, done, aliases] = results.slice(-6).map(values);
-        return nameCandidates({ people: people.map(([ja, ko, main]) => ({ ja, ko, main })), titles: titles.flat(), comments, tweets, aliases, seen: new Set(done.flat()) });
-    }
-
     // 사용자가 정한 결과를 저장하고, 같은 배우면 대표 이름으로 묶는다.
     // main: 같은 배우면 지금 쓰는 이름(ja나 other), 다른 배우이거나 묶을 이름이 없으면 ''
     async function decideName(body) {
@@ -969,7 +955,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         const run = database();
         const results = await run([...feedSchema, [`SELECT 주소, 이름, 수집기 FROM 사이트_주소 WHERE 수집기 <> '' AND 구분 = '수동 모니터링'`]]);
         const sources = values(results.at(-1)).filter(([url]) => collectorOf(url)).map(([url, name, collector]) => ({ url, name, collector }));
-        const [feed, pending, conflicts] = await Promise.all([readFeed(run), nameTodo(), readConflicts(run)]);
+        const [feed, pending, conflicts] = await Promise.all([readFeed(run), readPendingNames(run), readConflicts(run)]);
         return { ...feed, sources, pending, conflicts };
     }
 
@@ -996,7 +982,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         if (!facetCache || facetCache.until <= Date.now()) facetCache = { until: Date.now() + 600000, value: await readFacets(await ready()) };
         return facetCache.value;
     }
-    const search = async ({ q }) => pictured(await readSearch(await ready(), { q }));
+    const search = async ({ q, kind, offset }) => readSearch(await ready(), { q, kind, offset });
     const postDetail = async ({ url }) => pictured(await readPostDetail(await ready(), { url }));
     const actor = async ({ ja }) => pictured(await readActor(await ready(), { ja }));
     // 작품 목록은 전체 글 수를 센다. 동시에 연 창끼리도 같은 조회를 쓴다.
@@ -1027,19 +1013,25 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         if (!ranking || ranking.until <= Date.now()) ranking = { ...await readActorCounts(run), until: Date.now() + 600000 };
         return readActorPage(run, ranking.counts, { before, limit, sort, body }, ranking.sizes);
     }
-    // 수집 관리: 수집할 목록 주소, 같은 사람 확인, 값 차이, 배우·품번이 하나도 안 나온 글(최근 100개)
+    // 홈과 수집 현황은 계산 중인 요청도 나눠 쓴다. 요약 대기는 기존 재료 대조와 같은 기준이다.
+    let collection = null;
+    async function overview({ refresh = false } = {}) {
+        if (refresh) {
+            collection = hot = facetCache = ranking = workCache = null;
+        }
+        if (!collection || collection.until <= Date.now()) {
+            const value = ready().then(readCollection).catch(err => {
+                if (collection?.value === value) collection = null;
+                throw err;
+            });
+            collection = { until: Date.now() + 600000, value };
+        }
+        return collection.value;
+    }
+    const status = async options => (await overview(options)).status;
     async function admin() {
-        const run = await ready();
-        const [sources, empty] = (await run([
-            [`SELECT 주소, 이름, 수집기 FROM 사이트_주소 WHERE 수집기 <> '' AND 구분 = '수동 모니터링'`],
-            [`SELECT g.주소, g.제목, COALESCE(s.이름, g.도메인), g."글 날짜" FROM 게시글 g LEFT JOIN 사이트 s ON s.도메인 = g.도메인
-                WHERE g.상태 = '읽음' AND NOT EXISTS (SELECT 1 FROM 게시글_태그 t WHERE t."게시글 주소" = g.주소) ORDER BY g."글 날짜" DESC LIMIT 100`],
-        ])).map(values);
-        const [pending, conflicts] = await Promise.all([nameTodo(), readConflicts(run)]);
-        return {
-            sources: sources.filter(([url]) => collectorOf(url)).map(([url, name, collector]) => ({ url, name, collector })),
-            empty: empty.map(([url, title, site, date]) => ({ url, title, site, date })), pending, conflicts,
-        };
+        const { sources, empty, pending, conflicts } = await overview();
+        return { sources: sources.filter(({ url }) => collectorOf(url)), empty, pending, conflicts };
     }
     async function savePost({ url, on }) {
         if (!URL.canParse(url ?? '')) throw new Error('글 주소를 확인하세요.');
@@ -1105,41 +1097,12 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return { code, found: Boolean(work), title: work ? work.titleKo || work.titleJa || '' : '' };
     }
 
-    // 품번들의 요약 재료: [{ code, posts(글 수), work, saved(지난 요약의 재료 해시), materials, exclude, hash }]. 글 많은 품번부터.
-    // 글 수는 언급_순위의 전체 글 수와 같다(포털의 「전체 글 수」). 재료는 읽은 글만.
-    async function workInputs(run, { min = 1, codes }) {
-        const [totals] = (await run([codes
-            ? [`SELECT 값, COUNT(*) FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소" WHERE t.종류 = '품번' AND t.값 IN (SELECT value FROM json_each(?)) GROUP BY 값`, [JSON.stringify(codes)]]
-            : [`SELECT 값, "전체 글 수" FROM 언급_순위 WHERE 종류 = '품번' AND "전체 글 수" >= CAST(? AS INTEGER) ORDER BY "전체 글 수" DESC, 값`, [min]]])).map(values);
-        const list = [JSON.stringify(totals.map(([code]) => code))];
-        const [posts, works, saved] = (await run([
-            [`SELECT t.값, g.주소, COALESCE(s.이름, g.도메인), g."글 날짜", g.제목, g.요약, t.내용, n.메모, n.요약, n."평가 태그", p.출시일,
-                    (SELECT COUNT(*) FROM 게시글_태그 o WHERE o."게시글 주소" = g.주소 AND o.종류 = '품번')
-                FROM 게시글_태그 t JOIN 게시글 g ON g.주소 = t."게시글 주소" LEFT JOIN 사이트 s ON s.도메인 = g.도메인
-                LEFT JOIN 게시글_정리 n ON n."게시글 주소" = g.주소 AND n.종류 = t.종류 AND n.값 = t.값
-                LEFT JOIN 작품_글정보 p ON p.품번 = t.값 AND p."출처 주소" = g.주소
-                WHERE t.종류 = '품번' AND t.값 IN (SELECT value FROM json_each(?)) AND g.상태 = '읽음' ORDER BY g."글 날짜" DESC, g.주소`, list],
-            ['SELECT 품번, "한국어 제목", "일본어 제목", 배우, 발매일 FROM 작품정보 WHERE 품번 IN (SELECT value FROM json_each(?))', list],
-            ['SELECT 품번, 재료 FROM 작품_요약 WHERE 품번 IN (SELECT value FROM json_each(?))', list],
-        ])).map(values);
-        const postsOf = new Map(totals.map(([code]) => [code, []]));
-        for (const post of posts) postsOf.get(post[0]).push(post);
-        const workOf = new Map(works.map(([code, titleKo, titleJa, cast, date]) => [code, { titleKo, titleJa, cast, date }]));
-        const savedOf = new Map(saved);
-        return totals.map(([code, total]) => {
-            const work = workOf.get(code) ?? {};
-            const found = postsOf.get(code).map(([, url, site, date, title, summary, text, memo, about, marks, released, count]) => ({
-                url, site, date, title, summary, text, memo, about, marks, released, codes: count }));
-            return { code, posts: Number(total), work, saved: savedOf.get(code), ...workMaterials(found, work) };
-        });
-    }
-
     // 요약할 작품(글이 min개 이상). 재료가 지난 요약 때와 같으면 뺀다. DB에 쓰지 않는다.
     // total: 글이 min개 이상인 작품, empty: 내용 있는 글이 없는 작품, done: 이미 한 작품, excluded: codes 중 AI에 묻지 않고 규칙으로 거를 작품
     async function workSummaryTodo({ min = 3 }) {
         if (!Number.isSafeInteger(min) || min < 1) throw new Error('글 수는 1 이상의 정수여야 합니다.');
         const all = await workInputs(await ready(), { min });
-        const todo = all.filter(item => item.hash && item.hash !== item.saved);
+        const todo = all.filter(needsSummary);
         return {
             total: all.length, empty: all.filter(item => !item.hash).length, done: all.filter(item => item.hash && item.hash === item.saved).length,
             excluded: todo.filter(item => item.exclude).length,
@@ -1342,7 +1305,7 @@ export function createFeed({ envFile, fetchPage, dataDir, backupDir = join(dataD
         return kinds.size;
     }
 
-    return { show, posts, facets, trending, admin, savePost, follow, search, postDetail, actor, actorList, workList, workDetail, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, bakusaiReact, saveSites, updateReactions, decideName, workTodo, fillWork, workSummaryTodo, makeWorkSummary, prepare: ready };
+    return { show, posts, facets, trending, status, admin, savePost, follow, search, postDetail, actor, actorList, workList, workDetail, oppaiList, oppaiDetail, oppaiProgress, image, collect, fillNotes, museRows, saveSiteKinds, collectPage, collectPost, bakusaiReact, saveSites, updateReactions, decideName, workTodo, fillWork, workSummaryTodo, makeWorkSummary, prepare: ready };
 }
 
 // 목록의 2쪽부터 last쪽까지 읽어 first 뒤에 붙인다. 한 쪽의 글이 모두 이미 읽은 글이면(isNew가 모두 false)

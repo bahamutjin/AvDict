@@ -585,11 +585,11 @@ export function mountSaved(section, ctx) {
         return;
     }
     addStyle();
-    const tabs = make('div', { className: 'fp-bar', role: 'group', ariaLabel: '저장·팔로우' });
+    const tabs = make('div', { className: 'fp-bar', role: 'group', ariaLabel: '보관·팔로우' });
     const note = make('p', { className: 'fp-note' });
     const cards = make('div', { className: 'fp-cards' });
     const end = make('div', { className: 'fp-end' });
-    section.replaceChildren(make('h2', { textContent: '저장' }), tabs, note, cards, end);
+    section.replaceChildren(make('h2', { textContent: '보관' }), tabs, note, cards, end);
     state = { ctx, tab: 'saved' };
     const pager = createListPager(async (before) => {
         const { posts = [], next } = await state.ctx.api('/api/feed-posts', { before, limit: POST_LIMIT, filter: savedFilter(state.tab) });
@@ -608,7 +608,7 @@ export function mountSaved(section, ctx) {
         if (!posts) return;
         cards.append(...posts.map(post => state.ctx.postCard(post)));
         note.textContent = !pager.items.length
-            ? (state.tab === 'followed' ? '팔로우한 배우·품번·사이트의 글이 없습니다.' : '저장한 글이 없습니다. 글 카드의 🔖 저장을 누르세요.')
+            ? (state.tab === 'followed' ? '팔로우한 배우·품번·사이트의 글이 없습니다.' : '저장한 글이 없습니다.')
             : `글 ${pager.items.length.toLocaleString('ko')}개${pager.done() ? ' · 끝까지 봤습니다' : ''}`;
         watch.again(pager.done());
     }

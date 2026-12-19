@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { createRequire } from 'node:module';
 import { createFeed } from '../web/feed.js';
+import { feedSchema } from '../web/feed-schema.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const url = 'https://kone.gg/s/pornvideo?q=title%3Altx';
@@ -757,4 +758,44 @@ it('글 주소 직접 입력: 블로그 글은 쿼리·해시·www·끝 빗금�
     expect(db.prepare('SELECT 주소 FROM 게시글').all()).toEqual([{ 주소: 'https://avloveko.com/202701debut/' }]);
     await collect({ url: 'https://avloveko.com/?p=123' });
     expect(asked.at(-1)).toBe('https://avloveko.com/?p=123');
+});
+
+it('홈과 관리 목록은 집계를 나눠 쓰고 새로고침하면 요약 대기와 글 수를 다시 센다', async () => {
+    const feed = setup(vi.fn());
+    db.exec(`ALTER TABLE 배우정보 ADD COLUMN 생년월일 TEXT DEFAULT '';
+        CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT, "일본어 제목" TEXT, 배우 TEXT, 발매일 TEXT);
+        INSERT INTO 작품정보 VALUES ('ABC-001', '', '작품', '', '')`);
+    await feed.prepare();
+    db.exec(`INSERT INTO 게시글 (주소, 도메인, 제목, "정규화 제목", 상태) VALUES ('1','t','가','','읽음'),
+        ('2','t','나','','읽음'), ('3','t','다','','읽음');
+        INSERT INTO 게시글_태그 VALUES ('1','품번','ABC-001','소개'), ('2','품번','ABC-001',''), ('3','품번','ABC-001','');`);
+    const first = await feed.status();
+    expect(first.waiting.summaries).toBe(1);
+    expect(first.waiting.summaries).toBe((await feed.workSummaryTodo({})).codes.length);
+    db.exec(`DELETE FROM 게시글 WHERE 주소 = '3'; DELETE FROM 게시글_태그 WHERE "게시글 주소" = '2';`);
+    expect((await feed.admin()).empty).toHaveLength(0);
+    expect(await feed.status()).toBe(first);
+    expect(await feed.status({ refresh: true })).toMatchObject({ read: 2, waiting: { summaries: 0 } });
+    expect((await feed.admin()).empty).toHaveLength(1);
+});
+
+it('보기 전용의 홈과 현황은 SELECT만 보내고 동시에 요청해도 10분 동안 한 번만 집계한다', async () => {
+    const feed = setup(vi.fn(), undefined, undefined, undefined, undefined, { viewer: true });
+    db.exec(`ALTER TABLE 배우정보 ADD COLUMN 생년월일 TEXT DEFAULT '';
+        CREATE TABLE 작품정보 (품번 TEXT PRIMARY KEY, "한국어 제목" TEXT, "일본어 제목" TEXT, 배우 TEXT, 발매일 TEXT)`);
+    for (const [sql] of feedSchema) db.exec(sql);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+        const [first, other] = await Promise.all([feed.status(), feed.status()]);
+        expect(first).toBe(other);
+        expect(first.read).toBe(0);
+        now.mockReturnValue(600999);
+        expect(await feed.status()).toBe(first);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        const steps = JSON.parse(fetch.mock.calls[0][1].body).requests[0].batch.steps;
+        for (const { stmt } of steps.slice(1, -2)) expect(stmt.sql).toMatch(/^SELECT /);
+        now.mockReturnValue(601000);
+        expect(await feed.status()).not.toBe(first);
+        expect(fetch).toHaveBeenCalledTimes(2);
+    } finally { now.mockRestore(); }
 });

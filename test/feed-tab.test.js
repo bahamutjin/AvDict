@@ -189,14 +189,14 @@ it('쓰리사이즈로 몸매 태그: 컵이 있으면 컵, 없으면 B로 가�
     expect(bodyTags('모름')).toEqual([]);
 });
 
-it('보기 전용 PC는 제목·표시가 다르고 수집 관리 안내를 넣지 않는다', () => {
+it('보기 전용 PC는 제목·표시가 다르고 수집 현황 안내를 넣지 않는다', () => {
     const viewer = roleTexts(true);
     expect(viewer).toMatchObject({ role: 'viewer', label: '보기 전용', title: 'AvDict 폴더 조회 · 보기 전용' });
-    expect(viewer.hint + viewer.empty).not.toContain('수집 관리');
+    expect(viewer.hint + viewer.empty).not.toContain('수집 현황');
     const collector = roleTexts(false);
     expect(collector).toMatchObject({ role: 'collector', label: '수집용', title: 'AvDict 폴더 조회 · 수집용' });
-    expect(collector.hint).toContain('새 글 가져오기는 수집 관리에 있습니다.');
-    expect(collector.empty).toBe('보여 줄 글이 없습니다. 수집 관리에서 새 글을 가져오세요.');
+    expect(collector.hint).toContain('새 글 가져오기는 수집 현황에 있습니다.');
+    expect(collector.empty).toBe('보여 줄 글이 없습니다. 수집 현황에서 새 글을 가져오세요.');
 });
 
 it('화면 주소: 메뉴·배우 프로필·가슴 상세·거른 글 목록을 # 부분에 적고 되읽는다', () => {
@@ -208,15 +208,16 @@ it('화면 주소: 메뉴·배우 프로필·가슴 상세·거른 글 목록을
     expect(routeHash({ pane: 'works', work: 'ABC-001' })).toBe('#work=ABC-001');
     expect(routeFromHash('#work=ABC-001')).toEqual({ pane: 'works', work: 'ABC-001' });
     expect(isFeedHash('#work=ABC-001')).toBe(true);
-    for (const pane of ['explore', 'actors', 'works', 'oppai', 'saved', 'admin']) expect(routeFromHash(routeHash({ pane }))).toEqual({ pane });
+    for (const pane of ['home', 'actors', 'works', 'oppai', 'saved', 'admin']) expect(routeFromHash(routeHash({ pane }))).toEqual({ pane });
     const filter = { site: 'kone.gg', category: '후기 & 정보', days: '7', ltx: true, actor: ja, code: 'ABC-001' };
     expect(routeFromHash(routeHash({ pane: 'posts', filter }))).toEqual({ pane: 'posts', filter });
-    // 빈 주소와 모르는 주소는 거르지 않은 글 목록이고, 주소로 적으면 같다(같은 화면이면 기록을 더 남기지 않는다).
-    expect(routeFromHash('')).toEqual({ pane: 'posts', filter: {} });
-    expect(routeFromHash('#other')).toEqual({ pane: 'posts', filter: {} });
-    expect(routeFromHash('#feed=nowhere')).toEqual({ pane: 'posts', filter: {} });
-    expect(routeHash(routeFromHash(''))).toBe(routeHash({ pane: 'posts' }));
-    expect(routeHash()).toBe('#feed=posts');
+    for (const hash of ['', '#other', '#feed=nowhere']) expect(routeFromHash(hash)).toEqual({ pane: 'home' });
+    expect(routeHash()).toBe('#feed=home');
+    expect(routeHash(routeFromHash('#feed=explore'))).toBe('#feed=posts&view=grid');
+    const grid = { pane: 'posts', grid: true, filter: { ...filter, fresh: true } };
+    expect(routeFromHash(routeHash(grid))).toEqual(grid);
+    const search = { pane: 'search', q: '옛 이름 + 日本 & ABC-001' };
+    expect(routeFromHash(routeHash(search))).toEqual(search);
     // 글 화면이 아니면 거르기를 주소에 적지 않는다.
     expect(routeHash({ pane: 'saved', filter })).toBe('#feed=saved');
     expect(['#actor=a', '#oppai=a', '#feed=posts'].every(isFeedHash)).toBe(true);

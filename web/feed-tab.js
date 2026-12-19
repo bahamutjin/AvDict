@@ -1,7 +1,8 @@
 // '피드' 탭(화면 이름 "JAV 포털"): 왼쪽 메뉴, 가운데 글 목록(무한 스크롤)과 거르기, 오른쪽 요즘 뜨는 배우·작품. 글과 이름은 외부 사이트 자료라서 textContent로만 넣는다.
 // 화면 이동(메뉴, 배우 프로필, 작품 상세, 가슴 상세, 거른 글 목록)은 주소의 # 부분에 적어 브라우저 뒤로 가기로 되돌아간다(routeHash).
 
-import { mountExplore, PERIODS } from './feed-explore.js';
+import { drawHome, drawStatus, recentPosts } from './feed-home.js';
+import { appendTiles, PERIODS, searchText, showResults } from './feed-explore.js';
 import { bodyTags } from './body-tags.js';
 import { button, enlarge, imageUrl, isClip, isWebUrl, link as plainLink, make } from './feed-ui.js';
 
@@ -79,7 +80,9 @@ export function noteLines(post, focus = null) {
 const FILTER_KEYS = ['site', 'category', 'days', 'actor', 'code'];
 export function cleanFilter(filter = {}) {
     const clean = Object.fromEntries(FILTER_KEYS.map(key => [key, String(filter?.[key] ?? '').trim()]).filter(([, value]) => value));
-    return filter?.ltx ? { ...clean, ltx: true } : clean;
+    if (filter?.ltx) clean.ltx = true;
+    if (filter?.fresh) clean.fresh = true;
+    return clean;
 }
 // 거르기의 사이트 목록 [[도메인, 이름, 글 수]]: 글 많은 순. facets: /api/feed-facets의 [{ domain, site, category, count }]
 export function siteChoices(facets) {
@@ -94,20 +97,20 @@ export function categoryChoices(facets, site = '') {
     return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'));
 }
 
-// 메뉴 [칸 id, 이름, 주소에 쓰는 이름]. 홈(요약)·순위·SNS·수집 현황은 다음 단계에 더한다(docs/feed-portal-redesign.md 6장).
-export const PANES = [['feedHome', '글', 'posts'], ['feedExplore', '탐색', 'explore'], ['feedActors', '배우', 'actors'], ['feedWorks', '작품', 'works'], ['feedOppai', '가슴', 'oppai'], ['feedSaved', '저장', 'saved'], ['feedAdmin', '수집 관리', 'admin']];
-// 화면 하나를 가리키는 값(route) ↔ 주소의 # 부분.
-// route: { pane: 'posts', filter } | { pane: 'actors', actor? } | { pane: 'works', work? } | { pane: 'oppai', oppai? } | { pane: 'explore'|'saved'|'admin' }
-// 예: #feed=posts&site=kone.gg&days=7, #feed=actors, #actor=<일본어명>(배우 프로필, 예전부터 쓰던 바로 가기), #oppai=<일본어명>(가슴 상세)
-export function routeHash({ pane = 'posts', actor = '', work = '', oppai = '', filter = {} } = {}) {
+// 메뉴 [칸 id, 이름, 주소에 쓰는 이름]. 검색 결과는 메뉴 없이 주소로만 연다.
+export const PANES = [['feedHome', '홈', 'home'], ['feedPosts', '글', 'posts'], ['feedActors', '배우', 'actors'], ['feedWorks', '작품', 'works'],
+    ['feedOppai', '가슴', 'oppai'], ['feedSaved', '보관', 'saved'], ['feedAdmin', '수집 현황', 'admin']];
+export function routeHash({ pane = 'home', actor = '', work = '', oppai = '', filter = {}, grid = false, q = '' } = {}) {
     if (pane === 'actors' && actor) return actorHash(actor);
     if (pane === 'works' && work) return `#work=${encodeURIComponent(work)}`;
     if (pane === 'oppai' && oppai) return `#oppai=${encodeURIComponent(oppai)}`;
     const query = new URLSearchParams({ feed: pane });
+    if (pane === 'search') query.set('q', searchText(q));
+    if (pane === 'posts' && grid) query.set('view', 'grid');
     if (pane === 'posts') for (const [key, value] of Object.entries(cleanFilter(filter))) query.set(key, value === true ? '1' : value);
     return `#${query}`;
 }
-// 모르는 주소는 거르지 않은 글 목록
+// 모르는 주소는 홈
 export function routeFromHash(hash = '') {
     const actor = actorFromHash(hash);
     if (actor) return { pane: 'actors', actor };
@@ -116,9 +119,14 @@ export function routeFromHash(hash = '') {
     if (work) return { pane: 'works', work };
     const oppai = (query.get('oppai') ?? '').trim();
     if (oppai) return { pane: 'oppai', oppai };
-    const pane = PANES.some(([, , name]) => name === query.get('feed')) ? query.get('feed') : 'posts';
-    if (pane !== 'posts') return { pane };
-    return { pane, filter: cleanFilter({ ...Object.fromEntries(FILTER_KEYS.map(key => [key, query.get(key)])), ltx: query.get('ltx') === '1' }) };
+    const name = query.get('feed');
+    if (name === 'search') return { pane: name, q: searchText(query.get('q')) };
+    if (name === 'explore' || name === 'posts') {
+        const filter = Object.fromEntries(FILTER_KEYS.map(key => [key, query.get(key)]));
+        const grid = name === 'explore' || query.get('view') === 'grid';
+        return { pane: 'posts', ...(grid && { grid }), filter: cleanFilter({ ...filter, ltx: query.get('ltx') === '1', fresh: query.get('fresh') === '1' }) };
+    }
+    return { pane: PANES.some(([, , pane]) => pane === name) ? name : 'home' };
 }
 // 포털 화면을 가리키는 주소인지(다른 탭에 있어도 이 주소면 포털을 연다)
 export const isFeedHash = (hash = '') => /^#(actor|work|oppai|feed)=./.test(String(hash));
@@ -196,18 +204,18 @@ export function readChoice(storage, key, choices, fallback = choices[0][0]) {
     return choices.some(([value]) => value === saved) ? saved : fallback;
 }
 
-// 보기 전용 PC(.env AVDICT_ROLE=viewer)와 수집용 PC의 표시 문구. 보기 전용에는 수집 관리 안내를 넣지 않는다.
+// 보기 전용 PC(.env AVDICT_ROLE=viewer)와 수집용 PC의 표시 문구. 보기 전용에는 수집 현황 안내를 넣지 않는다.
 export function roleTexts(viewer) {
     return {
         role: viewer ? 'viewer' : 'collector',
         label: viewer ? '보기 전용' : '수집용',
         title: `AvDict 폴더 조회 · ${viewer ? '보기 전용' : '수집용'}`,
-        hint: `모은 글을 최근 순으로 보여 줍니다. #배우명은 그 배우의 글 목록을, #품번은 작품 상세를 엽니다.${viewer ? '' : ' 새 글 가져오기는 수집 관리에 있습니다.'}`,
-        empty: `보여 줄 글이 없습니다.${viewer ? '' : ' 수집 관리에서 새 글을 가져오세요.'}`,
+        hint: `전체 검색에서 글·배우·작품을 찾을 수 있습니다. #배우명은 그 배우의 글 목록을, #품번은 작품 상세를 엽니다.${viewer ? '' : ' 새 글 가져오기는 수집 현황에 있습니다.'}`,
+        empty: `보여 줄 글이 없습니다.${viewer ? '' : ' 수집 현황에서 새 글을 가져오세요.'}`,
     };
 }
 
-// 홈 피드 묶음을 차례로 읽는다(/api/feed-posts). 거르기를 바꾸면 처음부터 다시 읽고, 늦게 온 옛 응답은 버린다.
+// 글 목록 묶음을 차례로 읽는다(/api/feed-posts). 거르기를 바꾸면 처음부터 다시 읽고, 늦게 온 옛 응답은 버린다.
 // onFirst(응답, 거르기): 첫 묶음을 받을 때마다 부른다(화면 보관용).
 export function createPager(api, limit = 20, onFirst = () => {}) {
     let round = 0;
@@ -352,11 +360,10 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
     const cache = createScreenCache(version);
     const plain = (filter = {}) => !Object.keys(cleanFilter(filter)).length;
     // 거르지 않은 글 목록의 첫 묶음만 보관한다.
-    const pager = createPager(api, 20, (data, filter) => { if (plain(filter)) cache.write('posts', data); });
-    let region = [];   // 홈 첫 묶음 카드 [{ key, sig, item, node }]. 새 응답과 비교할 때 쓴다.
+    const pager = createPager(api, 20, (data, filter) => { if (!filter.grid && plain(filter)) cache.write('posts', data); });
+    let region = [];   // 글 목록 첫 묶음 카드 [{ key, sig, item, node }]. 새 응답과 비교할 때 쓴다.
     let admin = null;   // /api/feed-admin 응답
     let started = false;
-    let isViewer = false;   // 보기 전용 PC(수집 관리 화면이 없다)
     let facets = [];   // 글 거르기의 사이트·분류별 글 수(/api/feed-facets)
 
     // 4줄을 넘는 요약에만 펼치기를 보인다. 화면 폭이 바뀌어도 맞춘다.
@@ -366,7 +373,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
     // 목록 끝이 보이면 다음 묶음. 다시 지켜보게 하면 끝이 아직 보일 때 한 번 더 부른다.
     const ending = new IntersectionObserver((entries) => { if (entries.some(entry => entry.isIntersecting)) more(); }, { rootMargin: '600px' });
 
-    // 탐색·배우·저장 화면(feed-explore.js, feed-people.js). 받은 배우·작품은 홈 카드의 이름 표시에도 쓴다.
+    // 검색·배우·보관 화면(feed-explore.js, feed-people.js). 받은 배우·작품은 홈 카드의 이름 표시에도 쓴다.
     async function known(name, body) {
         const result = await api(name, body);
         for (const actor of [...(result.actors ?? []), result.actor].filter(Boolean)) pager.actorBy.set(actor.ja, { ...pager.actorBy.get(actor.ja), ...actor });
@@ -388,7 +395,8 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
     const people = { api: (path, body) => known(path.replace(/^\/api\//, ''), body), postCard: (post, focus) => postCard(post, focus), showHome, openWork: showWork, openOppai: showOppai, cache, go: (route) => navigate(route), showBodyTag: showTag };
     const works = { api: (name, body) => name === 'feed-works' ? api(name, body) : known(name, body),
         postCard: people.postCard, showHome, openActor: openProfile, openWork: showWork, go: people.go };
-    let explored = false;
+    const explore = { api: known, openActor: openProfile, openWork: showWork };
+    const recent = () => recentPosts($('feedRecent'), { api: known, postCard });
 
     // ---- 화면 이동 ----
     let applied = '';   // 지금 보이는 화면의 주소(# 부분)
@@ -397,13 +405,19 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         const hash = routeHash(route);
         if (hash !== routeHash(routeFromHash(location.hash))) history.pushState({ feedFrom: location.hash }, '', hash);
         applied = hash;
+        if ($('feed').getBoundingClientRect().top < 0) $('feed').scrollIntoView({ block: 'start' });
         draw();
     }
-    // route의 화면을 그린다(주소는 바꾸지 않는다).
+    // 빈 주소와 옛 탐색 주소는 방문 기록을 늘리지 않고 현재 주소로 바꾼다.
     function apply(route) {
-        if (route.pane === 'admin' && isViewer) route = { pane: 'posts' };
         applied = routeHash(route);
-        if (route.pane === 'posts') return home(route.filter);
+        if (location.hash.startsWith('#feed=explore') || !location.hash) history.replaceState(history.state, '', applied);
+        $('feedQuery').value = route.q || '';
+        if (route.pane === 'posts') return showPosts(route.filter, route.grid);
+        if (route.pane === 'search') {
+            show('feedSearch');
+            return showResults($('feedSearch'), explore, route.q);
+        }
         if (route.actor) {
             show('feedActors', false);
             return openActor($('feedActors'), people, route.actor).catch(err => say(err.message, true));
@@ -422,23 +436,27 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
     // 주소가 바뀌었으면(뒤로·앞으로 가기, 바로 가기 주소) 그 화면을 그린다.
     function sync() {
         const route = routeFromHash(location.hash);
-        if (routeHash(route) !== applied) apply(route);
+        if (routeHash(route) !== applied || location.hash.startsWith('#feed=explore')) apply(route);
     }
     addEventListener('popstate', () => { if (started && !$('feed').hidden) sync(); });
 
     // 메뉴: 고른 칸만 보인다. mount: 배우·작품·가슴 칸을 목록으로 돌릴지(프로필·상세로 갈 때는 false)
     function show(pane, mount = true) {
-        $('feed').dataset.pane = pane;   // 좁은 화면에서는 글 화면에만 요즘 뜨는 줄을 보인다(index.html).
+        $('feed').querySelector('dialog.post[open]')?.close();
+        $('feed').dataset.pane = pane;
+        $('feedSearch').hidden = pane !== 'feedSearch';
+        $('feedReload').hidden = !['feedAdmin', 'feedHome', 'feedPosts'].includes(pane);
         for (const [id] of PANES) {
             $(id).hidden = id !== pane;
-            const item = $('feedMenu').querySelector(`[data-pane=${id}]`);   // 보기 전용 PC는 수집 관리 메뉴가 없다
-            if (item) item.ariaCurrent = id === pane ? 'page' : null;
+            const item = $('feedMenu').querySelector(`[data-pane=${id}]`);
+            item.ariaCurrent = id === pane ? 'page' : null;
         }
-        if (pane === 'feedAdmin' && !admin) loadAdmin().catch(err => say(err.message, true));
-        if (pane === 'feedExplore' && !explored) {
-            explored = true;
-            mountExplore($('feedExplore'), { api: known, openActor: openProfile, openWork: showWork });
-        }
+        // 홈에서는 오른쪽 칸을 그대로 옮겨 가로로 보여 준다.
+        const slot = pane === 'feedHome' ? $('feedHomeTrends') : $('feed').querySelector('.portal');
+        if ($('feedTrending').parentNode !== slot) slot.append($('feedTrending'));
+        if (pane === 'feedHome') recent();
+        if (pane === 'feedHome' || pane === 'feedAdmin') loadStatus().catch(err => say(err.message, true));
+        if (pane === 'feedPosts' && !facets.length) loadFacets().catch(err => say(err.message, true));
         if (pane === 'feedActors' && mount) mountPeople($('feedActors'), people);
         if (pane === 'feedWorks' && mount) mountWorks($('feedWorks'), works);
         if (pane === 'feedSaved') mountSaved($('feedSaved'), people);
@@ -466,18 +484,22 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
 
     // 글 목록을 처음부터. filter: cleanFilter 참고(사이트·분류·기간·LTX, #배우나 #품번)
     // 거르지 않은 목록은 지난 첫 묶음(보관본)을 바로 그리고, 뒤에서 새로 받아 바뀐 카드만 고친다.
-    async function home(given = {}) {
+    async function showPosts(given = {}, grid = false) {
         const filter = cleanFilter(given);
-        const mine = pager.reset(filter);
+        const mine = pager.reset(grid ? { ...filter, grid } : filter);
+        ending.disconnect();
+        $('feedCards').className = grid ? 'grid' : 'post-list';
+        $('feedCardView').ariaPressed = String(!grid);
+        $('feedGridView').ariaPressed = String(grid);
         region = [];
-        summaries.disconnect();
+        for (const summary of $('feedCards').querySelectorAll('.summary')) summaries.unobserve(summary);
         $('feedCards').replaceChildren();
-        const tag = [filter.actor && `#${nameOf(filter.actor)}`, filter.code && `#${filter.code}`].filter(Boolean).join(' ');
+        const tag = [filter.fresh && '24시간 새 글', filter.actor && `#${nameOf(filter.actor)}`, filter.code && `#${filter.code}`].filter(Boolean).join(' ');
         $('feedFilter').hidden = plain(filter);
         $('feedFilter').firstElementChild.textContent = tag ? `${tag} 글만 보는 중` : '거른 글만 보는 중';
         drawFilters();
-        show('feedHome');
-        const saved = plain(filter) ? await cache.read('posts') : null;
+        show('feedPosts');
+        const saved = !grid && plain(filter) ? await cache.read('posts') : null;
         if (mine !== pager.round) return;
         if (!saved?.posts?.length) return more();
         pager.seed(saved);
@@ -512,17 +534,23 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
     }
 
     async function more() {
+        const mine = pager.round;
         const first = !pager.posts.length;
         if (first) $('feedCount').textContent = '피드를 읽는 중입니다.';
         let posts;
         try {
             posts = await pager.more();
         } catch (err) {
+            if (mine !== pager.round) return;
             $('feedCount').textContent = '피드를 읽지 못했습니다. 새로고침을 누르세요.';
             say(err.message, true);
             return;
         }
-        if (!posts) return;
+        if (!posts || mine !== pager.round) return;
+        if (pager.filter.grid) {
+            appendTiles($('feedPosts'), $('feedCards'), explore, posts, pager, drawCount);
+            return drawCount();
+        }
         const entries = posts.map(postEntry).map(entry => ({ ...entry, node: homeCard(entry.item) }));
         if (first) region = entries;
         $('feedCards').append(...entries.map(({ node }) => node));
@@ -536,8 +564,9 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         const { site, category, days, ltx } = pager.filter ?? {};
         const none = site || category || days || ltx ? '거르기에 맞는 글이 없습니다.'
             : pager.filter?.code ? `${pager.filter.code} 품번의 글이 없습니다.` : pager.filter?.actor ? '이 배우의 글이 없습니다.' : empty;
-        $('feedCount').textContent = !pager.posts.length ? none
-            : `글 ${count(pager.posts.length)}개${pager.done() ? ' · 끝까지 봤습니다' : ''}`;
+        const shown = $('feedCards').childElementCount;
+        $('feedCount').textContent = shown ? `글 ${count(shown)}개 · 글 날짜순${pager.done() ? ' · 끝까지 봤습니다' : ''}`
+            : !pager.done() ? '글을 찾는 중입니다.' : pager.filter.grid ? '보여 줄 사진이 없습니다.' : none;
         ending.unobserve($('feedEnd'));
         if (!pager.done()) ending.observe($('feedEnd'));
     }
@@ -555,10 +584,19 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         for (const node of $('feedPeriod').querySelectorAll('button')) node.ariaPressed = String(node.value === days);
         $('feedLtx').checked = Boolean(ltx);
     }
-    const refilter = (change) => navigate({ pane: 'posts', filter: { ...pager.filter, ...change } });
+    const refilter = (change, grid = pager.filter.grid) => navigate({ pane: 'posts', grid, filter: cleanFilter({ ...pager.filter, ...change }) });
+    let facetRequest;
     async function loadFacets() {
-        facets = (await api('feed-facets', {})).facets ?? [];
-        drawFilters();
+        if (facetRequest) return;
+        const request = facetRequest = api('feed-facets', {});
+        try {
+            const result = await request;
+            if (request !== facetRequest) return;
+            facets = result.facets ?? [];
+            drawFilters();
+        } finally {
+            if (request === facetRequest) facetRequest = null;
+        }
     }
 
     // 몸매 태그(쓰리사이즈는 마우스를 올리면 보인다). 누르면 그 태그의 배우 목록. 태그가 없으면 null.
@@ -616,8 +654,28 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         drawTrending(data);
     }
 
-    async function loadAdmin() {
-        admin = await api('feed-admin', {});
+    let statusRound = 0;
+    async function loadStatus(refresh = false) {
+        const mine = ++statusRound;
+        let data;
+        try {
+            data = await api('feed-status', { refresh });
+        } catch (err) {
+            if (mine !== statusRound) return;
+            for (const id of ['feedOverview', 'feedStatus']) $(id).textContent = '수집 현황을 읽지 못했습니다. 새로고침을 누르세요.';
+            throw err;
+        }
+        if (mine !== statusRound) return;
+        drawHome($('feedOverview'), data, navigate);
+        drawStatus($('feedStatus'), data, navigate);
+        if (!$('feedAdmin').hidden && !(await viewer)) await loadAdmin(mine);
+    }
+
+    async function loadAdmin(round) {
+        const data = await api('feed-admin', {});
+        if (round !== statusRound) return;
+        admin = data;
+        $('feedManage').hidden = false;
         $('feedSources').textContent = `수집할 목록 ${count(admin.sources.filter(({ collector }) => collector !== 'kone').length)}개 (코네 제외)`;
         drawPending();
         drawConflicts();
@@ -752,7 +810,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         const show = () => {
             save.ariaPressed = String(Boolean(post.saved));
             save.textContent = post.saved ? '🔖 저장됨' : '🔖 저장';
-            save.title = post.saved ? '저장을 취소합니다' : '저장 메뉴에 모아 둡니다';
+            save.title = post.saved ? '저장을 취소합니다' : '보관 메뉴에 모아 둡니다';
         };
         show();
         return make('footer', {}, make('small', { textContent: [stats(post), seenLabel(post.seen)].filter(Boolean).join(' · ') }),
@@ -785,8 +843,7 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
             const answer = (mainOf) => () => job(async () => {
                 const main = mainOf();
                 await api('feed-name', { ja, other: typed.value, main });
-                await loadAdmin();
-                home(pager.filter);
+                await refreshData();
                 say(main ? `${ja}와(과) ${typed.value}을(를) ${main} 한 명으로 묶었습니다.` : `${ja}은(는) 묶지 않았습니다. 다시 묻지 않습니다.`);
             });
             return make('li', {},
@@ -812,13 +869,12 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
     function drawEmpty() {
         const { empty } = admin;
         $('feedEmpty').hidden = !empty.length;
-        $('feedEmpty').firstElementChild.textContent = `배우·품번을 찾지 못한 글 ${empty.length}개`;
+        $('feedEmpty').firstElementChild.textContent = `배우·품번을 찾지 못한 글 최근 ${empty.length}개`;
         $('feedEmpty').lastElementChild.replaceChildren(...empty.map(({ url, title, site, date }) => make('li', {},
             link(title || url, url), make('small', { textContent: [site, date?.slice(0, 10)].filter(Boolean).join(' · ') }))));
     }
 
     const collect = () => job(async (each) => {
-        if (!admin) await loadAdmin();
         const sources = admin.sources.filter(({ collector }) => collector !== 'kone');
         const errors = [];
         let empty = 0;
@@ -837,14 +893,18 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
                 errors.push(`${name}: ${err.message}`);
             }
         });
-        await loadAdmin();
-        home(pager.filter);
+        await refreshData();
         say(sources.length ? `새 글 ${read}개를 가져왔습니다. 실패 ${failed + errors.length}건${errors.length ? ` (읽지 못한 목록 ${errors.join(' / ')})` : ''}.${empty ? ` 배우·품번을 찾지 못한 글 ${empty}개.` : ''}${filtered ? ` 제목 등으로 걸러 저장하지 않은 글 ${filtered}개.` : ''}` : '가져올 목록이 없습니다.', failed + errors.length > 0);
     });
 
+    async function refreshData() {
+        await loadStatus(true);
+        facetRequest = null;
+        facets = [];
+        await Promise.all([loadTrending(), !$('feedPosts').hidden && showPosts(pager.filter, pager.filter.grid), !$('feedHome').hidden && recent()]);
+    }
     const reload = () => job(async () => {
-        home(pager.filter);
-        await Promise.all([loadTrending(), loadFacets(), admin && loadAdmin()]);
+        await refreshData();
         say('피드를 새로 읽었습니다.');
     });
 
@@ -877,7 +937,14 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         node.dataset.pane = id;
         return node;
     }));
-    $('feedFilterClear').onclick = () => navigate({ pane: 'posts' });
+    $('feedFind').onsubmit = event => {
+        event.preventDefault();
+        const q = searchText($('feedQuery').value);
+        if (q) navigate({ pane: 'search', q });
+    };
+    $('feedCardView').onclick = () => refilter({}, false);
+    $('feedGridView').onclick = () => refilter({}, true);
+    $('feedFilterClear').onclick = () => navigate({ pane: 'posts', grid: pager.filter.grid });
     $('feedSite').onchange = () => refilter({ site: $('feedSite').value, category: '' });   // 분류는 사이트마다 다르다.
     $('feedCategory').onchange = () => refilter({ category: $('feedCategory').value });
     $('feedLtx').onchange = () => refilter({ ltx: $('feedLtx').checked });
@@ -888,20 +955,12 @@ export function createFeedTab({ api, say, job, viewer = Promise.resolve(false), 
         show() {
             if (started) {
                 // 다른 탭에 가 있는 동안 지워 둔 주소를 지금 화면의 것으로 돌려놓는다.
-                if (!isFeedHash(location.hash) && applied !== routeHash()) history.replaceState(history.state, '', applied);
+                if (!isFeedHash(location.hash)) history.replaceState(history.state, '', applied);
                 return;
             }
             started = true;
-            // 보기 전용 PC: 수집 관리 메뉴와 저장·팔로우 버튼을 숨긴다(서버도 막음).
-            viewer.then((on) => {
-                if (!on) return;
-                isViewer = true;
-                $('feed').classList.add('viewer');
-                $('feedMenu').querySelector('[data-pane=feedAdmin]')?.remove();
-                if (applied === routeHash({ pane: 'admin' })) apply({ pane: 'posts' });
-            });
-            apply(routeFromHash(location.hash));   // 주소가 #actor=이면 곧바로 그 배우 프로필, 없으면 글 목록
-            loadFacets().catch(err => say(err.message, true));
+            viewer.then(on => $('feed').classList.toggle('viewer', on));
+            apply(routeFromHash(location.hash));
             loadTrending().catch(err => say(err.message, true));
             loadOppaiProgress().catch(() => {});   // 진행 표시는 못 받아도 알리지 않는다.
             setInterval(() => loadOppaiProgress().catch(() => {}), 30000);
