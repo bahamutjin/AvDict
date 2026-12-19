@@ -1,6 +1,6 @@
 /* 색은 맥 포털(web/index.html)의 기본 테마와 같다. */
-:root{color-scheme:light dark;--bg:#fff;--ink:#17171a;--soft:#66666e;--line:#dcdce0;--field:#f4f4f5;--main:#b3174d;--on:#fff;--ok:#17703a;--bad:#b42318;--radius:10px}
-@media(prefers-color-scheme:dark){:root{--bg:#161618;--ink:#ececee;--soft:#a2a2ab;--line:#36363b;--field:#222226;--main:#ff7ba5;--on:#2a0714;--ok:#6fd394;--bad:#ff9489}}
+:root{color-scheme:light dark;--bg:#fff;--ink:#17171a;--soft:#66666e;--line:#dcdce0;--field:#f4f4f5;--main:#b3174d;--on:#fff;--ok:#17703a;--bad:#b42318;--glass:rgb(255 255 255/.78);--rim:rgb(255 255 255/.7);--pill:rgb(0 0 0/.08);--radius:10px}
+@media(prefers-color-scheme:dark){:root{--bg:#161618;--ink:#ececee;--soft:#a2a2ab;--line:#36363b;--field:#222226;--main:#ff7ba5;--on:#2a0714;--ok:#6fd394;--bad:#ff9489;--glass:rgb(34 34 38/.8);--rim:rgb(255 255 255/.18);--pill:rgb(255 255 255/.14)}}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 /* 목록을 고칠 때 보던 자리는 app.js가 직접 맞춘다. */
@@ -12,13 +12,20 @@ button.main{background:var(--main);border-color:var(--main);color:var(--on);font
 h1{font-size:28px}h2{margin:0;font-size:17px;line-height:1.35}p{margin:0}a{color:inherit}
 .soft,small{color:var(--soft)}small{font-size:14px}
 #gate{display:flex;flex-direction:column;justify-content:center;gap:16px;min-height:100vh;max-width:520px;margin:auto;padding:24px}#gate h1{margin:0}
-#top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;height:56px;padding:0 12px;background:var(--bg);border-bottom:1px solid var(--line)}
-#top strong{flex:1;font-size:18px}#top .seg{flex:none}#top button{flex:none;white-space:nowrap;min-height:38px;padding:0 12px;font-size:14px}
-main{max-width:720px;margin:auto;padding:12px 12px 84px}
+#top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;height:56px;padding:0 12px;background:var(--bg);border-bottom:1px solid var(--line)}
+#top strong{flex:1;font-size:17px;white-space:nowrap}#top .seg{flex:none}#top button{flex:none;white-space:nowrap;min-height:38px;padding:0 10px;font-size:14px}#top #gear{display:grid;place-items:center;width:44px;height:44px;padding:0;background:none;border-color:transparent}#gear[aria-current]{color:var(--main)}
+main{max-width:720px;margin:auto;padding:12px 12px calc(92px + env(safe-area-inset-bottom))}
 main>section{display:flex;flex-direction:column;gap:12px}
-#nav{position:fixed;inset:auto 0 0;z-index:5;display:flex;gap:4px;padding:6px;background:var(--bg);border-top:1px solid var(--line)}
-#nav button{flex:1;padding:0 4px;font-size:14px;background:none;border-color:transparent}
-#nav button[aria-current=page]{background:var(--main);color:var(--on);font-weight:600}
+/* 화면 아래에 떠 있는 유리 막대. 뒤가 비쳐도 글자가 읽히게 바탕을 꽤 불투명하게 둔다. */
+.dock{position:fixed;inset:auto 12px calc(10px + env(safe-area-inset-bottom));z-index:5;display:flex;gap:4px;max-width:400px;margin:auto;padding:6px;background:var(--glass);border:1px solid var(--rim);border-radius:99px;box-shadow:0 6px 24px rgb(0 0 0/.22);backdrop-filter:blur(16px) saturate(1.6)}
+.dock button{flex:none;padding:0 12px;font-size:14px;white-space:nowrap;background:none;border-color:transparent;border-radius:99px}
+#nav button{flex:1;padding:0 4px}
+.dock button[aria-current]{background:var(--main);color:var(--on);font-weight:600}
+#parts{width:fit-content;max-width:min(696px,100% - 24px)}#parts #fold{background:var(--pill);font-weight:600}
+#strip{position:relative;display:flex;gap:2px;overflow-x:auto;overscroll-behavior-x:contain;border-radius:99px;scrollbar-width:none;--before:0px;--after:0px;mask-image:linear-gradient(90deg,transparent,#000 var(--before),#000 calc(100% - var(--after)),transparent)}
+#strip::-webkit-scrollbar{display:none}#strip.before{--before:20px}#strip.after{--after:20px}
+#strip button:focus-visible{outline-offset:-3px}
+@media(pointer:coarse){body:has(#query:focus) .dock{display:none}}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.bar select{flex:1 1 110px;width:0;padding:0 8px}
 .chip[aria-pressed=true]{border-color:var(--main);color:var(--main);font-weight:600}
 .seg{display:flex}.seg button{flex:1;border-radius:0}.seg button+button{border-left:0}
@@ -61,6 +68,6 @@ ul{margin:0;padding:0;list-style:none}li{padding:10px 0;border-top:1px solid var
 #viewer{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:#000;color:#fff}
 #viewer .frame{flex:1;min-height:0}#viewer .stage{height:100%;touch-action:pan-y}#viewer .stage>*{display:block;width:100%;height:100%;object-fit:contain}
 #viewer .bar{justify-content:center;padding:8px}#viewer button{color:#fff;background:#222226;border-color:#36363b}
-#toast{position:fixed;inset:auto 16px 84px;z-index:11;max-width:520px;margin:auto;padding:10px 14px;color:var(--bg);background:var(--ink);border-radius:var(--radius);font-size:15px}
+#toast{position:fixed;inset:auto 16px calc(84px + env(safe-area-inset-bottom));z-index:11;max-width:520px;margin:auto;padding:10px 14px;color:var(--bg);background:var(--ink);border-radius:var(--radius);font-size:15px}
 #notice{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:16px 0}
 #settings h2{margin-top:12px}

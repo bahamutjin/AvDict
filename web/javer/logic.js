@@ -126,6 +126,13 @@ export function watchPhoto(past, now, { clip, ready, time, length }) {
     return { ...next, done: stuck || (next.played && now - start >= SHOW_MS) };
 }
 
+// ---- 아래 막대 ----
+
+// 지금 탭 버튼을 「맨 위」로 바꿀지. 화면 절반쯤 내리면 바꾸고, 맨 위로 돌아올 때까지 그대로 둔다(경계에서 번쩍이지 않게).
+export const topShown = (was, scrolled, height) => scrolled > height / 2 || (was && scrolled > 0);
+// 지금 보는 구역. tops: 구역마다 화면에서의 위치, line: 이 선에 닿은 마지막 구역, atEnd: 더 내릴 수 없어 마지막이 선에 닿지 못함
+export const partAt = (tops, line, atEnd) => (atEnd ? tops.length - 1 : Math.max(0, tops.findLastIndex(top => top <= line)));
+
 // ---- 차례와 거르기 ----
 
 const down = (a, b) => (a < b ? 1 : a > b ? -1 : 0);

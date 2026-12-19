@@ -1,8 +1,8 @@
 // 안드로이드 앱(android/)과 /javer가 같이 쓰는 화면(web/javer/)의 순수 함수. 자료는 모두 지어낸 것이다.
 import { describe, expect, it } from 'vitest';
 import { ACTOR_HEADER, IMAGE_HEADER, POST_HEADER, TRENDING_HEADER, WORK_HEADER } from '../web/portal-sheet.js';
-import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, imageUrl, indexImages, indexSearch, parsePortal, placeAt, postPhotos,
-    rowsOf, search, snsOf, sortActors, sortPosts, trendingOf, turnedAt, watchPhoto, workPhotos } from '../web/javer/logic.js';
+import { TABS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, imageUrl, indexImages, indexSearch, parsePortal, partAt, placeAt, postPhotos,
+    rowsOf, search, snsOf, sortActors, sortPosts, topShown, trendingOf, turnedAt, watchPhoto, workPhotos } from '../web/javer/logic.js';
 
 const tab = (header, ...items) => ({ header, rows: items.map(item => header.map(name => item[name] ?? '')) });
 const portal = (more = {}) => ({ format: 1, guideVersion: 'v1.2', changedAt: Object.fromEntries(TABS.map(name => [name, '2026-01-01 09:00'])),
@@ -91,6 +91,18 @@ describe('사진 넘기기', () => {
         expect(turnsAt(clip(NaN, () => 0))).toBe(6000);
         expect(turnsAt(clip(Infinity, s => s))).toBe(6000);
         expect(turnsAt(clip(9, s => Math.min(s, 2)))).toBe(8000);
+    });
+});
+
+describe('아래 막대', () => {
+    it('화면 절반쯤 내리면 「맨 위」, 맨 위로 돌아와야 탭 이름', () => {
+        expect([topShown(false, 400, 800), topShown(false, 401, 800), topShown(true, 10, 800), topShown(true, 0, 800)]).toEqual([false, true, true, false]);
+    });
+    it('선에 닿은 마지막 구역, 아직 없으면 첫 구역, 끝까지 내렸으면 마지막 구역', () => {
+        expect(partAt([300, 600, 900], 72, false)).toBe(0);
+        expect(partAt([-500, 64, 400], 72, false)).toBe(1);
+        expect(partAt([-900, -500, 72], 72, false)).toBe(2);
+        expect(partAt([-500, 64, 400], 72, true)).toBe(2);
     });
 });
 

@@ -24,6 +24,7 @@
       <button type="button" id="full" aria-pressed="false">전체</button>
     </div>
     <button type="button" id="refresh">새로 고침</button>
+    <button type="button" id="gear" value="settings" aria-label="설정"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="5.5" stroke-width="3"/><circle cx="12" cy="12" r="8.5" stroke-width="3.5" stroke-dasharray="3.34"/></svg></button>
   </header>
   <main>
     <div id="notice" hidden><p></p><button type="button" id="toSettings" class="phone">설정 열기</button></div>
@@ -52,7 +53,8 @@
       <dl id="status"></dl>
     </section>
   </main>
-  <nav id="nav" aria-label="화면 고르기"></nav>
+  <nav id="nav" class="dock" aria-label="화면 고르기"></nav>
+  <nav id="parts" class="dock" aria-label="본문 구역" hidden><button type="button" id="fold">목록</button><div id="strip"></div></nav>
 </div>
 <div id="viewer" role="dialog" aria-modal="true" aria-label="사진 크게 보기" hidden>
   <div class="frame">

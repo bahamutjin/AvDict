@@ -2,7 +2,7 @@
 // 안드로이드 앱(android/)과 AvDict 페이지의 /javer(web/server.js)가 이 파일을 같이 쓴다. 다른 점은 자료·사진 주소와 phone을 보는 곳뿐이다.
 // window.Phone: 앱(MainActivity.kt)이 주는 함수 base, setBase, hasAccess, askAccess, dataStamp. 컴퓨터에는 없다.
 import { HOLD_MS, TABS, TICK_MS, actorPhotos, castOf, changedTabs, choicesOf, diffKeyed, digestsOf, feedUrl, filterPosts, imageUrl, indexImages, indexSearch, isClip, isWebUrl, linesOf,
-    listOf, parsePortal, placeAt, postPhotos, rowsOf, search, snsOf, sortActors, sortPosts, sortWorks, trendingOf, turnedAt, watchPhoto, workPhotos } from './logic.js';
+    listOf, parsePortal, partAt, placeAt, postPhotos, rowsOf, search, snsOf, sortActors, sortPosts, sortWorks, topShown, trendingOf, turnedAt, watchPhoto, workPhotos } from './logic.js';
 
 const PAGE = 30;        // 한 번에 그리는 카드 수
 const TAGS = 6;         // 목록 카드에 보이는 배우·품번 수(나머지는 본문에)
@@ -155,14 +155,14 @@ function closeViewer() {
 const rolling = new Map();  // 보이는 줄 → { at: 몇 번째 장, watch: 본 기록, movedAt: 코드가 넘긴 때, until: 이때까지 쉼 }
 let held = null;            // 손이나 마우스로 누르고 있는 줄
 let timer = 0;
-// 위아래 막대(56px)에 가린 줄은 보이지 않는 것으로 본다.
+// 위아래 막대에 가린 줄은 보이지 않는 것으로 본다.
 const previews = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
         if (!isIntersecting) rolling.delete(target);
         else if (!rolling.has(target)) rolling.set(target, { at: -1, watch: null, movedAt: -Infinity, until: 0 });
     }
     arm();
-}, { rootMargin: '-56px 0px' });
+}, { rootMargin: '-56px 0px -68px' });
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 function arm() {
@@ -266,10 +266,13 @@ const table = (pairs) => {
 };
 const block = (label, ...nodes) => (nodes.some(Boolean) ? [make('h3', { textContent: label }), ...nodes] : []);
 const photoBlock = (label, paths) => (paths.length ? block(`${label} ${paths.length}장`, shots(paths, 'photos')) : []);
+// 본문의 한 구역. 본문에는 nodes가 차례대로 이어지고, 이름이 있고 비지 않은 구역만 아래 막대의 버튼이 된다.
+const part = (name, ...nodes) => ({ name, nodes: nodes.filter(Boolean) });
+const photoPart = (name, label, paths) => part(`${name} ${paths.length}`, ...photoBlock(label, paths));
 const preview = (paths, className = '') => full && paths.length > 0 && roller(paths, `preview ${className}`.trim());
 const link = (text, url) => isWebUrl(url) && make('a', { className: 'link', textContent: text, href: url, rel: 'noreferrer', target: phone ? '' : '_blank' });
 
-// 종류마다 uses: 카드·본문이 다른 탭에서 가져다 쓰는 값(바뀌었는지 비교할 때 줄과 함께 본다)
+// 종류마다 body: 구역(part) 목록. uses: 카드·본문이 다른 탭에서 가져다 쓰는 값(바뀌었는지 비교할 때 줄과 함께 본다)
 const KINDS = {
     글: {
         cardUses: (row) => [castOf(row, rows['포털-배우']), postPhotos(row, images())],
@@ -290,16 +293,17 @@ const KINDS = {
         body(row) {
             const cast = castOf(row, rows['포털-배우']);
             const codes = listOf(row['품번']);
+            const digests = digestsOf(row['정리(JSON)']);
+            const info = table([['작성자', row['작성자']], ['첨부 만료', row['만료일']]]);
             return [
-                row['요약'] && make('p', { textContent: row['요약'] }),
-                ...photoBlock('사진', postPhotos(row, images())),
-                cast.length + codes.length > TAGS && make('div', { className: 'tags' }, ...cast.map(actorTag), ...codes.map(codeTag)),
-                ...block('정리', digestsOf(row['정리(JSON)']).length > 0 && make('ul', {}, ...digestsOf(row['정리(JSON)']).map(item => make('li', {},
+                part('요약', row['요약'] && make('p', { textContent: row['요약'] })),
+                photoPart('사진', '사진', postPhotos(row, images())),
+                part('', cast.length + codes.length > TAGS && make('div', { className: 'tags' }, ...cast.map(actorTag), ...codes.map(codeTag))),
+                part(`정리 ${digests.length}`, ...block('정리', digests.length > 0 && make('ul', {}, ...digests.map(item => make('li', {},
                     make('strong', { textContent: joined(item['값'], item['메모']) }),
                     item['요약'] && make('p', { textContent: item['요약'] }),
-                    item['평가 태그']?.length > 0 && tagsOf(item['평가 태그'].join(', ')))))),
-                table([['작성자', row['작성자']], ['첨부 만료', row['만료일']]]),
-                link('원문 열기', row['키']),
+                    item['평가 태그']?.length > 0 && tagsOf(item['평가 태그'].join(', '))))))),
+                part(info ? '정보·원문' : '원문', info, link('원문 열기', row['키'])),
             ];
         },
     },
@@ -318,21 +322,22 @@ const KINDS = {
             const { profile, breast } = actorPhotos(row, images());
             const cast = listOf(row['출연작 품번']);
             const height = row['신장'];
+            const sns = snsOf(row.SNS);
             return [
-                ...photoBlock('프로필 사진', profile),
-                table([['다른 이름', row['다른 이름']], ['생년월일', row['생년월일']], ['키', /^\d+(\.\d+)?$/.test(height) ? `${height}cm` : height], ['데뷔일', row['데뷔일']],
-                    ['레이블', row['레이블']], ['소속사', row['소속사']], ['출신', row['출신']], ['활동 기간', row['활동 기간']], ['순위', row['순위']], ['가슴', row['가슴']]]),
-                make('div', { className: 'links' }, ...snsOf(row.SNS).map(({ label, url }) => link(label, url))),
-                ...block('팬 반응', ...[row['팬 반응 소식'], row['팬 반응']].map(text => text && make('p', { textContent: text }))),
-                button('이 배우의 글 보기', () => jump('글', row['키'])),
-                ...photoBlock('가슴 사진', breast),
-                ...block(`출연작 ${cast.length}편`, cast.length > 0 && make('ul', { className: 'works' }, ...cast.map((code) => {
+                photoPart('사진', '프로필 사진', profile),
+                part('정보', table([['다른 이름', row['다른 이름']], ['생년월일', row['생년월일']], ['키', /^\d+(\.\d+)?$/.test(height) ? `${height}cm` : height], ['데뷔일', row['데뷔일']],
+                    ['레이블', row['레이블']], ['소속사', row['소속사']], ['출신', row['출신']], ['활동 기간', row['활동 기간']], ['순위', row['순위']], ['가슴', row['가슴']]])),
+                part(sns.length ? 'SNS' : '', make('div', { className: 'links' }, ...sns.map(({ label, url }) => link(label, url)))),
+                part('팬 반응', ...block('팬 반응', ...[row['팬 반응 소식'], row['팬 반응']].map(text => text && make('p', { textContent: text })))),
+                part('', button('이 배우의 글 보기', () => jump('글', row['키']))),
+                photoPart('가슴', '가슴 사진', breast),
+                part(`출연작 ${cast.length}`, ...block(`출연작 ${cast.length}편`, cast.length > 0 && make('ul', { className: 'works' }, ...cast.map((code) => {
                     const work = workOf(code);
                     const node = button('', () => jump(work ? '작품' : '글', code));
                     node.append(make('span', { textContent: joined(code, work?.['제목(한국어)'] || work?.['제목(일본어)']) }),
                         make('small', { textContent: joined(work?.['발매일'], work?.['작품 구분']) }));
                     return make('li', {}, node);
-                }))),
+                })))),
             ];
         },
     },
@@ -348,10 +353,10 @@ const KINDS = {
         body(row) {
             const cast = castOf(row, rows['포털-배우']);
             return [
-                ...photoBlock('사진', workPhotos(row, images())),
-                table([['일본어 제목', row['제목(한국어)'] && row['제목(일본어)']], ['제작사', row['제작사']], ['순위', row['순위']], ['글', counts(row)]]),
-                cast.length > 0 && make('div', { className: 'tags' }, ...cast.map(actorTag)),
-                row['전체 글 수'] !== '0' && button('이 작품의 글 보기', () => jump('글', row['키'])),
+                photoPart('사진', '사진', workPhotos(row, images())),
+                part('정보', table([['일본어 제목', row['제목(한국어)'] && row['제목(일본어)']], ['제작사', row['제작사']], ['순위', row['순위']], ['글', counts(row)]])),
+                part(`배우 ${cast.length}`, cast.length > 0 && make('div', { className: 'tags' }, ...cast.map(actorTag))),
+                part('', row['전체 글 수'] !== '0' && button('이 작품의 글 보기', () => jump('글', row['키']))),
             ];
         },
     },
@@ -371,8 +376,8 @@ const KINDS = {
         ],
         body(row) {
             const [kind, target] = KINDS.요즘.target(row);
-            if (!target) return [make('p', { className: 'soft', textContent: '자세한 정보가 없습니다.' })];
-            return [target['쓰리사이즈'] && make('p', { textContent: joined(target['쓰리사이즈'], target['몸매 태그']) }), ...KINDS[kind].body(target)];
+            if (!target) return [part('', make('p', { className: 'soft', textContent: '자세한 정보가 없습니다.' }))];
+            return [part('', target['쓰리사이즈'] && make('p', { textContent: joined(target['쓰리사이즈'], target['몸매 태그']) })), ...KINDS[kind].body(target)];
         },
     },
 };
@@ -382,11 +387,14 @@ const KINDS = {
 let open = null;        // 펼친 카드 하나 { view, entry }
 
 function fillBody(entry, kind) {
-    entry.body = make('div', { className: 'body' }, ...kind.body(entry.row));
+    const parts = kind.body(entry.row);
+    entry.body = make('div', { className: 'body' }, ...parts.flatMap(({ nodes }) => nodes));
+    entry.parts = parts.filter(({ name, nodes }) => name && nodes.length).map(({ name, nodes }) => ({ name, node: nodes[0] }));
     entry.bodySig = JSON.stringify(kind.bodyUses(entry.row));
     entry.node.append(entry.body);
     entry.node.classList.add('open');
     entry.node.querySelector('.title').ariaExpanded = 'true';
+    dockSoon();
 }
 function closeCard() {
     if (!open) return;
@@ -396,6 +404,7 @@ function closeCard() {
     entry.node.classList.remove('open');
     entry.node.querySelector('.title').ariaExpanded = 'false';
     open = null;
+    dockSoon();
 }
 // 누른 카드가 제자리에 있도록 스크롤을 맞춘다(위쪽 카드가 접히면 밀려난다). 긴 본문을 읽다 접으면 카드 머리가 보이게 한다.
 function toggleCard(view, entry) {
@@ -497,9 +506,69 @@ function createList(section, view) {
     return view;
 }
 
+// ---- 아래 막대 ----
+// 평소에는 탭 버튼(#nav), 펼친 카드가 화면에 있으면 그 카드의 구역 버튼(#parts)을 보인다.
+
+const NAV = [['home', '홈'], ['find', '찾기'], ['actors', '배우'], ['trend', '요즘']];
+const HEAD = 64;        // 머리줄(56px) 아래로 조금 띄운 자리. 누른 구역이 여기에 온다.
+// entry·names: 버튼을 만든 카드와 구역 이름, at: 강조한 구역, topped: 「맨 위」로 바꿨는지
+// aim: 누른 구역 { at, y, reached }. 옮겨 가는 동안과 도착한 뒤 다시 스크롤할 때까지 그 구역을 강조한다.
+const dock = { entry: null, names: '', at: -1, aim: null, topped: false, frame: 0 };
+const dockSoon = () => { dock.frame ||= requestAnimationFrame(drawDock); };
+function drawDock() {
+    dock.frame = 0;
+    dock.topped = topShown(dock.topped, scrollY, innerHeight);
+    for (const node of $('nav').children) {
+        const text = dock.topped && node.value === tab ? '↑ 맨 위' : node.dataset.label;
+        if (node.textContent !== text) node.textContent = text;
+    }
+    const entry = open && open.view === views[tab] ? open.entry : null;
+    const box = entry?.node.getBoundingClientRect();
+    const shown = Boolean(entry) && box.bottom > 56 && box.top < innerHeight;
+    $('nav').hidden = shown;
+    $('parts').hidden = !shown;
+    if (shown) drawParts(entry);
+    else Object.assign(dock, { at: -1, aim: null });
+}
+function drawParts(entry) {
+    const strip = $('strip');
+    const names = entry.parts.map(({ name }) => name).join('\n');
+    if (dock.entry !== entry || dock.names !== names) {
+        Object.assign(dock, { entry, names, at: -1, aim: null });
+        strip.replaceChildren(...entry.parts.map(({ name }, i) => button(name, () => goPart(i))));
+        strip.scrollLeft = 0;
+    }
+    if (dock.aim) {
+        if (Math.abs(scrollY - dock.aim.y) < 2) dock.aim.reached = true;
+        else if (dock.aim.reached) dock.aim = null;
+    }
+    const atEnd = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+    const at = dock.aim?.at ?? partAt(entry.parts.map(({ node }) => node.getBoundingClientRect().top), HEAD + 8, atEnd);
+    if (at !== dock.at && strip.children[at]) {
+        strip.children[dock.at]?.removeAttribute('aria-current');
+        const node = strip.children[at];
+        node.ariaCurrent = 'true';
+        strip.scrollTo({ left: node.offsetLeft - (strip.clientWidth - node.offsetWidth) / 2, behavior: still.matches || dock.at < 0 ? 'instant' : 'smooth' });
+        dock.at = at;
+    }
+    fadeStrip();
+}
+// 옆으로 더 있는 쪽 끝을 흐리게 한다.
+function fadeStrip() {
+    const { scrollLeft, clientWidth, scrollWidth } = $('strip');
+    $('strip').classList.toggle('before', scrollLeft > 1);
+    $('strip').classList.toggle('after', scrollLeft + clientWidth < scrollWidth - 1);
+}
+function goPart(at) {
+    const top = scrollY + dock.entry.parts[at].node.getBoundingClientRect().top - HEAD;
+    const y = Math.round(Math.max(0, Math.min(top, document.documentElement.scrollHeight - innerHeight)));
+    dock.aim = { at, y, reached: false };
+    scrollTo({ top: y, behavior: still.matches ? 'instant' : 'smooth' });
+    dockSoon();
+}
+
 // ---- 탭 ----
 
-const NAV = [['home', '홈'], ['find', '찾기'], ['actors', '배우'], ['trend', '요즘'], ['settings', '설정']];
 const filter = { site: '', category: '', ltx: false, hot: false };
 const find = { kind: '글', query: '' };
 let trendKind = '배우';
@@ -548,8 +617,9 @@ function press(group, value) {
 function showTab(next) {
     scrolls.set(tab, scrollY);
     tab = next;
-    for (const [name] of NAV) $(name).hidden = name !== tab;
-    for (const node of $('nav').children) {
+    for (const name of [...Object.keys(views), 'settings']) $(name).hidden = name !== tab;
+    dock.topped = false;
+    for (const node of [...$('nav').children, $('gear')]) {
         if (node.value === tab) node.ariaCurrent = 'page';
         else node.removeAttribute('aria-current');
     }
@@ -566,6 +636,7 @@ function refreshView() {
     scrollTo(0, scrolls.get(tab) ?? 0);
     if (portal && stale.get(tab) === 'patch') views[tab].patch();
     stale.delete(tab);
+    dockSoon();
 }
 const here = () => ({ tab, ...find, scroll: scrollY });
 // 아래 막대로 옮길 때는 같은 탭이 뒤로 가기에 여러 번 쌓이지 않게 한다.
@@ -592,7 +663,7 @@ function jump(kind, query) {
 }
 function goBack() {
     if (!$('viewer').hidden) return closeViewer(), true;
-    if (open?.view === views[tab]) return toggleCard(open.view, open.entry), true;
+    if (open && open.view === views[tab]) return toggleCard(open.view, open.entry), true;
     const past = trail.pop();
     if (!past) return false;
     const other = past.kind !== find.kind || past.query !== find.query;
@@ -736,7 +807,40 @@ $('saveBase').onclick = () => {
     Promise.resolve(reading).then(() => refresh(true));
 };
 
-$('nav').append(...NAV.map(([value, label]) => button(label, () => moveTab(value), { value })));
+$('nav').append(...NAV.map(([value, label]) => {
+    const node = button(label, () => moveTab(value), { value });
+    node.dataset.label = label;
+    return node;
+}));
+$('gear').onclick = () => moveTab('settings');
+$('fold').onclick = () => {
+    const { view, entry } = open;
+    toggleCard(view, entry);
+    entry.node.querySelector('.title').focus({ preventScroll: true });   // 누른 버튼이 사라지므로
+};
+$('strip').addEventListener('scroll', fadeStrip, passive);
+$('strip').addEventListener('wheel', (event) => {
+    if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || $('strip').scrollWidth <= $('strip').clientWidth) return;
+    event.preventDefault();
+    $('strip').scrollLeft += event.deltaY;
+}, { passive: false });
+window.addEventListener('scroll', dockSoon, passive);
+window.addEventListener('resize', dockSoon);
+// 옮겨 가는 중에 직접 스크롤하면 누른 구역을 놓는다.
+for (const name of ['wheel', 'touchstart', 'keydown']) {
+    document.addEventListener(name, ({ target }) => { if (!target.closest?.('#parts')) dock.aim = null; }, passive);
+}
+
+// 터치 기기는 찾기 입력칸을 쓰는 동안 아래 막대를 숨긴다(style.css). 키보드가 닫히면 입력을 마친 것으로 본다.
+const coarse = matchMedia('(pointer: coarse)');
+let lowest = visualViewport.height;
+visualViewport.addEventListener('resize', () => {
+    lowest = Math.min(lowest, visualViewport.height);
+    if (visualViewport.height < lowest + 100) return;   // 주소 막대가 접힌 정도는 넘어간다.
+    lowest = visualViewport.height;
+    if (coarse.matches) $('query').blur();
+});
+$('query').onkeydown = ({ key, isComposing }) => { if (key === 'Enter' && !isComposing && coarse.matches) $('query').blur(); };
 $('prev').onclick = () => turnByHand(-1);
 $('next').onclick = () => turnByHand(1);
 $('auto').onclick = () => setAuto(!viewer.auto);
